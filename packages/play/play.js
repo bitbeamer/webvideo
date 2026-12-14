@@ -16,16 +16,16 @@ const defaultViewport = {
 function presentationTitles(presentation) {
 	const opening = presentation.scenes?.[0];
 	const chapter = presentation.chapters?.[0];
-	const name = [
+	const label = [
 		opening?.card?.layout === "title" ? opening.card.title : void 0,
 		presentation.branding?.title,
 		opening?.title,
 		chapter?.title !== chapter?.id ? chapter?.title : void 0,
 		opening?.card?.title
-	].find((value) => typeof value === "string" && value.trim())?.trim();
+	].find((value) => typeof value === "string" && value.trim())?.trim() || "Interactive video";
 	return {
-		label: name || "WebVideo",
-		page: name && name.toLowerCase() !== "webvideo" ? name + " · WebVideo" : "WebVideo"
+		label,
+		page: label
 	};
 }
 // dist/errors.js
@@ -121,7 +121,6 @@ ${[
 		description ? `<meta name="description" content="${description}">` : "",
 		canonicalUrl ? `<link rel="canonical" href="${canonicalUrl}">` : "",
 		`<meta property="og:type" content="website">`,
-		`<meta property="og:site_name" content="WebVideo">`,
 		`<meta property="og:title" content="${ogTitle}">`,
 		description ? `<meta property="og:description" content="${description}">` : "",
 		canonicalUrl ? `<meta property="og:url" content="${canonicalUrl}">` : "",

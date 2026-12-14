@@ -4477,6 +4477,8 @@ function syncHtmlDeckMedia(deckVisible, force = false) {
 const cardCtx = cardCanvas.getContext("2d");
 const diagramContainer = document.getElementById("diagram-container");
 const diagramSvgCache = /* @__PURE__ */ new Map();
+const diagramSvgPromises = /* @__PURE__ */ new Map();
+const diagramImageCache = /* @__PURE__ */ new Map();
 let activeDiagramSvg = "";
 let cardMaskCanvas = null;
 let cardMaskCtx = null;
@@ -4962,16 +4964,16 @@ function cursorStateAt(manifest, ms) {
 function presentationTitles(presentation) {
 	const opening = presentation.scenes?.[0];
 	const chapter = presentation.chapters?.[0];
-	const name = [
+	const label = [
 		opening?.card?.layout === "title" ? opening.card.title : void 0,
 		presentation.branding?.title,
 		opening?.title,
 		chapter?.title !== chapter?.id ? chapter?.title : void 0,
 		opening?.card?.title
-	].find((value) => typeof value === "string" && value.trim())?.trim();
+	].find((value) => typeof value === "string" && value.trim())?.trim() || "Interactive video";
 	return {
-		label: name || "WebVideo",
-		page: name && name.toLowerCase() !== "webvideo" ? name + " · WebVideo" : "WebVideo"
+		label,
+		page: label
 	};
 }
 function startPosition(params, chapters, duration, saved) {
@@ -5406,6 +5408,53 @@ function ensureAudioCue(src) {
 	}
 	return pending;
 }
+function buildDiagramSvgElement(markup) {
+	const svg = new DOMParser().parseFromString(markup, "image/svg+xml").documentElement;
+	if (!svg || svg.tagName.toLowerCase() !== "svg") return null;
+	return sanitizeSvgElement(document.importNode(svg, true));
+}
+function ensureDiagramImage(svgUrl, markup, title) {
+	const existing = diagramImageCache.get(svgUrl);
+	if (existing) return Promise.resolve(existing);
+	const adopted = buildDiagramSvgElement(markup);
+	if (!adopted) return Promise.resolve(null);
+	const image = new Image();
+	image.alt = title || "Diagram";
+	const src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(adopted));
+	return new Promise((resolveImg) => {
+		const finish = () => {
+			diagramImageCache.set(svgUrl, image);
+			resolveImg(image);
+		};
+		image.onload = () => {
+			if (typeof image.decode === "function") image.decode().catch(() => {}).finally(finish);
+			else finish();
+		};
+		image.onerror = () => resolveImg(null);
+		image.src = src;
+	});
+}
+function ensureDiagramSvg(svgUrl, title) {
+	const cached = diagramSvgCache.get(svgUrl);
+	if (cached) return externalHost ? ensureDiagramImage(svgUrl, cached, title).then(() => cached) : Promise.resolve(cached);
+	const existing = diagramSvgPromises.get(svgUrl);
+	if (existing) return existing;
+	const pending = fetch(svgUrl).then((res) => res.ok ? res.text() : "").then(async (markup) => {
+		if (!markup) {
+			diagramSvgPromises.delete(svgUrl);
+			return "";
+		}
+		diagramSvgCache.set(svgUrl, markup);
+		if (externalHost) await ensureDiagramImage(svgUrl, markup, title);
+		diagramSvgPromises.delete(svgUrl);
+		return markup;
+	}).catch(() => {
+		diagramSvgPromises.delete(svgUrl);
+		return "";
+	});
+	diagramSvgPromises.set(svgUrl, pending);
+	return pending;
+}
 function ensureFrameImage(src) {
 	if (prefetchedFrames.has(src)) return Promise.resolve();
 	prefetchedFrames.add(src);
@@ -5456,6 +5505,7 @@ function prefetchAround(ms) {
 	for (let i = startIdx; i <= endIdx; i++) {
 		const sc = bundle.scenes[i];
 		if (sc.kind === "html-deck" && !activeDeckSrc && active?.kind !== "html-deck") loadDeck(assetUrl(sc.src));
+		if (sc.kind === "diagram") ensureDiagramSvg(assetUrl(sc.svg), sc.title);
 		if (sc.kind === "webapp-keyframes") {
 			const manifest = flowManifests.get(sc.manifest);
 			if (manifest) {
@@ -5804,33 +5854,38 @@ function render() {
 		cardCanvas.style.display = "none";
 		cursorWrap.style.display = "none";
 		diagramContainer.style.display = "flex";
-		diagramContainer.style.background = scene.theme === "dark" ? "#121212" : "#ffffff";
+		const diagramBg = scene.theme === "dark" ? "#121212" : "#ffffff";
 		const svgUrl = assetUrl(scene.svg);
 		if (activeDiagramSvg !== svgUrl) {
 			activeDiagramSvg = svgUrl;
 			const mountSvg = (markup) => {
-				const svg = new DOMParser().parseFromString(markup, "image/svg+xml").documentElement;
-				if (svg && svg.tagName.toLowerCase() === "svg") {
-					const adopted = sanitizeSvgElement(document.importNode(svg, true));
-					if (externalHost) {
-						const image = new Image();
-						image.alt = scene.title || "Diagram";
-						image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(adopted));
-						diagramContainer.replaceChildren(image);
-					} else diagramContainer.replaceChildren(adopted);
+				diagramContainer.style.background = diagramBg;
+				if (externalHost) {
+					const cachedImg = diagramImageCache.get(svgUrl);
+					if (cachedImg) {
+						diagramContainer.replaceChildren(cachedImg);
+						return;
+					}
+					ensureDiagramImage(svgUrl, markup, scene.title).then((img) => {
+						if (img && activeDiagramSvg === svgUrl) {
+							diagramContainer.style.background = diagramBg;
+							diagramContainer.replaceChildren(img);
+						}
+					});
+					return;
 				}
+				const adopted = buildDiagramSvgElement(markup);
+				if (adopted) diagramContainer.replaceChildren(adopted);
 			};
 			const cached = diagramSvgCache.get(svgUrl);
 			if (cached) mountSvg(cached);
 			else {
-				diagramContainer.replaceChildren();
-				fetch(svgUrl).then((res) => res.ok ? res.text() : "").then((markup) => {
-					if (!markup) return;
-					diagramSvgCache.set(svgUrl, markup);
-					if (activeDiagramSvg === svgUrl) mountSvg(markup);
-				}).catch(() => {});
+				if (!diagramContainer.childElementCount) diagramContainer.style.background = diagramBg;
+				ensureDiagramSvg(svgUrl, scene.title).then((markup) => {
+					if (markup && activeDiagramSvg === svgUrl) mountSvg(markup);
+				});
 			}
-		}
+		} else diagramContainer.style.background = diagramBg;
 		const w = bundle.viewport.width;
 		const h = bundle.viewport.height;
 		resetOverlayCanvases(w, h);
@@ -6239,6 +6294,7 @@ async function init() {
 		const initialMs = viewer.restore(rootBase, chapters, bundle.duration_ms);
 		const initialScene = activeSceneAt(initialMs);
 		const startupTasks = [];
+		if (initialScene?.kind === "diagram") startupTasks.push(ensureDiagramSvg(assetUrl(initialScene.svg), initialScene.title));
 		if (initialScene?.kind === "webapp-keyframes") {
 			const manifest = flowManifests.get(initialScene.manifest);
 			const firstFrame = manifest ? activeKeyframeAt(manifest, initialMs) : null;
