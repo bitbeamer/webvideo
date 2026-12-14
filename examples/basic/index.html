@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WebVideo</title>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="WebVideo">
+<meta property="og:title" content="WebVideo">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="WebVideo">
+<script>if (new URLSearchParams(location.search).get('background') === 'transparent') document.documentElement.classList.add('sv-transparent');</script>
+<style>
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0b0f19; color: #f8fafc; color-scheme: dark; }
+html.sv-transparent, .sv-transparent body { background: transparent; color-scheme: normal; }
+#webvideo-root { width: 100%; height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+</style>
+</head>
+<body>
+<div id="webvideo-root" data-aspect="1280 / 720"></div>
+<script type="module" src="../../packages/player/player.js"></script>
+</body>
+</html>

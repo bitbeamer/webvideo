@@ -1,0 +1,21 @@
+{
+  "name": "@webvideo/player",
+  "version": "1.0.0",
+  "type": "module",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/webvideo-dev/webvideo.git",
+    "directory": "packages/player"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "exports": {
+    ".": "./embed.js",
+    "./index.html": "./index.html",
+    "./embed.js": "./embed.js",
+    "./player.js": "./player.js"
+  }
+}
