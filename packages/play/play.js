@@ -52,6 +52,7 @@ function buildWebVideoPlayerHtml(title, viewport, options) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${safeTitle}</title>
+<link rel="icon" href="data:,">
 ${meta.join("\n")}
 <script>const p=new URLSearchParams(location.search);if(p.get('theme')==='light')document.documentElement.dataset.theme='light';if(p.get('background')==='transparent')document.documentElement.classList.add('wv-transparent');<\/script>
 <style>
@@ -175,7 +176,7 @@ async function sendLocalFileWithRange(req, res, filePath) {
 			"Content-Length": end - start + 1,
 			"Content-Range": `bytes ${start}-${end}/${size}`,
 			"Accept-Ranges": "bytes",
-			"Cache-Control": "no-cache"
+			"Cache-Control": "no-store"
 		});
 		if (isHead) {
 			res.end();
@@ -291,7 +292,7 @@ async function serveWebVideo(source, port, bindHost, ready, scripts) {
 				res.writeHead(200, {
 					"Content-Type": "text/html; charset=utf-8",
 					"Content-Length": buf.length,
-					"Cache-Control": "no-cache"
+					"Cache-Control": "no-store"
 				});
 				res.end(isHead ? void 0 : buf);
 				return;
@@ -301,7 +302,7 @@ async function serveWebVideo(source, port, bindHost, ready, scripts) {
 				res.writeHead(200, {
 					"Content-Type": "text/javascript; charset=utf-8",
 					"Content-Length": buf.length,
-					"Cache-Control": "no-cache"
+					"Cache-Control": "no-store"
 				});
 				res.end(isHead ? void 0 : buf);
 				return;
@@ -311,7 +312,7 @@ async function serveWebVideo(source, port, bindHost, ready, scripts) {
 				res.writeHead(200, {
 					"Content-Type": "text/javascript; charset=utf-8",
 					"Content-Length": buf.length,
-					"Cache-Control": "no-cache"
+					"Cache-Control": "no-store"
 				});
 				res.end(isHead ? void 0 : buf);
 				return;

@@ -211,6 +211,7 @@ export type WebVideoEffect =
       blend?: 'source-over' | 'darken';
       radius?: number;
       padding?: { x: number; y: number };
+      bottom_border?: { color: string; opacity?: number; height?: number };
       words?: EffectWordSchedule[];
     })
   | (EffectBase & {

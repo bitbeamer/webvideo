@@ -193,6 +193,11 @@ export type WebVideoEffect = (EffectBase & {
         x: number;
         y: number;
     };
+    bottom_border?: {
+        color: string;
+        opacity?: number;
+        height?: number;
+    };
     words?: EffectWordSchedule[];
 }) | (EffectBase & {
     kind: 'underline';

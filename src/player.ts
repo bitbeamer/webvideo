@@ -28,7 +28,7 @@ import {
   type CutInterval,
 } from './motion.js';
 import { paintWebVideoEffects, type GeometryResolver } from './effects.js';
-import { companionCss, formatTimeMs, mountCompanionPanel, mountScrubber, type CompanionController, type CompanionTab } from './companion.js';
+import { companionCss, copyText, formatTimeMs, mountCompanionPanel, mountScrubber, type CompanionController, type CompanionTab, type ScrubberController } from './companion.js';
 import { normalizeHexColor, parsePlaybackQuery } from './urls.js';
 
 const ICONS = {
@@ -38,9 +38,11 @@ const ICONS = {
   next: 'M19 5v14M5 5l11 7-11 7z',
   sound: 'M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8M19 5q7 7 0 14',
   muted: 'M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6',
+  music: 'M9 18V5l12-2v13M9 18a3 3 0 1 1-2-2.83M21 16a3 3 0 1 1-2-2.83',
   cc: 'M2 5h20v14H2zM10 10H7v4h3m7-4h-3v4h3',
   panel: 'M3 4h18v16H3zM14 4v16M17 8h1m-1 4h1',
   full: 'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5',
+  stageFull: 'M3 7V4h3m12 0h3v3m0 10v3h-3M6 20H3v-3M7 8h10v8H7z',
   exitFull: 'M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5',
   share: 'M4 13v6a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6M16 6l-4-4-4 4M12 2v13',
   settings: 'M4 7h6m4 0h6M4 17h10m4 0h2M10 5h4v4h-4zM14 15h4v4h-4z',
@@ -51,55 +53,76 @@ function iconSvg(name: keyof typeof ICONS): string {
 }
 
 const playerCss = `
-:root { --wv-surface:#151d28; --wv-ink:#f1f5f9; --wv-canvas:#0b0f19; --wv-line:#8996aa42; --wv-accent:#60a5fa; --wv-accent-ink:#0b0f19 }
+:root { --wv-surface:#151d28; --wv-ink:#f1f5f9; --wv-canvas:#0b0f19; --wv-line:#8996aa42; --wv-accent:#60a5fa; --wv-accent-ink:#0b0f19; --wv-panel-width:clamp(300px,34vw,380px) }
 :root[data-theme=light] { color-scheme:light; --wv-surface:#ffffff; --wv-ink:#152234; --wv-canvas:#e6ecf2; --wv-line:#64748b38 }
 * { box-sizing:border-box }
 html, body { margin:0; width:100%; height:100%; overflow:hidden; background:var(--wv-canvas); color:var(--wv-ink); font-family:system-ui,-apple-system,sans-serif }
 html.wv-transparent, .wv-transparent body, .wv-transparent #wv-workspace, .wv-transparent #wv-stage-wrap { background:transparent }
-#webvideo-root { width:100%; height:100%; display:grid; grid-template-rows:minmax(0,1fr) auto }
+#webvideo-root { position:relative; width:100%; height:100%; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto }
+#webvideo-root.wv-cinema #wv-footer { position:absolute; left:0; right:0; bottom:0; transition:opacity .25s ease, transform .25s ease }
+#webvideo-root.wv-cinema.wv-idle #wv-footer { opacity:0; transform:translateY(8px); pointer-events:none }
 #wv-workspace { position:relative; display:grid; grid-template-columns:minmax(0,1fr); min-height:0; min-width:0; overflow:hidden }
-#wv-workspace.panel-open { grid-template-columns:minmax(0,1fr) clamp(300px,34vw,400px) }
+#wv-workspace.panel-open { grid-template-columns:minmax(0,1fr) 6px var(--wv-panel-width) }
+#wv-divider { width:6px; cursor:col-resize; background:transparent; position:relative; z-index:55; touch-action:none }
+#wv-divider::after { content:''; position:absolute; top:50%; left:2px; width:2px; height:36px; transform:translateY(-50%); border-radius:99px; background:var(--wv-line); transition:background .15s, height .15s }
+#wv-divider:hover::after, #wv-divider:focus-visible::after, #wv-divider.dragging::after { background:var(--wv-accent); height:56px }
+#wv-divider:focus-visible { outline:none }
+#wv-workspace:not(.panel-open) #wv-divider { display:none }
 #wv-stage-wrap { position:relative; display:flex; align-items:center; justify-content:center; min-width:0; min-height:0; overflow:hidden; background:var(--wv-canvas) }
 #wv-stage { position:relative; overflow:hidden; background:#0b0f19; box-shadow:0 8px 32px #0006; user-select:none }
 #wv-stage-group, #wv-frame-group, #wv-interactions { position:absolute; inset:0; overflow:hidden }
 #wv-stage-group { transform-origin:50% 50%; will-change:transform }
 #wv-frame-group { pointer-events:none }
-#wv-interactions { pointer-events:none; z-index:45 }
+#wv-interactions { container-type:inline-size; pointer-events:none; z-index:45 }
 .wv-layer { position:absolute; overflow:hidden; transform-origin:center center; will-change:transform,opacity; pointer-events:none }
 .wv-layer.wv-shadow { box-shadow:0 12px 36px rgba(0,0,0,0.45) }
 .wv-layer.wv-interactive { pointer-events:auto }
-.wv-layer > iframe, .wv-layer > img, .wv-layer > video { display:block; width:100%; height:100%; border:0 }
+.wv-layer > iframe, .wv-layer-crop > img, .wv-layer-crop > video { display:block; width:100%; height:100%; border:0 }
+.wv-layer > iframe { color-scheme:normal }
 .wv-layer-crop { position:absolute; inset:0; overflow:hidden }
 .wv-effect-canvas { position:absolute; pointer-events:none; top:0; left:0; width:100%; height:100% }
 #wv-stage-effects { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:999 }
 #wv-captions { position:absolute; left:50%; bottom:16px; transform:translateX(-50%); max-width:88%; padding:6px 14px; border-radius:8px; background:rgba(11,15,25,0.82); color:#f8fafc; font:500 clamp(13px,1.8vw,19px)/1.4 system-ui,sans-serif; text-align:center; pointer-events:none; z-index:50; backdrop-filter:blur(4px) }
 #wv-captions[hidden] { display:none }
-#wv-hero { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(11,15,25,0.28); border:0; cursor:pointer; z-index:48; transition:opacity .2s }
+#wv-hero { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; padding:24px; background:radial-gradient(circle at 50% 45%, rgba(11,15,25,0.22), rgba(11,15,25,0.58)); border:0; cursor:pointer; z-index:48; transition:opacity .2s; color:#f8fafc }
 #wv-hero[hidden] { display:none }
-#wv-hero-btn { width:68px; height:68px; border-radius:50%; background:var(--wv-accent); color:var(--wv-accent-ink); display:flex; align-items:center; justify-content:center; box-shadow:0 10px 30px rgba(0,0,0,0.45) }
-#wv-hero-btn svg { width:30px; height:30px; margin-left:3px }
+#wv-hero-btn { width:72px; height:72px; border-radius:50%; background:var(--wv-accent); color:var(--wv-accent-ink); display:flex; align-items:center; justify-content:center; box-shadow:0 12px 34px rgba(0,0,0,0.48); transition:transform .16s ease }
+#wv-hero:hover #wv-hero-btn { transform:scale(1.06) }
+#wv-hero-btn svg { width:32px; height:32px; margin-left:3px }
+#wv-hero-title { font:700 clamp(16px,2.4vw,24px)/1.2 system-ui,sans-serif; text-shadow:0 2px 12px rgba(0,0,0,0.65); max-width:80%; text-align:center }
+#wv-hero-meta { font:500 12px/1.3 system-ui,sans-serif; padding:5px 12px; border-radius:999px; background:rgba(11,15,25,0.72); border:1px solid rgba(148,163,184,0.28); color:#e2e8f0; backdrop-filter:blur(6px) }
+#wv-hero-title:empty, #wv-hero-meta:empty { display:none }
 .wv-inter-item { position:absolute; pointer-events:auto; z-index:46 }
 .wv-inter-cta { border:0; border-radius:999px; padding:10px 18px; background:var(--wv-accent); color:var(--wv-accent-ink); font:700 14px/1.2 system-ui,sans-serif; cursor:pointer; box-shadow:0 8px 24px rgba(0,0,0,0.4); transform:translate(-50%,-50%) }
 .wv-inter-cta:hover { filter:brightness(1.08) }
-.wv-inter-hotspot { width:38px; height:38px; border-radius:50%; border:2px solid var(--wv-accent); background:rgba(96,165,250,0.22); color:#fff; cursor:pointer; transform:translate(-50%,-50%); display:flex; align-items:center; justify-content:center; box-shadow:0 0 0 6px rgba(96,165,250,0.2); animation:wv-pulse 1.6s infinite }
+.wv-inter-hotspot { width:38px; height:38px; border-radius:50%; border:2px solid var(--wv-accent); background:color-mix(in srgb,var(--wv-accent) 22%,transparent); color:#fff; cursor:pointer; transform:translate(-50%,-50%); display:flex; align-items:center; justify-content:center; box-shadow:0 0 0 6px color-mix(in srgb,var(--wv-accent) 20%,transparent); animation:wv-pulse 1.6s infinite }
 .wv-inter-hotspot span { position:absolute; top:calc(100% + 6px); white-space:nowrap; padding:4px 9px; border-radius:6px; background:rgba(11,15,25,0.9); color:#f8fafc; font:600 12px/1.2 system-ui,sans-serif }
-@keyframes wv-pulse { 0%,100% { box-shadow:0 0 0 4px rgba(96,165,250,0.25) } 50% { box-shadow:0 0 0 12px rgba(96,165,250,0.05) } }
+@keyframes wv-pulse { 0%,100% { box-shadow:0 0 0 4px color-mix(in srgb,var(--wv-accent) 25%,transparent) } 50% { box-shadow:0 0 0 12px color-mix(in srgb,var(--wv-accent) 5%,transparent) } }
 .wv-inter-choice { transform:translate(-50%,-50%); min-width:220px; max-width:340px; padding:14px; border-radius:14px; background:rgba(15,23,42,0.94); color:#f8fafc; border:1px solid rgba(148,163,184,0.35); box-shadow:0 14px 36px rgba(0,0,0,0.5) }
 .wv-inter-choice-title { font:700 14px/1.3 system-ui,sans-serif; margin:0 0 10px }
 .wv-inter-choice-list { display:flex; flex-direction:column; gap:7px }
 .wv-inter-choice-btn { border:1px solid rgba(148,163,184,0.3); background:rgba(30,41,59,0.9); color:#f8fafc; padding:8px 12px; border-radius:8px; cursor:pointer; font:600 13px/1.3 system-ui,sans-serif; text-align:left }
 .wv-inter-choice-btn:hover { background:var(--wv-accent); color:var(--wv-accent-ink); border-color:var(--wv-accent) }
-#wv-footer { position:relative; padding:0 12px 8px; background:var(--wv-surface); color:var(--wv-ink); border-top:1px solid var(--wv-line); z-index:60 }
+#wv-footer { min-width:0; position:relative; padding:0 12px 8px; background:var(--wv-surface); color:var(--wv-ink); border-top:1px solid var(--wv-line); z-index:60 }
 #wv-footer[hidden] { display:none }
-#wv-bar { display:flex; align-items:center; gap:4px; flex-wrap:nowrap }
+#wv-bar { display:flex; overflow-x:auto; align-items:center; gap:4px; flex-wrap:nowrap }
 #wv-bar .wv-spacer { flex:1 }
 #wv-footer :is(button, select) { cursor:pointer; font:13px/1.2 system-ui,sans-serif; border:0; color:inherit; background:transparent; border-radius:8px; padding:0 8px; min-height:36px }
 #wv-footer option { color:CanvasText; background:Canvas }
 #wv-footer button svg { display:block; width:19px; height:19px; margin:auto }
 #wv-footer button:not(.alt) svg + svg, #wv-footer button.alt svg:first-child { display:none }
 #wv-footer button:hover, #wv-footer select:hover { background:#8596ad2c }
+#wv-footer button:disabled { opacity:.35; cursor:default; pointer-events:none }
 #wv-play-btn { width:36px; border-radius:50%!important; background:var(--wv-accent)!important; color:var(--wv-accent-ink)!important; flex:none }
 #wv-footer button[aria-pressed=true] { background:var(--wv-accent); color:var(--wv-accent-ink) }
+#wv-panel-btn { position:relative; display:inline-flex; align-items:center; gap:6px }
+#wv-panel-btn[data-resources=true]::after { content:''; position:absolute; top:6px; right:6px; width:6px; height:6px; border-radius:50%; background:var(--wv-accent) }
+#wv-panel-btn[aria-pressed=true]::after { background:var(--wv-accent-ink) }
+.wv-btn-label { display:none; font-weight:600; font-size:12px }
+@media (min-width:1200px) {
+  .wv-btn-label { display:inline }
+  #wv-panel-btn[data-resources=true]::after { top:7px; right:4px }
+}
 #wv-chapter-pill { max-width:22vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600 }
 #wv-time { font:12px/1 ui-monospace,monospace; font-variant-numeric:tabular-nums; opacity:.85; white-space:nowrap; margin:0 4px }
 #wv-volume { width:72px; accent-color:var(--wv-accent); vertical-align:middle }
@@ -107,19 +130,49 @@ html.wv-transparent, .wv-transparent body, .wv-transparent #wv-workspace, .wv-tr
 .wv-menu { position:absolute; right:12px; bottom:52px; width:min(280px,calc(100vw - 24px)); background:var(--wv-surface); color:var(--wv-ink); border:1px solid var(--wv-line); border-radius:12px; padding:10px; box-shadow:0 12px 36px rgba(0,0,0,0.45); z-index:70; display:flex; flex-direction:column; gap:6px }
 .wv-menu[hidden] { display:none }
 .wv-menu label { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:13px; padding:4px 6px }
+.wv-menu label:has(select[hidden]) { display:none }
 .wv-menu input[type=text] { width:100%; padding:6px 8px; border-radius:7px; border:1px solid var(--wv-line); background:var(--wv-canvas); color:inherit; font:12px/1.4 ui-monospace,monospace }
+.wv-menu input[type=range] { width:120px; accent-color:var(--wv-accent) }
+.wv-menu input[type=color] { width:32px; height:26px; border:1px solid var(--wv-line); border-radius:6px; background:transparent; padding:1px; cursor:pointer }
 .wv-menu-primary { width:100%; background:var(--wv-accent)!important; color:var(--wv-accent-ink)!important; font-weight:700!important }
+#wv-guide { background:var(--wv-surface); color:var(--wv-ink); border:1px solid var(--wv-line); border-radius:14px; padding:18px 20px; width:min(420px,calc(100vw - 32px)); box-shadow:0 20px 50px rgba(0,0,0,0.55) }
+#wv-guide::backdrop { background:rgba(5,9,18,0.65); backdrop-filter:blur(3px) }
+#wv-guide h2 { margin:0 0 12px; font:700 16px/1.3 system-ui,sans-serif; display:flex; align-items:center; justify-content:space-between }
+#wv-guide dl { margin:0; display:grid; grid-template-columns:auto 1fr; gap:8px 16px; font:13px/1.4 system-ui,sans-serif; align-items:center }
+#wv-guide dt { display:flex; gap:4px }
+#wv-guide dd { margin:0; opacity:.86 }
+#wv-guide kbd { padding:2px 7px; border-radius:6px; border:1px solid var(--wv-line); background:var(--wv-canvas); font:600 11px/1.4 ui-monospace,monospace }
 #wv-companion-host { min-width:0; min-height:0; overflow:hidden }
 #wv-workspace:not(.panel-open) #wv-companion-host { display:none }
 #wv-error { padding:24px; color:#fca5a5; font:14px/1.5 system-ui,sans-serif; text-align:center }
-@media (max-width:860px) {
+@media (max-width:960px) and (orientation:landscape) {
+  #wv-workspace.panel-open { grid-template-columns:minmax(0,1fr) 6px 42vw; grid-template-rows:minmax(0,1fr) }
+}
+@media (max-width:960px) and (orientation:portrait) {
   #wv-workspace.panel-open { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) minmax(0,1fr) }
+  #wv-divider { display:none }
+  #wv-footer :is(button, select) { min-height:44px }
+  #wv-captions { font-size:13px; padding:4px 10px; bottom:10px }
+}
+@media (max-width:860px) {
   #wv-volume, #wv-chapter-pill { display:none }
 }
 @media (max-width:560px) {
+  #wv-footer { padding-inline:8px }
   #wv-bar { gap:2px }
+  #wv-bar .wv-select-pill { min-width:44px; max-width:76px; flex:1 }
   #wv-footer :is(button, select) { padding:0 5px }
-  #wv-prev-btn, #wv-next-btn, #wv-rate-select { display:none }
+  #wv-prev-btn, #wv-next-btn, #wv-rate-select, #wv-fs-stage-btn { display:none }
+}
+@media (max-width:440px) {
+  #wv-bar:has(.wv-select-pill:not([hidden])) #wv-time { display:none }
+}
+@container (max-width:460px) {
+  .wv-inter-choice { width:46cqw; min-width:0; padding:6px; border-radius:8px }
+  .wv-inter-choice-title { display:none }
+  .wv-inter-choice-list { gap:3px }
+  .wv-inter-choice-btn { font-size:clamp(10px,3cqw,13px); padding:5px }
+  .wv-inter-cta { font-size:11px; padding:6px 9px; max-width:40cqw }
 }
 ${companionCss}
 `;
@@ -211,10 +264,15 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
         <div id="wv-stage-group"><canvas id="wv-stage-effects"></canvas></div>
         <div id="wv-frame-group"></div>
         <div id="wv-interactions"></div>
-        <div id="wv-captions" hidden></div>
-        <button id="wv-hero" type="button" aria-label="Play video"><span id="wv-hero-btn">${iconSvg('play')}</span></button>
+        <div id="wv-captions" role="region" aria-live="polite" aria-label="Captions" hidden></div>
+        <button id="wv-hero" type="button" aria-label="Play video">
+          <span id="wv-hero-btn">${iconSvg('play')}</span>
+          <span id="wv-hero-title"></span>
+          <span id="wv-hero-meta"></span>
+        </button>
       </div>
     </div>
+    <div id="wv-divider" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize companion panel"></div>
     <div id="wv-companion-host"></div>
   </div>
   <footer id="wv-footer">
@@ -222,12 +280,13 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     <div id="wv-bar" role="region" aria-label="Playback controls">
       <button id="wv-play-btn" type="button" title="Play (Space)" aria-label="Play">${iconSvg('play')}${iconSvg('pause')}</button>
       <button id="wv-prev-btn" type="button" title="Previous chapter ([)" aria-label="Previous chapter">${iconSvg('prev')}</button>
-      <button id="wv-chapter-pill" type="button" title="Toggle chapters">Chapters</button>
+      <button id="wv-chapter-pill" type="button" title="Open chapters">Chapters</button>
       <button id="wv-next-btn" type="button" title="Next chapter (])" aria-label="Next chapter">${iconSvg('next')}</button>
       <span id="wv-time">0:00 / 0:00</span>
       <span class="wv-spacer"></span>
       <select id="wv-cut-select" class="wv-select-pill" aria-label="Cut" hidden></select>
       <select id="wv-lang-select" class="wv-select-pill" aria-label="Language" hidden></select>
+      <button id="wv-music-btn" type="button" title="Background music" aria-label="Background music" aria-expanded="false" hidden>${iconSvg('music')}</button>
       <button id="wv-mute-btn" type="button" title="Mute (M)" aria-label="Mute">${iconSvg('sound')}${iconSvg('muted')}</button>
       <input id="wv-volume" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume">
       <select id="wv-rate-select" aria-label="Playback speed">
@@ -236,21 +295,46 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       </select>
       <select id="wv-cc-select" class="wv-select-pill" aria-label="Caption track" hidden></select>
       <button id="wv-cc-btn" type="button" title="Captions (C)" aria-label="Captions" aria-pressed="false">${iconSvg('cc')}</button>
-      <button id="wv-panel-btn" type="button" title="Companion (T)" aria-label="Companion" aria-pressed="false">${iconSvg('panel')}</button>
-      <button id="wv-share-btn" type="button" title="Share" aria-label="Share">${iconSvg('share')}</button>
-      <button id="wv-settings-btn" type="button" title="Settings" aria-label="Settings">${iconSvg('settings')}</button>
+      <button id="wv-panel-btn" type="button" title="Companion (T)" aria-label="Companion" aria-pressed="false">${iconSvg('panel')}<span class="wv-btn-label">Companion</span></button>
+      <button id="wv-share-btn" type="button" title="Share" aria-label="Share" aria-expanded="false">${iconSvg('share')}</button>
+      <button id="wv-settings-btn" type="button" title="Settings" aria-label="Settings" aria-expanded="false">${iconSvg('settings')}</button>
+      <button id="wv-fs-stage-btn" type="button" title="Stage fullscreen (S)" aria-label="Stage fullscreen">${iconSvg('stageFull')}${iconSvg('exitFull')}</button>
       <button id="wv-fs-btn" type="button" title="Fullscreen (F)" aria-label="Fullscreen">${iconSvg('full')}${iconSvg('exitFull')}</button>
     </div>
+    <div id="wv-music-menu" class="wv-menu" hidden>
+      <label><span>Music volume</span><input id="wv-music-vol" type="range" min="0" max="1" step="0.01" value="1" aria-label="Music volume"></label>
+      <label><input id="wv-music-mute" type="checkbox"> <span>Mute music</span></label>
+    </div>
     <div id="wv-share-menu" class="wv-menu" hidden>
-      <label><input id="wv-share-time" type="checkbox"> <span>Include current time</span></label>
+      <label><input id="wv-share-time" type="checkbox"> <span id="wv-share-time-label">Start at 0:00</span></label>
+      <label><input id="wv-share-panel" type="checkbox"> <span id="wv-share-panel-label">Companion</span></label>
+      <label><input id="wv-share-captions" type="checkbox"> <span id="wv-share-captions-label">Captions</span></label>
       <input id="wv-share-url" type="text" readonly aria-label="Shareable URL">
       <button id="wv-share-copy" class="wv-menu-primary" type="button">Copy link</button>
     </div>
     <div id="wv-settings-menu" class="wv-menu" hidden>
       <button id="wv-restart-btn" type="button">Restart from beginning</button>
+      <label><input id="wv-cinema-check" type="checkbox"> <span>Cinema mode</span></label>
       <label>Theme <select id="wv-theme-select"><option value="dark">Dark</option><option value="light">Light</option></select></label>
+      <label>Accent <input id="wv-accent-input" type="color" value="#60a5fa" aria-label="Accent color"></label>
+      <button id="wv-guide-btn" type="button">Keyboard shortcuts (?)</button>
     </div>
-  </footer>`;
+  </footer>
+  <dialog id="wv-guide" aria-label="Keyboard shortcuts">
+    <h2><span>Keyboard shortcuts</span><button id="wv-guide-close" type="button" aria-label="Close">×</button></h2>
+    <dl>
+      <dt><kbd>Space</kbd></dt><dd>Play / pause</dd>
+      <dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Seek 5 seconds</dd>
+      <dt><kbd>[</kbd><kbd>]</kbd></dt><dd>Previous / next chapter</dd>
+      <dt><kbd>M</kbd></dt><dd>Mute / unmute</dd>
+      <dt><kbd>C</kbd></dt><dd>Toggle captions</dd>
+      <dt><kbd>T</kbd></dt><dd>Toggle companion panel</dd>
+      <dt><kbd>/</kbd></dt><dd>Search companion</dd>
+      <dt><kbd>F</kbd></dt><dd>Fullscreen</dd>
+      <dt><kbd>S</kbd></dt><dd>Stage-only fullscreen</dd>
+      <dt><kbd>?</kbd></dt><dd>Show shortcuts</dd>
+    </dl>
+  </dialog>`;
 
   const workspace = root.querySelector('#wv-workspace') as HTMLElement;
   const stageWrap = root.querySelector('#wv-stage-wrap') as HTMLElement;
@@ -261,6 +345,9 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   const interactionsHost = root.querySelector('#wv-interactions') as HTMLElement;
   const captionsEl = root.querySelector('#wv-captions') as HTMLElement;
   const heroBtn = root.querySelector('#wv-hero') as HTMLButtonElement;
+  const heroTitleEl = root.querySelector('#wv-hero-title') as HTMLElement;
+  const heroMetaEl = root.querySelector('#wv-hero-meta') as HTMLElement;
+  const dividerEl = root.querySelector('#wv-divider') as HTMLElement;
   const companionHost = root.querySelector('#wv-companion-host') as HTMLElement;
   const footer = root.querySelector('#wv-footer') as HTMLElement;
   const scrubHost = root.querySelector('#wv-scrub-host') as HTMLElement;
@@ -271,6 +358,10 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   const timeLabel = root.querySelector('#wv-time') as HTMLElement;
   const cutSelect = root.querySelector('#wv-cut-select') as HTMLSelectElement;
   const langSelect = root.querySelector('#wv-lang-select') as HTMLSelectElement;
+  const musicBtn = root.querySelector('#wv-music-btn') as HTMLButtonElement;
+  const musicMenu = root.querySelector('#wv-music-menu') as HTMLElement;
+  const musicVolInput = root.querySelector('#wv-music-vol') as HTMLInputElement;
+  const musicMuteCheck = root.querySelector('#wv-music-mute') as HTMLInputElement;
   const muteBtn = root.querySelector('#wv-mute-btn') as HTMLButtonElement;
   const volumeInput = root.querySelector('#wv-volume') as HTMLInputElement;
   const rateSelect = root.querySelector('#wv-rate-select') as HTMLSelectElement;
@@ -279,26 +370,90 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   const panelBtn = root.querySelector('#wv-panel-btn') as HTMLButtonElement;
   const shareBtn = root.querySelector('#wv-share-btn') as HTMLButtonElement;
   const settingsBtn = root.querySelector('#wv-settings-btn') as HTMLButtonElement;
+  const fsStageBtn = root.querySelector('#wv-fs-stage-btn') as HTMLButtonElement;
   const fsBtn = root.querySelector('#wv-fs-btn') as HTMLButtonElement;
   const shareMenu = root.querySelector('#wv-share-menu') as HTMLElement;
   const shareTimeCheck = root.querySelector('#wv-share-time') as HTMLInputElement;
+  const shareTimeLabel = root.querySelector('#wv-share-time-label') as HTMLElement;
+  const sharePanelCheck = root.querySelector('#wv-share-panel') as HTMLInputElement;
+  const sharePanelLabel = root.querySelector('#wv-share-panel-label') as HTMLElement;
+  const shareCaptionsCheck = root.querySelector('#wv-share-captions') as HTMLInputElement;
+  const shareCaptionsLabel = root.querySelector('#wv-share-captions-label') as HTMLElement;
   const shareUrlInput = root.querySelector('#wv-share-url') as HTMLInputElement;
   const shareCopyBtn = root.querySelector('#wv-share-copy') as HTMLButtonElement;
   const settingsMenu = root.querySelector('#wv-settings-menu') as HTMLElement;
   const restartBtn = root.querySelector('#wv-restart-btn') as HTMLButtonElement;
+  const cinemaCheck = root.querySelector('#wv-cinema-check') as HTMLInputElement;
   const themeSelect = root.querySelector('#wv-theme-select') as HTMLSelectElement;
+  const accentInput = root.querySelector('#wv-accent-input') as HTMLInputElement;
+  const guideBtn = root.querySelector('#wv-guide-btn') as HTMLButtonElement;
+  const guideDialog = root.querySelector('#wv-guide') as HTMLDialogElement;
+  const guideCloseBtn = root.querySelector('#wv-guide-close') as HTMLButtonElement;
 
   if (query.controls === 'hidden') footer.hidden = true;
   if (query.theme) themeSelect.value = query.theme;
 
+  // In embedded players, move dropdown controls into the Settings popover so the bar never overflows
+  const isEmbedded = Boolean(query.embed) || window.self !== window.top;
+  if (isEmbedded) {
+    volumeInput.hidden = true;
+    const themeRow = themeSelect.closest('label');
+    const moveIntoSettings = (labelText: string, sel: HTMLSelectElement) => {
+      const row = document.createElement('label');
+      row.append(document.createTextNode(`${labelText} `), sel);
+      settingsMenu.insertBefore(row, themeRow);
+    };
+    moveIntoSettings('Speed', rateSelect);
+    moveIntoSettings('Cut', cutSelect);
+    moveIntoSettings('Language', langSelect);
+    moveIntoSettings('Captions', ccSelect);
+  }
+
+  // Saved user preferences (localStorage, ignored when embedded or restricted)
+  const PREFS_KEY = 'webvideo:prefs';
+  interface SavedPrefs {
+    theme?: 'dark' | 'light';
+    accent?: string;
+    volume?: number;
+    musicVolume?: number;
+    musicMuted?: boolean;
+    rate?: number;
+    captions?: boolean;
+    panelWidth?: number;
+  }
+  const loadPrefs = (): SavedPrefs => {
+    try {
+      const raw = localStorage.getItem(PREFS_KEY);
+      return raw ? JSON.parse(raw) as SavedPrefs : {};
+    } catch { return {}; }
+  };
+  const savePrefs = (patch: Partial<SavedPrefs>): void => {
+    try {
+      const next = { ...loadPrefs(), ...patch };
+      localStorage.setItem(PREFS_KEY, JSON.stringify(next));
+    } catch { /* ignore storage errors */ }
+  };
+  const prefs = isEmbedded ? {} : loadPrefs();
+
+  if (!query.theme && prefs.theme) {
+    document.documentElement.dataset.theme = prefs.theme;
+    themeSelect.value = prefs.theme;
+  }
+
   // Player state
   let playing = false;
   let elapsedMs = 0;
-  let playbackRate = query.rate ?? 1;
+  let playbackRate = query.rate ?? prefs.rate ?? 1;
   let muted = query.muted ?? false;
-  let volume = query.volume ?? 1;
+  let volume = query.volume ?? prefs.volume ?? 1;
+  let musicVolume = prefs.musicVolume ?? 1;
+  let musicMuted = prefs.musicMuted ?? false;
+  let customAccent: string | undefined = query.accent ?? prefs.accent;
+  let cinemaMode = false;
+  let savedPanelBeforeCinema = false;
+  let idleTimer: number | undefined;
   let loop = query.loop ?? false;
-  let captionsEnabled = query.captions ?? false;
+  let captionsEnabled = query.captions ?? prefs.captions ?? false;
   let selectedCaptionLang: string | undefined;
   let activeCut: WebVideoCut | undefined;
   let activeCutIntervals: CutInterval[] = [];
@@ -312,7 +467,12 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
 
   rateSelect.value = String(playbackRate);
   volumeInput.value = String(volume);
+  musicVolInput.value = String(musicVolume);
+  musicMuteCheck.checked = musicMuted;
   muteBtn.classList.toggle('alt', muted);
+  if (prefs.panelWidth && prefs.panelWidth >= 300) {
+    workspace.style.setProperty('--wv-panel-width', `${prefs.panelWidth}px`);
+  }
 
   // Layer pools
   const htmlPool: HtmlPoolEntry[] = [];
@@ -436,9 +596,10 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       }
     }
 
-    // Sync soundtrack with ducking
+    // Sync soundtrack with ducking + independent music mixer
     if (manifest.soundtrack && soundtrackBuffer) {
-      const targetGain = evaluateSoundtrackGain(manifest.soundtrack, manifest.audio, nowMs, manifest.duration_ms);
+      const duckedGain = evaluateSoundtrackGain(manifest.soundtrack, manifest.audio, nowMs, manifest.duration_ms);
+      const targetGain = duckedGain * (musicMuted ? 0 : musicVolume);
       if (!soundtrackSource) {
         const src = ctx.createBufferSource();
         src.buffer = soundtrackBuffer;
@@ -460,12 +621,15 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   }
 
   // Scrubber & Companion
-  const scrubber = mountScrubber(scrubHost, ms => seek(ms));
+  const scrubber: ScrubberController = mountScrubber(scrubHost, ms => seek(ms));
   const companion: CompanionController = mountCompanionPanel(companionHost, {
     onSeek: ms => seek(ms),
     onChapterSelect: ch => emitParent('webvideo:chapter', { chapterId: ch.id, index: ch.index, title: ch.title, startMs: ch.start_ms }),
     onCopy: (snippet, chapterId) => emitParent('webvideo:copy', { chapterId, kind: snippet.kind, label: snippet.label, language: snippet.language }),
-    onLink: (link, chapterId) => emitParent('webvideo:link', { chapterId, label: link.label, url: link.url }),
+    onLink: (link, chapterId) => {
+      if (playing) pause();
+      emitParent('webvideo:link', { chapterId, label: link.label, url: link.url });
+    },
     onClose: () => setPanelOpen(false),
   });
 
@@ -474,6 +638,40 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     panelBtn.setAttribute('aria-pressed', open ? 'true' : 'false');
     requestAnimationFrame(resizeStage);
   }
+
+  function setPanelWidth(px: number): void {
+    const maxPx = Math.max(300, Math.round(window.innerWidth * 0.55));
+    const clamped = clamp(Math.round(px), 300, maxPx);
+    workspace.style.setProperty('--wv-panel-width', `${clamped}px`);
+    savePrefs({ panelWidth: clamped });
+    requestAnimationFrame(resizeStage);
+  }
+
+  let dividerDragging = false;
+  dividerEl.addEventListener('pointerdown', (e: PointerEvent) => {
+    dividerDragging = true;
+    dividerEl.classList.add('dragging');
+    dividerEl.setPointerCapture(e.pointerId);
+  });
+  dividerEl.addEventListener('pointermove', (e: PointerEvent) => {
+    if (!dividerDragging) return;
+    const rect = workspace.getBoundingClientRect();
+    setPanelWidth(rect.right - e.clientX);
+  });
+  dividerEl.addEventListener('pointerup', () => {
+    dividerDragging = false;
+    dividerEl.classList.remove('dragging');
+  });
+  dividerEl.addEventListener('pointercancel', () => {
+    dividerDragging = false;
+    dividerEl.classList.remove('dragging');
+  });
+  dividerEl.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    const curW = companionHost.getBoundingClientRect().width || 360;
+    setPanelWidth(curW + (e.key === 'ArrowLeft' ? 24 : -24));
+  });
 
   if (query.panel === 'open') setPanelOpen(true);
   if (query.tab) companion.setTab(query.tab as CompanionTab);
@@ -496,11 +694,73 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     stageEffectsCanvas.width = Math.round(stagePxW * dpr);
     stageEffectsCanvas.height = Math.round(stagePxH * dpr);
+    for (const entry of htmlPool) {
+      if (entry.loaded && entry.assignedVisualId) {
+        requestHtmlMeasurements(entry, entry.assignedVisualId);
+      }
+    }
     renderFrame(elapsedMs, false);
   }
 
   const ro = new ResizeObserver(resizeStage);
   ro.observe(stageWrap);
+
+  function applyAccent(): void {
+    const accent = normalizeHexColor(customAccent) ?? normalizeHexColor(query.accent) ?? normalizeHexColor(manifest.accent);
+    const resolved = accent ?? '#60a5fa';
+    const style = document.documentElement.style;
+    style.setProperty('--wv-accent', accent ?? '');
+    accentInput.value = resolved;
+    const [r, g, b] = [1, 3, 5].map(i => {
+      const value = parseInt(resolved.slice(i, i + 2), 16) / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    style.setProperty('--wv-accent-ink', luminance < 0.18 ? '#fff' : '#0b0f19');
+  }
+
+  function closeMenus(): void {
+    shareMenu.hidden = true;
+    settingsMenu.hidden = true;
+    musicMenu.hidden = true;
+    shareBtn.setAttribute('aria-expanded', 'false');
+    settingsBtn.setAttribute('aria-expanded', 'false');
+    musicBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function resetIdleTimer(): void {
+    root.classList.remove('wv-idle');
+    if (idleTimer !== undefined) {
+      clearTimeout(idleTimer);
+      idleTimer = undefined;
+    }
+    if (!cinemaMode || !playing) return;
+    if (!shareMenu.hidden || !settingsMenu.hidden || !musicMenu.hidden || guideDialog.open || scrubber.isDragging()) return;
+    idleTimer = window.setTimeout(() => {
+      if (cinemaMode && playing && shareMenu.hidden && settingsMenu.hidden && musicMenu.hidden && !guideDialog.open && !scrubber.isDragging()) {
+        root.classList.add('wv-idle');
+      }
+    }, 2800);
+  }
+
+  function setCinemaMode(on: boolean): void {
+    cinemaMode = on;
+    cinemaCheck.checked = on;
+    root.classList.toggle('wv-cinema', on);
+    if (on) {
+      savedPanelBeforeCinema = workspace.classList.contains('panel-open');
+      if (savedPanelBeforeCinema) setPanelOpen(false);
+    } else {
+      root.classList.remove('wv-idle');
+      if (savedPanelBeforeCinema) setPanelOpen(true);
+    }
+    resetIdleTimer();
+    requestAnimationFrame(resizeStage);
+  }
+
+  for (const ev of ['pointermove', 'pointerdown', 'keydown', 'focusin'] as const) {
+    root.addEventListener(ev, resetIdleTimer, { passive: true });
+  }
 
   // HTML postMessage bridge (strictly routed by event.source === iframe.contentWindow)
   window.addEventListener('message', (event: MessageEvent) => {
@@ -510,6 +770,17 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     // 1. Embed host commands from <webvideo-player>
     if (event.source === window.parent && msg.type === 'webvideo:cmd') {
       switch (msg.command) {
+        case 'setAppearance':
+          if ('theme' in msg) {
+            themeSelect.value = msg.theme === 'light' ? 'light' : 'dark';
+            document.documentElement.dataset.theme = themeSelect.value;
+          }
+          if ('accent' in msg) {
+            customAccent = typeof msg.accent === 'string' ? normalizeHexColor(msg.accent) : undefined;
+            query.accent = customAccent;
+            applyAccent();
+          }
+          break;
         case 'play': play(); break;
         case 'pause': pause(); break;
         case 'restart': seek(0); play(); break;
@@ -611,7 +882,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
 
     const effectCanvas = document.createElement('canvas');
     effectCanvas.className = 'wv-effect-canvas';
-    effectCanvas.style.zIndex = String(z + 0.5);
+    effectCanvas.style.zIndex = String(z);
     effectCanvas.style.display = 'none';
 
     const parent = space === 'frame' ? frameGroup : stageGroup;
@@ -638,8 +909,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
 
     // Apply manifest theme colors
     stageEl.style.background = manifest.background ?? '#0b0f19';
-    const accent = normalizeHexColor(query.accent) ?? normalizeHexColor(manifest.accent);
-    if (accent) document.documentElement.style.setProperty('--wv-accent', accent);
+    applyAccent();
 
     // Preload images & frames
     for (const v of manifest.visuals) {
@@ -703,11 +973,9 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
         const sample = list[0];
         const { wrapper, effectCanvas } = createLayerDom(sample.space ?? 'stage', sample.z ?? 0);
         const iframe = document.createElement('iframe');
-        iframe.src = src;
         iframe.title = sample.title ?? sample.id;
         iframe.style.opacity = '0';
         iframe.style.transition = 'opacity 120ms ease';
-        wrapper.appendChild(iframe);
         const entry: HtmlPoolEntry = {
           src,
           iframe,
@@ -726,8 +994,20 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
               entry.iframe.style.opacity = '1';
             }
           }, 120);
+          try {
+            const fonts = iframe.contentDocument?.fonts;
+            if (fonts && typeof fonts.ready?.then === 'function') {
+              void fonts.ready.then(() => {
+                if (entry.assignedVisualId) requestHtmlMeasurements(entry, entry.assignedVisualId);
+              });
+            }
+          } catch {
+            // Cross-origin iframe: view handles document.fonts.ready before replying to webvideo:measure
+          }
           renderFrame(elapsedMs, true);
         });
+        iframe.src = src;
+        wrapper.appendChild(iframe);
         htmlPool.push(entry);
       }
     }
@@ -762,8 +1042,20 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       mediaLayers.set(v.id, { visual: v, wrapper, inner, el, effectCanvas });
     }
 
-    // Companion chapters
-    companion.setChapters(manifest.chapters ?? [], manifest.duration_ms);
+    // Companion chapters & hero metadata
+    const chapters = manifest.chapters ?? [];
+    companion.setChapters(chapters, manifest.duration_ms);
+    const hasResources = chapters.some(c => c.snippets.length > 0 || c.links.length > 0);
+    panelBtn.dataset.resources = hasResources ? 'true' : 'false';
+    musicBtn.hidden = !manifest.soundtrack;
+
+    heroTitleEl.textContent = manifest.title ?? '';
+    const metaParts: string[] = [formatTimeMs(manifest.duration_ms)];
+    if (chapters.length > 0) metaParts.push(`${chapters.length} chapters`);
+    if (chapters.some(c => c.transcript.length > 0)) metaParts.push('Transcript (/)');
+    if (chapters.some(c => c.snippets.length > 0)) metaParts.push('Code');
+    if (chapters.some(c => c.links.length > 0)) metaParts.push('Links');
+    heroMetaEl.textContent = metaParts.join(' · ');
     const hasChapters = (manifest.chapters?.length ?? 0) > 0;
     prevBtn.hidden = !hasChapters;
     nextBtn.hidden = !hasChapters;
@@ -872,7 +1164,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     }
 
     // Match bound effect canvas geometry
-    effectCanvas.style.zIndex = String(z + 0.5);
+    effectCanvas.style.zIndex = String(z);
     effectCanvas.style.left = `${leftPx}px`;
     effectCanvas.style.top = `${topPx}px`;
     effectCanvas.style.width = `${widthPx}px`;
@@ -1085,13 +1377,18 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   }
 
   function renderFrame(nowMs: number, isSeek: boolean): void {
+    // Hold the final frame when playback reaches the end instead of dropping to a blank stage
+    const lastCutEnd = activeCutIntervals.length > 0 ? activeCutIntervals[activeCutIntervals.length - 1].endMs : manifest.duration_ms;
+    const endBoundary = Math.min(manifest.duration_ms, lastCutEnd);
+    const visualNowMs = nowMs >= endBoundary ? Math.max(0, endBoundary - 1) : nowMs;
+
     // 1. Stage camera
-    const cam = evaluateCamera(manifest.camera, nowMs, move => {
+    const cam = evaluateCamera(manifest.camera, visualNowMs, move => {
       if (move.target?.box) {
         if (move.visual) {
           const vis = manifest.visuals.find(v => v.id === move.visual);
           if (vis) {
-            const vs = evaluateVisualState(vis, nowMs);
+            const vs = evaluateVisualState(vis, visualNowMs);
             return {
               x: vs.box.x + move.target.box.x * vs.box.width,
               y: vs.box.y + move.target.box.y * vs.box.height,
@@ -1104,12 +1401,14 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       }
       return FULL_STAGE_BOX;
     });
-    stageGroup.style.transformOrigin = `${cam.originX * 100}% ${cam.originY * 100}%`;
-    stageGroup.style.transform = cam.scale !== 1 ? `scale(${cam.scale})` : '';
+    stageGroup.style.transformOrigin = '50% 50%';
+    stageGroup.style.transform = cam.scale !== 1
+      ? `scale(${cam.scale}) translate(${cam.tx * 100}%, ${cam.ty * 100}%)`
+      : '';
 
     // 2. Active HTML visuals -> assign to pooled iframes
     const activeHtml = manifest.visuals.filter(
-      (v): v is HtmlVisual => v.kind === 'html' && nowMs >= v.start_ms && nowMs < v.end_ms,
+      (v): v is HtmlVisual => v.kind === 'html' && visualNowMs >= v.start_ms && visualNowMs < v.end_ms,
     );
     const usedPool = new Set<HtmlPoolEntry>();
     for (const hv of activeHtml) {
@@ -1119,7 +1418,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       if (!entry) continue;
       usedPool.add(entry);
       entry.assignedVisualId = hv.id;
-      applyLayerTransform(entry.wrapper, entry.effectCanvas, hv, nowMs);
+      applyLayerTransform(entry.wrapper, entry.effectCanvas, hv, visualNowMs);
       const allowInteractive = !playing && hv.interactive_on_pause !== false;
       entry.wrapper.classList.toggle('wv-interactive', allowInteractive);
 
@@ -1129,7 +1428,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
         const sortedSteps = [...hv.steps].sort((a, b) => a.at_ms - b.at_ms);
         stepVal = undefined;
         for (const st of sortedSteps) {
-          if (nowMs >= st.at_ms) stepVal = st.step;
+          if (visualNowMs >= st.at_ms) stepVal = st.step;
         }
       }
 
@@ -1138,20 +1437,20 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       if (hv.media && hv.media.length > 0) {
         mediaSync = hv.media.map(m => ({
           target: m.target,
-          ...evaluateVideoSegmentTime(m.segments, hv.start_ms, nowMs, playing, playbackRate, muted, volume),
+          ...evaluateVideoSegmentTime(m.segments, hv.start_ms, visualNowMs, playing, playbackRate, muted, volume),
         }));
       }
 
       const viewChanged = entry.lastView !== hv.view || entry.lastStep !== stepVal;
       entry.lastView = hv.view;
       entry.lastStep = stepVal;
-      if (entry.loaded && (isSeek || viewChanged || mediaSync)) {
+      if (entry.loaded || entry.ready) {
         entry.iframe.contentWindow?.postMessage({
           type: 'webvideo:step',
           view: hv.view,
           step: stepVal,
           seek: isSeek,
-          elapsedMs: nowMs,
+          elapsedMs: visualNowMs,
           playing,
           rate: playbackRate,
           muted,
@@ -1171,7 +1470,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     // 3. SVG, Image, and Video layers
     for (const item of mediaLayers.values()) {
       const v = item.visual;
-      const active = nowMs >= v.start_ms && nowMs < v.end_ms;
+      const active = visualNowMs >= v.start_ms && visualNowMs < v.end_ms;
       if (!active) {
         item.wrapper.style.display = 'none';
         item.effectCanvas.style.display = 'none';
@@ -1182,12 +1481,12 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
         continue;
       }
 
-      applyLayerTransform(item.wrapper, item.effectCanvas, v, nowMs, item.inner);
+      applyLayerTransform(item.wrapper, item.effectCanvas, v, visualNowMs, item.inner);
 
       if (v.kind === 'image' && v.frames && v.frames.length > 0) {
         let chosen = v.frames[0];
         for (const f of v.frames) {
-          if (f.at_ms <= nowMs) chosen = f;
+          if (f.at_ms <= visualNowMs) chosen = f;
         }
         const resolved = assetUrl(chosen.src);
         if (item.lastFrameSrc !== resolved) {
@@ -1199,7 +1498,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
         const segState = evaluateVideoSegmentTime(
           v.segments,
           v.start_ms,
-          nowMs,
+          visualNowMs,
           playing,
           playbackRate,
           v.muted ?? muted,
@@ -1225,16 +1524,25 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     renderCaptions(nowMs);
     renderInteractions(nowMs);
     scrubber.update(nowMs, manifest.duration_ms, manifest.chapters);
-    companion.setActiveTime(nowMs);
+    companion.setActiveTime(nowMs, playing);
     timeLabel.textContent = `${formatTimeMs(nowMs)} / ${formatTimeMs(manifest.duration_ms)}`;
 
+    const chs = manifest.chapters ?? [];
     const ch = companion.getActiveChapter();
     if (ch) {
-      chapterPill.textContent = `${ch.index}. ${ch.title}`;
+      const idxStr = String(ch.index).padStart(2, '0');
+      const totalStr = String(chs.length).padStart(2, '0');
+      chapterPill.textContent = `${idxStr}/${totalStr} · ${ch.title} ▾`;
+      const chPos = chs.findIndex(c => c.id === ch.id);
+      prevBtn.disabled = chPos <= 0;
+      nextBtn.disabled = chPos < 0 || chPos >= chs.length - 1;
       if (ch.id !== lastChapterId) {
         lastChapterId = ch.id;
         emitParent('webvideo:chapter', { chapterId: ch.id, index: ch.index, title: ch.title, startMs: ch.start_ms });
       }
+    } else {
+      prevBtn.disabled = true;
+      nextBtn.disabled = true;
     }
   }
 
@@ -1309,6 +1617,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     syncAudio(elapsedMs, true);
     renderFrame(elapsedMs, false);
     emitState('playing');
+    resetIdleTimer();
     cancelAnimationFrame(rafId);
     rafId = requestAnimationFrame(tick);
   }
@@ -1320,6 +1629,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     cancelAnimationFrame(rafId);
     stopAllAudio();
     renderFrame(elapsedMs, false);
+    resetIdleTimer();
     emitState('paused');
   }
 
@@ -1334,6 +1644,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   function setRate(rate: number): void {
     playbackRate = clamp(rate, 0.25, 4);
     rateSelect.value = String(playbackRate);
+    savePrefs({ rate: playbackRate });
     if (playing) syncAudio(elapsedMs, false);
     emitState(playing ? 'playing' : 'paused');
   }
@@ -1351,6 +1662,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   function setVolume(nextVol: number): void {
     volume = clamp(nextVol, 0, 1);
     volumeInput.value = String(volume);
+    savePrefs({ volume });
     if (volume > 0 && muted) setMuted(false);
     else if (masterGain && audioCtx) {
       masterGain.gain.setTargetAtTime(muted ? 0 : volume, audioCtx.currentTime, 0.015);
@@ -1409,7 +1721,11 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   }
 
   // Wire UI controls
-  heroBtn.addEventListener('click', () => play());
+  heroBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    closeMenus();
+    play();
+  });
   stageEl.addEventListener('click', () => {
     if (playing) pause();
   });
@@ -1417,13 +1733,29 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   prevBtn.addEventListener('click', () => stepChapter(-1));
   nextBtn.addEventListener('click', () => stepChapter(1));
   chapterPill.addEventListener('click', () => {
-    const isOpen = workspace.classList.contains('panel-open');
-    if (!isOpen) {
-      setPanelOpen(true);
-      companion.setTab('chapters');
-    } else {
-      setPanelOpen(false);
+    setPanelOpen(true);
+    companion.setTab('chapters');
+  });
+  musicBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    const nextHidden = !musicMenu.hidden;
+    closeMenus();
+    musicMenu.hidden = nextHidden;
+    musicBtn.setAttribute('aria-expanded', nextHidden ? 'false' : 'true');
+  });
+  musicVolInput.addEventListener('input', () => {
+    musicVolume = clamp(Number(musicVolInput.value), 0, 1);
+    if (musicVolume > 0 && musicMuted) {
+      musicMuted = false;
+      musicMuteCheck.checked = false;
     }
+    savePrefs({ musicVolume, musicMuted });
+    if (playing) syncAudio(elapsedMs, false);
+  });
+  musicMuteCheck.addEventListener('change', () => {
+    musicMuted = musicMuteCheck.checked;
+    savePrefs({ musicMuted });
+    if (playing) syncAudio(elapsedMs, false);
   });
   muteBtn.addEventListener('click', () => setMuted(!muted));
   volumeInput.addEventListener('input', () => setVolume(Number(volumeInput.value)));
@@ -1431,58 +1763,152 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   ccBtn.addEventListener('click', () => {
     captionsEnabled = !captionsEnabled;
     ccBtn.setAttribute('aria-pressed', captionsEnabled ? 'true' : 'false');
+    savePrefs({ captions: captionsEnabled });
     renderCaptions(elapsedMs);
   });
   ccSelect.addEventListener('change', () => {
     selectedCaptionLang = ccSelect.value;
     captionsEnabled = true;
     ccBtn.setAttribute('aria-pressed', 'true');
+    savePrefs({ captions: true });
     renderCaptions(elapsedMs);
   });
   cutSelect.addEventListener('change', () => setCut(cutSelect.value));
   langSelect.addEventListener('change', () => void switchLocale(langSelect.value));
   panelBtn.addEventListener('click', () => setPanelOpen(!workspace.classList.contains('panel-open')));
-  fsBtn.addEventListener('click', () => {
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    else root.requestFullscreen?.().catch(() => {});
-  });
-  document.addEventListener('fullscreenchange', () => {
-    fsBtn.classList.toggle('alt', Boolean(document.fullscreenElement));
-  });
+
+  const toggleFullscreenTarget = (target: HTMLElement): void => {
+    const doc = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => Promise<void> };
+    const el = target as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> };
+    const active = doc.fullscreenElement ?? doc.webkitFullscreenElement;
+    if (active === target) {
+      (doc.exitFullscreen ? doc.exitFullscreen() : doc.webkitExitFullscreen?.())?.catch(() => {});
+    } else if (active) {
+      (doc.exitFullscreen ? doc.exitFullscreen() : doc.webkitExitFullscreen?.())?.then(() => {
+        (el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen?.())?.catch(() => {});
+      }).catch(() => {});
+    } else {
+      (el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen?.())?.catch(() => {});
+    }
+  };
+  fsBtn.addEventListener('click', () => toggleFullscreenTarget(root));
+  fsStageBtn.addEventListener('click', () => toggleFullscreenTarget(stageWrap));
+  const syncFullscreenButtons = (): void => {
+    const doc = document as Document & { webkitFullscreenElement?: Element };
+    const active = doc.fullscreenElement ?? doc.webkitFullscreenElement;
+    fsBtn.classList.toggle('alt', active === root);
+    fsStageBtn.classList.toggle('alt', active === stageWrap);
+    requestAnimationFrame(resizeStage);
+  };
+  document.addEventListener('fullscreenchange', syncFullscreenButtons);
+  document.addEventListener('webkitfullscreenchange', syncFullscreenButtons);
 
   function updateShareUrl(): void {
     const u = new URL(location.href);
+    const sec = Math.floor(elapsedMs / 1000);
+    shareTimeLabel.textContent = `Start at ${formatTimeMs(elapsedMs)}`;
+    const panelOpenNow = workspace.classList.contains('panel-open');
+    const tabNow = companion.getTab();
+    sharePanelLabel.textContent = panelOpenNow ? `Companion (Open · ${tabNow})` : 'Companion (Closed)';
+    shareCaptionsLabel.textContent = captionsEnabled ? 'Captions (On)' : 'Captions (Off)';
+
     if (lastChapterId) u.searchParams.set('chapter', lastChapterId);
-    if (shareTimeCheck.checked) u.searchParams.set('t', String(Math.floor(elapsedMs / 1000)));
+    else u.searchParams.delete('chapter');
+
+    const activeCh = companion.getActiveChapter();
+    const atChapterStart = activeCh && Math.abs(elapsedMs - activeCh.start_ms) < 1000;
+    if (shareTimeCheck.checked && sec > 0 && !atChapterStart) u.searchParams.set('t', String(sec));
     else u.searchParams.delete('t');
+
+    if (sharePanelCheck.checked) {
+      u.searchParams.set('panel', panelOpenNow ? '1' : '0');
+      if (panelOpenNow && tabNow !== 'all') u.searchParams.set('tab', tabNow);
+      else u.searchParams.delete('tab');
+    } else {
+      u.searchParams.delete('panel');
+      u.searchParams.delete('tab');
+    }
+
+    if (shareCaptionsCheck.checked) u.searchParams.set('captions', captionsEnabled ? '1' : '0');
+    else u.searchParams.delete('captions');
+
     if (activeCut) u.searchParams.set('cut', activeCut.id);
+    else u.searchParams.delete('cut');
     if (manifest.lang) u.searchParams.set('lang', manifest.lang);
     shareUrlInput.value = u.href;
   }
 
-  shareBtn.addEventListener('click', () => {
-    settingsMenu.hidden = true;
-    shareMenu.hidden = !shareMenu.hidden;
-    if (!shareMenu.hidden) updateShareUrl();
+  shareBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    const nextHidden = !shareMenu.hidden;
+    closeMenus();
+    shareMenu.hidden = nextHidden;
+    shareBtn.setAttribute('aria-expanded', nextHidden ? 'false' : 'true');
+    if (!shareMenu.hidden) {
+      shareTimeCheck.checked = elapsedMs >= 1000;
+      updateShareUrl();
+    }
   });
   shareTimeCheck.addEventListener('change', updateShareUrl);
+  sharePanelCheck.addEventListener('change', updateShareUrl);
+  shareCaptionsCheck.addEventListener('change', updateShareUrl);
+  shareUrlInput.addEventListener('click', () => shareUrlInput.select());
   shareCopyBtn.addEventListener('click', () => {
-    navigator.clipboard?.writeText(shareUrlInput.value).catch(() => {});
-    shareCopyBtn.textContent = 'Copied';
-    setTimeout(() => { shareCopyBtn.textContent = 'Copy link'; }, 1400);
+    void copyText(shareUrlInput.value).then(ok => {
+      shareCopyBtn.textContent = ok ? 'Copied' : 'Copy link';
+      setTimeout(() => { shareCopyBtn.textContent = 'Copy link'; }, 1400);
+    });
   });
 
-  settingsBtn.addEventListener('click', () => {
-    shareMenu.hidden = true;
-    settingsMenu.hidden = !settingsMenu.hidden;
+  settingsBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    const nextHidden = !settingsMenu.hidden;
+    closeMenus();
+    settingsMenu.hidden = nextHidden;
+    settingsBtn.setAttribute('aria-expanded', nextHidden ? 'false' : 'true');
   });
   restartBtn.addEventListener('click', () => {
-    settingsMenu.hidden = true;
+    closeMenus();
     seek(activeCutIntervals[0]?.startMs ?? 0);
     play();
   });
+  cinemaCheck.addEventListener('change', () => setCinemaMode(cinemaCheck.checked));
   themeSelect.addEventListener('change', () => {
-    document.documentElement.dataset.theme = themeSelect.value;
+    const val = themeSelect.value === 'light' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = val;
+    savePrefs({ theme: val });
+  });
+  accentInput.addEventListener('input', () => {
+    customAccent = normalizeHexColor(accentInput.value);
+    if (customAccent) {
+      applyAccent();
+      savePrefs({ accent: customAccent });
+    }
+  });
+  guideBtn.addEventListener('click', () => {
+    closeMenus();
+    if (!guideDialog.open) guideDialog.showModal();
+  });
+  guideCloseBtn.addEventListener('click', () => guideDialog.close());
+  guideDialog.addEventListener('click', e => {
+    if (e.target === guideDialog) guideDialog.close();
+  });
+
+  document.addEventListener('click', e => {
+    const target = e.target as Node | null;
+    if (!target) return;
+    if (!shareMenu.hidden && !shareMenu.contains(target) && !shareBtn.contains(target)) {
+      shareMenu.hidden = true;
+      shareBtn.setAttribute('aria-expanded', 'false');
+    }
+    if (!settingsMenu.hidden && !settingsMenu.contains(target) && !settingsBtn.contains(target)) {
+      settingsMenu.hidden = true;
+      settingsBtn.setAttribute('aria-expanded', 'false');
+    }
+    if (!musicMenu.hidden && !musicMenu.contains(target) && !musicBtn.contains(target)) {
+      musicMenu.hidden = true;
+      musicBtn.setAttribute('aria-expanded', 'false');
+    }
   });
 
   function handleShortcutKey(key: string): void {
@@ -1518,18 +1944,28 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       case 'f': case 'F':
         fsBtn.click();
         break;
+      case 's': case 'S':
+        fsStageBtn.click();
+        break;
+      case '?':
+        closeMenus();
+        if (guideDialog.open) guideDialog.close();
+        else guideDialog.showModal();
+        break;
       case 'Escape':
-        shareMenu.hidden = true;
-        settingsMenu.hidden = true;
+        closeMenus();
+        if (guideDialog.open) guideDialog.close();
         break;
     }
   }
 
   window.addEventListener('keydown', (e: KeyboardEvent) => {
-    const tag = (e.target as HTMLElement | null)?.tagName;
+    const el = e.target as HTMLElement | null;
+    const tag = el?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if ([' ', 'ArrowLeft', 'ArrowRight', '[', ']', '/'].includes(e.key)) e.preventDefault();
+    if (e.key === ' ' && el?.closest('button, a, summary, [role="button"], [role="tab"]')) return;
+    if ([' ', 'ArrowLeft', 'ArrowRight', '[', ']', '/', '?'].includes(e.key)) e.preventDefault();
     handleShortcutKey(e.key);
   });
 

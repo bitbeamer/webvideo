@@ -34,6 +34,9 @@ class WebVideoPlayerElement extends HTMLElement {
   static observedAttributes = [...OBSERVED_ATTRIBUTES];
 
   #frame?: HTMLIFrameElement;
+  #ready = false;
+  #requestedUrl = '';
+  #targetOrigin = '*';
   #state: WebVideoPlayerState = {
     status: 'loading',
     elapsedMs: 0,
@@ -48,10 +51,12 @@ class WebVideoPlayerElement extends HTMLElement {
     this.attachShadow({ mode: 'open' });
     this.#onMessage = (event: MessageEvent) => {
       if (!this.#frame || event.source !== this.#frame.contentWindow) return;
+      if (this.#targetOrigin !== '*' && event.origin !== this.#targetOrigin) return;
       const msg = event.data;
       if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return;
       if (!FORWARDED_EVENTS.has(msg.type)) return;
       const detail = msg.detail && typeof msg.detail === 'object' ? msg.detail : {};
+      if (msg.type === 'webvideo:ready') this.#ready = true;
       if (msg.type === 'webvideo:state' || msg.type === 'webvideo:ready') {
         this.#state = { ...this.#state, ...detail };
       }
@@ -76,13 +81,13 @@ class WebVideoPlayerElement extends HTMLElement {
     window.removeEventListener('message', this.#onMessage);
   }
 
-  attributeChangedCallback(_name: string, oldVal: string | null, newVal: string | null): void {
+  attributeChangedCallback(name: string, oldVal: string | null, newVal: string | null): void {
     if (oldVal === newVal || !this.isConnected) return;
-    this.#render();
+    this.#render(name);
   }
 
   #send(command: string, payload?: Record<string, unknown>): void {
-    this.#frame?.contentWindow?.postMessage({ type: `webvideo:cmd`, command, ...payload }, '*');
+    this.#frame?.contentWindow?.postMessage({ type: `webvideo:cmd`, command, ...payload }, this.#targetOrigin);
   }
 
   play(): void { this.#send('play'); }
@@ -174,7 +179,7 @@ class WebVideoPlayerElement extends HTMLElement {
     return target.href;
   }
 
-  #render(): void {
+  #render(changed?: string): void {
     const shadow = this.shadowRoot;
     if (!shadow) return;
     const aspect = this.getAttribute('aspect-ratio')?.trim() || '16 / 9';
@@ -199,6 +204,7 @@ class WebVideoPlayerElement extends HTMLElement {
       iframe.allow = 'autoplay; fullscreen; clipboard-write';
       iframe.allowFullscreen = true;
       iframe.loading = 'lazy';
+      iframe.sandbox.add('allow-scripts', 'allow-same-origin', 'allow-popups', 'allow-popups-to-escape-sandbox');
       this.#frame = iframe;
       shadow.appendChild(iframe);
     } else {
@@ -207,7 +213,18 @@ class WebVideoPlayerElement extends HTMLElement {
     }
 
     this.#frame.title = title;
-    if (this.#frame.src !== srcUrl) {
+    if (this.#requestedUrl === srcUrl) return;
+    this.#requestedUrl = srcUrl;
+    try {
+      const parsedOrigin = new URL(srcUrl).origin;
+      this.#targetOrigin = parsedOrigin && parsedOrigin !== 'null' ? parsedOrigin : '*';
+    } catch {
+      this.#targetOrigin = '*';
+    }
+    if (this.#ready && (changed === 'theme' || changed === 'accent')) {
+      this.#send('setAppearance', { [changed]: new URL(srcUrl).searchParams.get(changed) });
+    } else {
+      this.#ready = false;
       this.#frame.src = srcUrl;
     }
   }

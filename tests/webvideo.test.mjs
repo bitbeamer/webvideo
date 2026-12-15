@@ -98,6 +98,12 @@ test('motion.ts evaluates smooth Catmull-Rom paths, transitions, camera, video s
     m => m.target.box,
   );
   assert.ok(cam.scale > 1.5);
+  const camHold = evaluateCamera(
+    [{ id: 'c1', start_ms: 1000, end_ms: 3000, transition_ms: 200, target: { box: { x: 0.25, y: 0.25, width: 0.5, height: 0.5 } } }],
+    2950,
+    m => m.target.box,
+  );
+  assert.equal(camHold.scale, cam.scale);
 
   const segHold = evaluateVideoSegmentTime(
     [{ start_ms: 1000, end_ms: 3000, trim_start_ms: 500, rate: 2 }],

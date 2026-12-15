@@ -12,113 +12,331 @@ export interface CompanionCallbacks {
 
 export interface CompanionController {
   setChapters(chapters: WebVideoChapter[], durationMs: number): void;
-  setActiveTime(elapsedMs: number): void;
+  setActiveTime(elapsedMs: number, playing?: boolean): void;
   setTab(tab: CompanionTab): void;
+  getTab(): CompanionTab;
   focusSearch(): void;
   getActiveChapter(): WebVideoChapter | undefined;
 }
 
+export interface ScrubberController {
+  update(elapsedMs: number, durationMs: number, chapters?: WebVideoChapter[]): void;
+  isDragging(): boolean;
+}
+
 export function formatTimeMs(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
-  const m = Math.floor(totalSec / 60);
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
   const s = totalSec % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
+export function copyText(text: string): Promise<boolean> {
+  if (navigator.clipboard?.writeText) {
+    return navigator.clipboard.writeText(text).then(() => true, () => fallbackCopy(text));
+  }
+  return Promise.resolve(fallbackCopy(text));
+}
+
+function fallbackCopy(text: string): boolean {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+export function safeHref(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith('//')) return undefined;
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
+    try {
+      const u = new URL(trimmed);
+      if (u.protocol === 'http:' || u.protocol === 'https:' || u.protocol === 'mailto:') return u.href;
+    } catch {
+      return undefined;
+    }
+    return undefined;
+  }
+  return trimmed;
+}
+
+function formatLinkHost(raw: string): string {
+  try {
+    const u = new URL(raw, location.href);
+    const path = u.pathname === '/' ? '' : u.pathname.replace(/\/$/, '');
+    const shortPath = path.length > 28 ? `${path.slice(0, 27)}…` : path;
+    return `${u.host}${shortPath}`;
+  } catch {
+    return raw;
+  }
+}
+
 export const companionCss = `
-.wv-scrub { position:relative; height:26px; display:flex; align-items:center; cursor:pointer; touch-action:none; user-select:none }
-.wv-scrub-track { position:relative; width:100%; height:5px; border-radius:999px; background:#8596ad44; overflow:visible }
-.wv-scrub:hover .wv-scrub-track { height:7px }
+.wv-scrub { position:relative; height:26px; display:flex; align-items:center; cursor:pointer; touch-action:none; user-select:none; outline:none }
+.wv-scrub:focus-visible .wv-scrub-segs { outline:2px solid var(--wv-accent, #60a5fa); outline-offset:3px; border-radius:999px }
+.wv-scrub-segs { position:relative; display:flex; align-items:center; width:100%; height:5px; gap:3px; transition:height .12s }
+.wv-scrub:hover .wv-scrub-segs, .wv-scrub.dragging .wv-scrub-segs { height:7px }
+.wv-scrub-seg { position:relative; flex:1 0 0; height:100%; border-radius:999px; background:#8596ad40; overflow:hidden; transition:background .12s }
+.wv-scrub-seg.active { background:#8596ad66 }
 .wv-scrub-fill { position:absolute; inset:0 auto 0 0; width:0%; border-radius:999px; background:var(--wv-accent, #60a5fa) }
-.wv-scrub-thumb { position:absolute; top:50%; left:0%; width:13px; height:13px; border-radius:50%; background:var(--wv-accent, #60a5fa); transform:translate(-50%,-50%) scale(0.85); transition:transform .12s; box-shadow:0 0 0 2px var(--wv-surface, #151d28) }
-.wv-scrub:hover .wv-scrub-thumb { transform:translate(-50%,-50%) scale(1.1) }
-.wv-scrub-mark { position:absolute; top:-2px; bottom:-2px; width:2px; background:var(--wv-surface, #151d28); opacity:.85; pointer-events:none }
-.wv-panel { display:flex; flex-direction:column; height:100%; min-height:0; background:var(--wv-surface, #151d28); color:var(--wv-ink, #f1f5f9); border-left:1px solid var(--wv-line, #8996aa42); font:14px/1.5 system-ui,-apple-system,sans-serif }
+.wv-scrub-thumb { position:absolute; top:50%; left:0%; width:13px; height:13px; border-radius:50%; background:var(--wv-accent, #60a5fa); transform:translate(-50%,-50%) scale(0.85); transition:transform .12s; box-shadow:0 0 0 2px var(--wv-surface, #151d28); pointer-events:none; z-index:2 }
+.wv-scrub:hover .wv-scrub-thumb, .wv-scrub.dragging .wv-scrub-thumb { transform:translate(-50%,-50%) scale(1.12) }
+.wv-scrub-tip { position:absolute; bottom:calc(100% + 6px); left:0; transform:translateX(-50%); pointer-events:none; background:var(--wv-surface, #151d28); color:var(--wv-ink, #f1f5f9); border:1px solid var(--wv-line, #8996aa42); border-radius:8px; padding:5px 9px; font:600 12px/1.3 system-ui,-apple-system,sans-serif; white-space:nowrap; box-shadow:0 8px 24px rgba(0,0,0,.35); opacity:0; transition:opacity .12s; z-index:20; display:flex; align-items:center; gap:8px }
+.wv-scrub-tip.visible { opacity:1 }
+.wv-scrub-tip-time { font:600 11px/1 ui-monospace,monospace; color:var(--wv-accent, #60a5fa) }
+.wv-panel { position:relative; display:flex; flex-direction:column; height:100%; min-height:0; background:var(--wv-surface, #151d28); color:var(--wv-ink, #f1f5f9); border-left:1px solid var(--wv-line, #8996aa42); font:14px/1.5 system-ui,-apple-system,sans-serif; container-type:inline-size }
 .wv-head { display:flex; align-items:center; gap:6px; padding:10px 12px; border-bottom:1px solid var(--wv-line, #8996aa42) }
-.wv-tabs { display:flex; gap:4px; flex:1; overflow-x:auto }
-.wv-tab { border:0; background:transparent; color:inherit; font:600 12px/1 system-ui,sans-serif; padding:7px 10px; border-radius:8px; cursor:pointer; white-space:nowrap }
-.wv-tab:hover { background:#8596ad2a }
-.wv-tab.active { background:var(--wv-accent, #60a5fa); color:var(--wv-accent-ink, #0b0f19) }
-.wv-close { border:0; background:transparent; color:inherit; width:30px; height:30px; border-radius:8px; cursor:pointer; font-size:16px }
+.wv-tabs { display:flex; gap:4px; flex:1; overflow-x:auto; scrollbar-width:none }
+.wv-tabs::-webkit-scrollbar { display:none }
+.wv-tab { border:0; background:transparent; color:inherit; font:600 12px/1 system-ui,sans-serif; padding:7px 9px; border-radius:8px; cursor:pointer; white-space:nowrap; opacity:.82 }
+.wv-tab:hover { background:#8596ad2a; opacity:1 }
+.wv-tab.active { background:var(--wv-accent, #60a5fa); color:var(--wv-accent-ink, #0b0f19); opacity:1 }
+.wv-close { border:0; background:transparent; color:inherit; width:30px; height:30px; border-radius:8px; cursor:pointer; font-size:16px; flex:0 0 auto }
 .wv-close:hover { background:#8596ad2a }
 .wv-search-wrap { padding:8px 12px; border-bottom:1px solid var(--wv-line, #8996aa42) }
 .wv-search { width:100%; box-sizing:border-box; padding:7px 10px; border-radius:8px; border:1px solid var(--wv-line, #8996aa42); background:var(--wv-canvas, #0b1018); color:inherit; font:13px/1.4 system-ui,sans-serif }
-.wv-body { flex:1; overflow:auto; padding:12px; display:flex; flex-direction:column; gap:12px }
+.wv-body { flex:1; overflow:auto; padding:12px; display:flex; flex-direction:column; gap:10px; scroll-behavior:smooth }
+.wv-follow-btn { position:absolute; bottom:14px; left:50%; transform:translateX(-50%); border:0; border-radius:999px; padding:7px 14px; font:600 12px/1.2 system-ui,sans-serif; background:var(--wv-accent, #60a5fa); color:var(--wv-accent-ink, #0b0f19); cursor:pointer; box-shadow:0 8px 20px rgba(0,0,0,.35); z-index:10; transition:opacity .15s, transform .15s }
+.wv-follow-btn[hidden] { display:none }
+.wv-follow-btn:hover { transform:translateX(-50%) scale(1.03) }
 .wv-chapter { border:1px solid var(--wv-line, #8996aa42); border-radius:10px; padding:10px 12px; background:#8596ad0d }
 .wv-chapter.active { border-color:var(--wv-accent, #60a5fa) }
 .wv-chapter-head { display:flex; align-items:center; gap:8px; cursor:pointer; border:0; background:transparent; color:inherit; width:100%; text-align:left; padding:0; font:600 13px/1.35 system-ui,sans-serif }
 .wv-chapter-num { display:inline-flex; align-items:center; justify-content:center; min-width:22px; height:22px; padding:0 6px; border-radius:6px; font:700 11px/1 ui-monospace,monospace; background:var(--wv-accent, #60a5fa); color:var(--wv-accent-ink, #0b0f19) }
 .wv-chapter-time { margin-left:auto; font:12px/1 ui-monospace,monospace; opacity:.7 }
-.wv-para { margin:8px 0 0; font-size:14px; line-height:1.7 }
+.wv-chapter-prog { height:3px; margin-top:8px; border-radius:999px; background:#8596ad2e; overflow:hidden }
+.wv-chapter-prog-fill { height:100%; width:0%; border-radius:999px; background:var(--wv-accent, #60a5fa); transition:width .12s linear }
+.wv-para { margin:8px 0 0; font-size:14px; line-height:1.7; border-radius:6px; padding:2px 3px }
+.wv-para:focus-visible { outline:2px solid var(--wv-accent, #60a5fa); outline-offset:2px }
 .wv-speaker { display:inline-block; font:700 11px/1 system-ui,sans-serif; text-transform:uppercase; letter-spacing:.05em; opacity:.7; margin-right:6px }
-.wv-word { cursor:pointer; padding:1px 2px; border-radius:4px; transition:background .1s }
+.wv-word { cursor:pointer; padding:1px 2px; border-radius:4px; transition:background .1s, opacity .1s }
 .wv-word:hover { background:#8596ad30 }
-.wv-word-active { background:var(--wv-accent, #60a5fa); color:var(--wv-accent-ink, #0b0f19) }
-.wv-word-future { opacity:.76 }
+.wv-word-past { opacity:.92 }
+.wv-word-active { background:var(--wv-accent, #60a5fa); color:var(--wv-accent-ink, #0b0f19); opacity:1 }
+.wv-word-future { opacity:.62 }
 .wv-snippet { margin-top:8px; border:1px solid var(--wv-line, #8996aa42); border-radius:8px; overflow:hidden; background:var(--wv-canvas, #0b1018) }
 .wv-snippet-head { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 10px; font:600 11px/1 ui-monospace,monospace; border-bottom:1px solid var(--wv-line, #8996aa42); background:#8596ad16 }
-.wv-copy-btn { border:0; background:var(--wv-accent, #60a5fa); color:var(--wv-accent-ink, #0b0f19); font:600 11px/1 system-ui,sans-serif; padding:4px 8px; border-radius:6px; cursor:pointer }
+.wv-snippet-title { display:inline-flex; align-items:center; gap:6px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.wv-term-badge { display:inline-flex; align-items:center; justify-content:center; padding:2px 5px; border-radius:4px; background:#8596ad30; font:700 10px/1 ui-monospace,monospace }
+.wv-copy-btn { border:0; background:var(--wv-accent, #60a5fa); color:var(--wv-accent-ink, #0b0f19); font:600 11px/1 system-ui,sans-serif; padding:4px 8px; border-radius:6px; cursor:pointer; flex:0 0 auto }
 .wv-snippet-code { margin:0; padding:10px; overflow:auto; font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace }
-.wv-links { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px }
-.wv-link { display:inline-flex; align-items:center; gap:4px; padding:5px 10px; border-radius:7px; text-decoration:none; font:600 12px/1.3 system-ui,sans-serif; background:#8596ad1f; color:inherit }
-.wv-link:hover { background:#8596ad38 }
+.wv-links { display:flex; flex-direction:column; gap:6px; margin-top:8px }
+.wv-link { display:flex; flex-direction:column; gap:2px; padding:7px 10px; border-radius:8px; text-decoration:none; background:#8596ad1a; color:inherit; border:1px solid transparent; transition:background .12s, border-color .12s }
+.wv-link:hover { background:#8596ad30; border-color:var(--wv-line, #8996aa42) }
+.wv-link-label { font:600 13px/1.3 system-ui,sans-serif }
+.wv-link-host { font:500 11px/1.2 ui-monospace,monospace; opacity:.65; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .wv-empty { opacity:.65; font-size:13px; text-align:center; padding:24px 8px }
+@container (max-width: 365px) {
+  .wv-head { padding:8px 10px }
+  .wv-tab { padding:6px 7px; font-size:11px }
+}
 `;
 
 export function mountScrubber(
   host: HTMLElement,
   onSeek: (ms: number) => void,
-): { update(elapsedMs: number, durationMs: number, chapters?: WebVideoChapter[]): void } {
-  host.innerHTML = `<div class="wv-scrub" role="slider" tabindex="0" aria-label="Seek timeline" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-    <div class="wv-scrub-track"><div class="wv-scrub-fill"></div><div class="wv-scrub-marks"></div><div class="wv-scrub-thumb"></div></div>
+): ScrubberController {
+  host.innerHTML = `<div class="wv-scrub" role="slider" tabindex="0" aria-label="Seek timeline" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="0:00 of 0:00">
+    <div class="wv-scrub-segs"></div>
+    <div class="wv-scrub-thumb"></div>
+    <div class="wv-scrub-tip" aria-hidden="true"><span class="wv-scrub-tip-title"></span><span class="wv-scrub-tip-time"></span></div>
   </div>`;
   const scrub = host.querySelector('.wv-scrub') as HTMLElement;
-  const fill = host.querySelector('.wv-scrub-fill') as HTMLElement;
+  const segsHost = host.querySelector('.wv-scrub-segs') as HTMLElement;
   const thumb = host.querySelector('.wv-scrub-thumb') as HTMLElement;
-  const marks = host.querySelector('.wv-scrub-marks') as HTMLElement;
+  const tip = host.querySelector('.wv-scrub-tip') as HTMLElement;
+  const tipTitle = host.querySelector('.wv-scrub-tip-title') as HTMLElement;
+  const tipTime = host.querySelector('.wv-scrub-tip-time') as HTMLElement;
 
   let currentDuration = 1;
+  let currentElapsed = 0;
+  let currentChapters: WebVideoChapter[] = [];
+  let segNodes: Array<{ el: HTMLElement; fill: HTMLElement; startMs: number; endMs: number }> = [];
   let dragging = false;
-  let lastMarkSig = '';
+  let lastSegSig = '';
+  let lastSeekAt = 0;
+  let pendingSeekTimer: number | undefined;
+  let pendingSeekMs: number | undefined;
 
-  const seekFromClientX = (clientX: number) => {
+  const clientXToMs = (clientX: number): { ms: number; pct: number } => {
+    const rect = scrub.getBoundingClientRect();
+    if (rect.width <= 0) return { ms: 0, pct: 0 };
+    const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    return { ms: pct * currentDuration, pct };
+  };
+
+  const chapterAt = (ms: number): WebVideoChapter | undefined => {
+    for (const ch of currentChapters) {
+      if (ms >= ch.start_ms && ms < ch.end_ms) return ch;
+    }
+    return currentChapters[currentChapters.length - 1];
+  };
+
+  const showTip = (clientX: number) => {
     const rect = scrub.getBoundingClientRect();
     if (rect.width <= 0) return;
-    const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    onSeek(pct * currentDuration);
+    const { ms, pct } = clientXToMs(clientX);
+    const ch = chapterAt(ms);
+    tipTitle.textContent = ch ? `${String(ch.index).padStart(2, '0')} · ${ch.title}` : '';
+    tipTime.textContent = formatTimeMs(ms);
+    tip.classList.add('visible');
+    const tipW = tip.offsetWidth || 120;
+    const rawLeft = pct * rect.width;
+    const clamped = Math.max(tipW / 2 + 4, Math.min(rect.width - tipW / 2 - 4, rawLeft));
+    tip.style.left = `${clamped}px`;
+  };
+
+  const hideTip = () => {
+    tip.classList.remove('visible');
+  };
+
+  const throttledSeek = (ms: number, immediate = false) => {
+    if (immediate) {
+      if (pendingSeekTimer !== undefined) {
+        clearTimeout(pendingSeekTimer);
+        pendingSeekTimer = undefined;
+      }
+      pendingSeekMs = undefined;
+      lastSeekAt = performance.now();
+      onSeek(ms);
+      return;
+    }
+    const now = performance.now();
+    if (now - lastSeekAt >= 60) {
+      lastSeekAt = now;
+      onSeek(ms);
+    } else {
+      pendingSeekMs = ms;
+      if (pendingSeekTimer === undefined) {
+        pendingSeekTimer = window.setTimeout(() => {
+          pendingSeekTimer = undefined;
+          if (pendingSeekMs !== undefined) {
+            lastSeekAt = performance.now();
+            const target = pendingSeekMs;
+            pendingSeekMs = undefined;
+            onSeek(target);
+          }
+        }, 60 - (now - lastSeekAt));
+      }
+    }
   };
 
   scrub.addEventListener('pointerdown', (e: PointerEvent) => {
     dragging = true;
+    scrub.classList.add('dragging');
     scrub.setPointerCapture(e.pointerId);
-    seekFromClientX(e.clientX);
+    const { ms } = clientXToMs(e.clientX);
+    showTip(e.clientX);
+    throttledSeek(ms, true);
   });
   scrub.addEventListener('pointermove', (e: PointerEvent) => {
-    if (dragging) seekFromClientX(e.clientX);
+    showTip(e.clientX);
+    if (dragging) {
+      const { ms } = clientXToMs(e.clientX);
+      throttledSeek(ms, false);
+    }
   });
-  scrub.addEventListener('pointerup', () => { dragging = false; });
-  scrub.addEventListener('pointercancel', () => { dragging = false; });
+  scrub.addEventListener('pointerup', (e: PointerEvent) => {
+    if (!dragging) return;
+    dragging = false;
+    scrub.classList.remove('dragging');
+    const { ms } = clientXToMs(e.clientX);
+    throttledSeek(ms, true);
+  });
+  scrub.addEventListener('pointercancel', () => {
+    dragging = false;
+    scrub.classList.remove('dragging');
+    hideTip();
+  });
+  scrub.addEventListener('pointerleave', () => {
+    if (!dragging) hideTip();
+  });
+
+  scrub.addEventListener('keydown', (e: KeyboardEvent) => {
+    const step = e.shiftKey ? 5000 : 1000;
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      e.stopPropagation();
+      onSeek(Math.max(0, currentElapsed - step));
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      e.stopPropagation();
+      onSeek(Math.min(currentDuration, currentElapsed + step));
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      e.stopPropagation();
+      onSeek(0);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      e.stopPropagation();
+      onSeek(currentDuration);
+    } else if (e.key === '[' || e.key === ']') {
+      if (currentChapters.length === 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      let idx = currentChapters.findIndex(c => currentElapsed >= c.start_ms && currentElapsed < c.end_ms);
+      if (idx < 0) idx = 0;
+      const next = Math.max(0, Math.min(currentChapters.length - 1, idx + (e.key === ']' ? 1 : -1)));
+      onSeek(currentChapters[next].start_ms);
+    }
+  });
+
+  function rebuildSegments(durationMs: number, chapters?: WebVideoChapter[]): void {
+    const list = chapters && chapters.length > 0
+      ? chapters.map(c => ({ startMs: c.start_ms, endMs: Math.max(c.start_ms + 1, c.end_ms) }))
+      : [{ startMs: 0, endMs: Math.max(1, durationMs) }];
+
+    const sig = `${durationMs}|${list.map(s => `${s.startMs}-${s.endMs}`).join(',')}`;
+    if (sig === lastSegSig) return;
+    lastSegSig = sig;
+
+    segsHost.innerHTML = '';
+    segsHost.style.gap = list.length > 60 ? '0px' : list.length > 20 ? '1px' : '3px';
+    segNodes = [];
+    for (const seg of list) {
+      const el = document.createElement('div');
+      el.className = 'wv-scrub-seg';
+      el.style.flexGrow = String(Math.max(1, seg.endMs - seg.startMs));
+      const fill = document.createElement('div');
+      fill.className = 'wv-scrub-fill';
+      el.appendChild(fill);
+      segsHost.appendChild(el);
+      segNodes.push({ el, fill, startMs: seg.startMs, endMs: seg.endMs });
+    }
+  }
 
   return {
     update(elapsedMs: number, durationMs: number, chapters?: WebVideoChapter[]) {
       currentDuration = Math.max(1, durationMs);
+      currentElapsed = elapsedMs;
+      currentChapters = chapters ?? [];
+      rebuildSegments(currentDuration, chapters);
+
       const pct = Math.max(0, Math.min(100, (elapsedMs / currentDuration) * 100));
-      fill.style.width = `${pct}%`;
       thumb.style.left = `${pct}%`;
       scrub.setAttribute('aria-valuenow', String(Math.round(pct)));
+      scrub.setAttribute('aria-valuetext', `${formatTimeMs(elapsedMs)} of ${formatTimeMs(currentDuration)}`);
 
-      const sig = (chapters ?? []).map(c => c.start_ms).join(',');
-      if (sig !== lastMarkSig) {
-        lastMarkSig = sig;
-        marks.innerHTML = '';
-        for (const ch of chapters ?? []) {
-          if (ch.start_ms <= 0 || ch.start_ms >= currentDuration) continue;
-          const m = document.createElement('span');
-          m.className = 'wv-scrub-mark';
-          m.style.left = `${(ch.start_ms / currentDuration) * 100}%`;
-          marks.appendChild(m);
-        }
+      for (const seg of segNodes) {
+        const span = Math.max(1, seg.endMs - seg.startMs);
+        const segPct = elapsedMs <= seg.startMs ? 0 : elapsedMs >= seg.endMs ? 100 : ((elapsedMs - seg.startMs) / span) * 100;
+        seg.fill.style.width = `${segPct}%`;
+        seg.el.classList.toggle('active', elapsedMs >= seg.startMs && elapsedMs < seg.endMs);
       }
+    },
+    isDragging() {
+      return dragging;
     },
   };
 }
@@ -131,6 +349,9 @@ export function mountCompanionPanel(
   let activeTab: CompanionTab = 'all';
   let query = '';
   let currentMs = 0;
+  let autoFollow = true;
+  let programmaticScrollUntil = 0;
+  let lastScrolledWord: HTMLElement | undefined;
 
   host.innerHTML = `<aside class="wv-panel" aria-label="Companion panel">
     <div class="wv-head">
@@ -144,12 +365,38 @@ export function mountCompanionPanel(
     </div>
     <div class="wv-search-wrap"><input class="wv-search" type="search" placeholder="Search transcript & snippets (/)" aria-label="Search companion"></div>
     <div class="wv-body"></div>
+    <button class="wv-follow-btn" type="button" hidden>↓ Follow narrator</button>
   </aside>`;
 
   const tabBtns = Array.from(host.querySelectorAll('.wv-tab')) as HTMLButtonElement[];
   const closeBtn = host.querySelector('.wv-close') as HTMLButtonElement;
   const searchInput = host.querySelector('.wv-search') as HTMLInputElement;
   const body = host.querySelector('.wv-body') as HTMLElement;
+  const followBtn = host.querySelector('.wv-follow-btn') as HTMLButtonElement;
+
+  const pauseAutoFollow = () => {
+    if (performance.now() < programmaticScrollUntil) return;
+    if (autoFollow && activeTab === 'all') {
+      autoFollow = false;
+      followBtn.hidden = false;
+    }
+  };
+  body.addEventListener('wheel', pauseAutoFollow, { passive: true });
+  body.addEventListener('touchmove', pauseAutoFollow, { passive: true });
+  body.addEventListener('scroll', () => {
+    if (performance.now() < programmaticScrollUntil) return;
+    if (autoFollow && activeTab === 'all') {
+      autoFollow = false;
+      followBtn.hidden = false;
+    }
+  }, { passive: true });
+
+  followBtn.addEventListener('click', () => {
+    autoFollow = true;
+    followBtn.hidden = true;
+    lastScrolledWord = undefined;
+    scrollActiveWordIntoView(true);
+  });
 
   closeBtn.addEventListener('click', () => callbacks.onClose());
   for (const btn of tabBtns) {
@@ -163,6 +410,18 @@ export function mountCompanionPanel(
     render();
   });
 
+  function updateTabCounts(): void {
+    const chCount = chapters.length;
+    const codeCount = chapters.reduce((sum, c) => sum + c.snippets.length, 0);
+    const linkCount = chapters.reduce((sum, c) => sum + c.links.length, 0);
+    for (const btn of tabBtns) {
+      const tab = btn.dataset.tab as CompanionTab;
+      if (tab === 'chapters') btn.textContent = chCount > 0 ? `Chapters (${chCount})` : 'Chapters';
+      else if (tab === 'code') btn.textContent = codeCount > 0 ? `Code (${codeCount})` : 'Code';
+      else if (tab === 'links') btn.textContent = linkCount > 0 ? `Links (${linkCount})` : 'Links';
+    }
+  }
+
   function setTab(tab: CompanionTab): void {
     activeTab = tab;
     for (const btn of tabBtns) {
@@ -170,6 +429,8 @@ export function mountCompanionPanel(
       btn.classList.toggle('active', match);
       btn.setAttribute('aria-selected', match ? 'true' : 'false');
     }
+    if (tab !== 'all') followBtn.hidden = true;
+    else followBtn.hidden = autoFollow;
     render();
   }
 
@@ -178,6 +439,22 @@ export function mountCompanionPanel(
       if (currentMs >= ch.start_ms && currentMs < ch.end_ms) return ch;
     }
     return chapters[chapters.length - 1];
+  }
+
+  function scrollActiveWordIntoView(force = false): void {
+    if (activeTab !== 'all' || (!autoFollow && !force)) return;
+    const activeWord = body.querySelector('.wv-word-active') as HTMLElement | null;
+    if (!activeWord || (!force && activeWord === lastScrolledWord)) return;
+    const bodyRect = body.getBoundingClientRect();
+    if (bodyRect.height <= 0) return;
+    const wordRect = activeWord.getBoundingClientRect();
+    const relTop = (wordRect.top - bodyRect.top) / bodyRect.height;
+    if (force || relTop < 0.18 || relTop > 0.68) {
+      lastScrolledWord = activeWord;
+      programmaticScrollUntil = performance.now() + 700;
+      const targetTop = body.scrollTop + (wordRect.top - bodyRect.top) - bodyRect.height * 0.32;
+      body.scrollTo({ top: Math.max(0, targetTop), behavior: force ? 'smooth' : 'smooth' });
+    }
   }
 
   function render(): void {
@@ -193,13 +470,15 @@ export function mountCompanionPanel(
 
       if (activeTab === 'code' && matchingSnippets.length === 0) continue;
       if (activeTab === 'links' && matchingLinks.length === 0) continue;
-      if (activeTab === 'all' && q && !matchesTitle && matchingTranscript.length === 0 && matchingSnippets.length === 0 && matchingLinks.length === 0) continue;
+      if (activeTab === 'all' && matchingTranscript.length === 0 && (q ? !matchesTitle : ch.transcript.length === 0)) continue;
       if (activeTab === 'chapters' && q && !matchesTitle) continue;
 
       renderedCount++;
       const card = document.createElement('section');
       card.className = 'wv-chapter';
       card.dataset.chapterId = ch.id;
+      card.dataset.startMs = String(ch.start_ms);
+      card.dataset.endMs = String(ch.end_ms);
 
       const head = document.createElement('button');
       head.className = 'wv-chapter-head';
@@ -212,10 +491,28 @@ export function mountCompanionPanel(
       });
       card.appendChild(head);
 
+      if (activeTab === 'chapters') {
+        const prog = document.createElement('div');
+        prog.className = 'wv-chapter-prog';
+        const fill = document.createElement('div');
+        fill.className = 'wv-chapter-prog-fill';
+        prog.appendChild(fill);
+        card.appendChild(prog);
+      }
+
       if (activeTab === 'all') {
         for (const block of matchingTranscript) {
           const p = document.createElement('p');
           p.className = 'wv-para';
+          p.tabIndex = 0;
+          p.setAttribute('role', 'button');
+          p.setAttribute('aria-label', `Jump to ${formatTimeMs(block.start_ms)}`);
+          p.addEventListener('keydown', (e: KeyboardEvent) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              callbacks.onSeek(block.start_ms);
+            }
+          });
           if (block.speaker) {
             const sp = document.createElement('span');
             sp.className = 'wv-speaker';
@@ -246,25 +543,35 @@ export function mountCompanionPanel(
         }
       }
 
-      if (activeTab === 'all' || activeTab === 'code') {
+      if (activeTab === 'code') {
         for (const sn of matchingSnippets) {
           const box = document.createElement('div');
           box.className = 'wv-snippet';
           const sh = document.createElement('div');
           sh.className = 'wv-snippet-head';
+          const title = document.createElement('span');
+          title.className = 'wv-snippet-title';
+          if (sn.kind === 'terminal') {
+            const badge = document.createElement('span');
+            badge.className = 'wv-term-badge';
+            badge.textContent = '>_';
+            title.appendChild(badge);
+          }
           const label = document.createElement('span');
           label.textContent = sn.label ?? sn.language ?? sn.kind;
+          title.appendChild(label);
           const copyBtn = document.createElement('button');
           copyBtn.className = 'wv-copy-btn';
           copyBtn.type = 'button';
           copyBtn.textContent = 'Copy';
           copyBtn.addEventListener('click', () => {
-            navigator.clipboard?.writeText(sn.code).catch(() => {});
-            copyBtn.textContent = 'Copied';
-            setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1400);
+            void copyText(sn.code).then(ok => {
+              copyBtn.textContent = ok ? 'Copied' : 'Copy';
+              setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1400);
+            });
             callbacks.onCopy(sn, ch.id);
           });
-          sh.append(label, copyBtn);
+          sh.append(title, copyBtn);
           const pre = document.createElement('pre');
           pre.className = 'wv-snippet-code';
           const code = document.createElement('code');
@@ -275,17 +582,25 @@ export function mountCompanionPanel(
         }
       }
 
-      if (activeTab === 'all' || activeTab === 'links') {
-        if (matchingLinks.length > 0) {
+      if (activeTab === 'links') {
+        const validLinks = matchingLinks.filter(ln => safeHref(ln.url));
+        if (validLinks.length > 0) {
           const wrap = document.createElement('div');
           wrap.className = 'wv-links';
-          for (const ln of matchingLinks) {
+          for (const ln of validLinks) {
+            const href = safeHref(ln.url)!;
             const a = document.createElement('a');
             a.className = 'wv-link';
-            a.href = ln.url;
+            a.href = href;
             a.target = '_blank';
             a.rel = 'noopener noreferrer';
-            a.textContent = `${ln.label} ↗`;
+            const lbl = document.createElement('span');
+            lbl.className = 'wv-link-label';
+            lbl.textContent = `${ln.label} ↗`;
+            const hostEl = document.createElement('span');
+            hostEl.className = 'wv-link-host';
+            hostEl.textContent = formatLinkHost(href);
+            a.append(lbl, hostEl);
             a.addEventListener('click', () => callbacks.onLink(ln, ch.id));
             wrap.appendChild(a);
           }
@@ -303,35 +618,48 @@ export function mountCompanionPanel(
       body.appendChild(empty);
     }
 
-    highlightActive();
+    highlightActive(false);
   }
 
-  function highlightActive(): void {
+  function highlightActive(playing: boolean): void {
     const activeCh = getActiveChapter();
     for (const el of body.querySelectorAll('.wv-chapter')) {
       const htmlEl = el as HTMLElement;
       htmlEl.classList.toggle('active', htmlEl.dataset.chapterId === activeCh?.id);
+      const fill = htmlEl.querySelector('.wv-chapter-prog-fill') as HTMLElement | null;
+      if (fill) {
+        const start = Number(htmlEl.dataset.startMs ?? 0);
+        const end = Number(htmlEl.dataset.endMs ?? start + 1);
+        const pct = currentMs <= start ? 0 : currentMs >= end ? 100 : ((currentMs - start) / Math.max(1, end - start)) * 100;
+        fill.style.width = `${pct}%`;
+      }
     }
     for (const el of body.querySelectorAll('.wv-word')) {
       const htmlEl = el as HTMLElement;
       const start = Number(htmlEl.dataset.startMs ?? 0);
       const end = Number(htmlEl.dataset.endMs ?? 0);
       const isNow = currentMs >= start && currentMs < end;
+      htmlEl.classList.toggle('wv-word-past', currentMs >= end);
       htmlEl.classList.toggle('wv-word-active', isNow);
       htmlEl.classList.toggle('wv-word-future', currentMs < start);
     }
+    if (playing) scrollActiveWordIntoView(false);
   }
 
   return {
     setChapters(nextChapters: WebVideoChapter[]) {
       chapters = nextChapters;
+      updateTabCounts();
       render();
     },
-    setActiveTime(elapsedMs: number) {
+    setActiveTime(elapsedMs: number, playing = false) {
       currentMs = elapsedMs;
-      highlightActive();
+      highlightActive(playing);
     },
     setTab,
+    getTab() {
+      return activeTab;
+    },
     focusSearch() {
       searchInput.focus();
       searchInput.select();

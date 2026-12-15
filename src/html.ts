@@ -50,6 +50,7 @@ export function buildWebVideoPlayerHtml(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${safeTitle}</title>
+<link rel="icon" href="data:,">
 ${meta.join('\n')}
 <script>const p=new URLSearchParams(location.search);if(p.get('theme')==='light')document.documentElement.dataset.theme='light';if(p.get('background')==='transparent')document.documentElement.classList.add('wv-transparent');</script>
 <style>

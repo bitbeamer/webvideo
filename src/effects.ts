@@ -207,18 +207,31 @@ export function paintWebVideoEffects(
         ctx.globalCompositeOperation = effect.blend === 'darken' ? 'darken' : 'source-over';
         ctx.fillStyle = hexToRgba(effect.color, effect.opacity * env);
 
+        const drawHighlightBox = (rx: number, ry: number, rw: number, rh: number, alpha: number) => {
+          if (rw <= 0 || rh <= 0 || alpha <= 0) return;
+          ctx.fillStyle = hexToRgba(effect.color, effect.opacity * alpha);
+          roundedRectPath(ctx, rx, ry, rw, rh, radius);
+          ctx.fill();
+          if (effect.bottom_border) {
+            const bh = Math.max(1.5, (effect.bottom_border.height ?? 0.004) * height);
+            ctx.fillStyle = hexToRgba(effect.bottom_border.color, (effect.bottom_border.opacity ?? 0.95) * alpha);
+            ctx.fillRect(rx, ry + rh - bh, rw, bh);
+          }
+        };
+
         if (effect.words && effect.words.length > 0 && words && words.length > 0) {
           for (const w of effect.words) {
-            if (elapsedMs < w.start_ms) continue;
+            if (elapsedMs < w.start_ms || elapsedMs >= w.end_ms) continue;
             const wb = words[w.index];
             if (!wb) continue;
-            const prog = w.end_ms > w.start_ms ? clamp((elapsedMs - w.start_ms) / (w.end_ms - w.start_ms), 0, 1) : 1;
-            const rx = wb.x * width - padX;
-            const ry = wb.y * height - padY;
-            const rw = (wb.width * width + padX * 2) * prog;
             const rh = wb.height * height + padY * 2;
-            roundedRectPath(ctx, rx, ry, Math.max(1, rw), rh, radius);
-            ctx.fill();
+            const wordPadX = Math.min(padX, rh * 0.12);
+            const fadeIn = Math.min(80, Math.max(1, (w.end_ms - w.start_ms) * 0.25));
+            const wordAlpha = clamp((elapsedMs - w.start_ms) / fadeIn, 0, 1);
+            const rx = wb.x * width - wordPadX;
+            const ry = wb.y * height - padY;
+            const rw = wb.width * width + wordPadX * 2;
+            drawHighlightBox(rx, ry, Math.max(1, rw), rh, env * wordAlpha);
           }
         } else {
           const revealProg = effect.words && effect.words.length > 0
@@ -233,9 +246,7 @@ export function paintWebVideoEffects(
             const ry = b.y * height - padY;
             const rw = (b.width * width + padX * 2) * revealProg;
             const rh = b.height * height + padY * 2;
-            if (rw <= 0) continue;
-            roundedRectPath(ctx, rx, ry, rw, rh, radius);
-            ctx.fill();
+            drawHighlightBox(rx, ry, rw, rh, env);
           }
         }
         break;
@@ -251,11 +262,13 @@ export function paintWebVideoEffects(
         ctx.lineCap = 'round';
         if (effect.style === 'dashed') ctx.setLineDash([lineW * 3, lineW * 2]);
 
-        const drawUnderline = (b: NormalizedBox, prog: number) => {
-          const x1 = b.x * width;
-          const x2 = x1 + b.width * width * clamp(prog, 0, 1);
+        const drawUnderlineSpan = (b: NormalizedBox, startFrac: number, endFrac: number) => {
+          const s = clamp(startFrac, 0, 1);
+          const e = clamp(endFrac, 0, 1);
+          if (e <= s) return;
+          const x1 = b.x * width + b.width * width * s;
+          const x2 = b.x * width + b.width * width * e;
           const y = (b.y + b.height) * height + offsetPx;
-          if (x2 <= x1) return;
           ctx.beginPath();
           ctx.moveTo(x1, y);
           ctx.lineTo(x2, y);
@@ -268,14 +281,29 @@ export function paintWebVideoEffects(
             const wb = words[w.index];
             if (!wb) continue;
             const prog = w.end_ms > w.start_ms ? clamp((elapsedMs - w.start_ms) / (w.end_ms - w.start_ms), 0, 1) : 1;
-            drawUnderline(wb, prog);
+            drawUnderlineSpan(wb, 0, prog);
           }
         } else {
-          const span = Math.max(1, Math.min(effect.in_ms ?? 350, effect.end_ms - effect.start_ms));
-          const wipe = effect.words && effect.words.length > 0
+          const totalDur = Math.max(1, effect.end_ms - effect.start_ms);
+          const inSpan = Math.max(1, Math.min(effect.in_ms ?? 350, totalDur));
+          const outSpan = Math.max(0, Math.min(effect.out_ms ?? 0, totalDur));
+          const wipeEnd = effect.words && effect.words.length > 0
             ? clamp(effect.words.filter(w => elapsedMs >= w.start_ms).length / effect.words.length, 0, 1)
-            : applyEasing(clamp((elapsedMs - effect.start_ms) / span, 0, 1), 'ease-out');
-          for (const b of boxes) drawUnderline(b, wipe);
+            : applyEasing(clamp((elapsedMs - effect.start_ms) / inSpan, 0, 1), 'ease-out');
+          const wipeStart = outSpan > 0 && elapsedMs > effect.end_ms - outSpan
+            ? applyEasing(clamp((elapsedMs - (effect.end_ms - outSpan)) / outSpan, 0, 1), 'ease-in')
+            : 0;
+          const totalW = boxes.reduce((sum, b) => sum + Math.max(0.0001, b.width), 0);
+          let cursor = 0;
+          for (const b of boxes) {
+            const segW = Math.max(0.0001, b.width);
+            const segStart = cursor / totalW;
+            const segEnd = (cursor + segW) / totalW;
+            const localStart = (wipeStart - segStart) / (segEnd - segStart);
+            const localEnd = (wipeEnd - segStart) / (segEnd - segStart);
+            drawUnderlineSpan(b, localStart, localEnd);
+            cursor += segW;
+          }
         }
         break;
       }
@@ -290,33 +318,47 @@ export function paintWebVideoEffects(
         const r = effect.radius ?? 14;
         const bg = effect.color ?? '#000000';
 
-        // Offscreen-free evenodd cutout mask
-        ctx.fillStyle = hexToRgba(bg, effect.opacity * env);
-        ctx.beginPath();
-        ctx.rect(0, 0, width, height);
-        for (const b of allBoxes) {
-          const x = b.x * width - padX;
-          const y = b.y * height - padY;
-          const w = b.width * width + padX * 2;
-          const h = b.height * height + padY * 2;
-          if (effect.shape === 'ellipse') {
-            ctx.moveTo(x + w, y + h / 2);
-            ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2, true);
-          } else {
-            const rad = Math.min(r, w / 2, h / 2);
-            ctx.moveTo(x + rad, y);
-            ctx.lineTo(x + rad, y);
-            ctx.quadraticCurveTo(x, y, x, y + rad);
-            ctx.lineTo(x, y + h - rad);
-            ctx.quadraticCurveTo(x, y + h, x + rad, y + h);
-            ctx.lineTo(x + w - rad, y + h);
-            ctx.quadraticCurveTo(x + w, y + h, x + w, y + h - rad);
-            ctx.lineTo(x + w, y + rad);
-            ctx.quadraticCurveTo(x + w, y, x + w - rad, y);
-            ctx.closePath();
+        // Cross-browser smoothstep multi-ring destination-out feathered spotlight
+        const softPx = (effect.softness ?? 0) * Math.min(width, height) * 0.45;
+        const off = document.createElement('canvas');
+        off.width = width;
+        off.height = height;
+        const octx = off.getContext('2d');
+        if (octx) {
+          octx.fillStyle = hexToRgba(bg, effect.opacity * env);
+          octx.fillRect(0, 0, width, height);
+          octx.globalCompositeOperation = 'destination-out';
+
+          const drawCutout = (expand: number, alpha: number) => {
+            octx.fillStyle = `rgba(0,0,0,${clamp(alpha, 0, 1)})`;
+            for (const b of allBoxes) {
+              const x = b.x * width - padX - expand;
+              const y = b.y * height - padY - expand;
+              const w = Math.max(1, b.width * width + (padX + expand) * 2);
+              const h = Math.max(1, b.height * height + (padY + expand) * 2);
+              octx.beginPath();
+              if (effect.shape === 'ellipse') {
+                octx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+              } else {
+                const rad = Math.min(r + Math.max(0, expand * 0.5), w / 2, h / 2);
+                roundedRectPath(octx, x, y, w, h, rad);
+              }
+              octx.fill();
+            }
+          };
+
+          if (softPx > 1) {
+            const steps = 16;
+            for (let i = steps; i >= 1; i--) {
+              const t = i / steps;
+              const smooth = t * t * (3 - 2 * t);
+              const expand = (1 - t) * softPx;
+              drawCutout(expand, smooth * (1 / (steps * 0.35)));
+            }
           }
+          drawCutout(0, 1);
+          ctx.drawImage(off, 0, 0);
         }
-        ctx.fill('evenodd');
         break;
       }
 
@@ -352,19 +394,29 @@ export function paintWebVideoEffects(
           };
         };
 
+        // Smooth continuous glowing comet trail
         const trailMs = effect.trail_ms ?? 260;
-        const steps = 16;
+        const steps = 28;
         const rPx = Math.max(2, effect.radius * (height / 720));
         if (trailMs > 0) {
-          for (let i = steps; i >= 1; i--) {
+          const trailPts: Array<{ x: number; y: number; frac: number }> = [];
+          for (let i = steps; i >= 0; i--) {
             const sampleT = elapsedMs - (trailMs * i) / steps;
             if (sampleT < effect.start_ms) continue;
             const p = samplePos(sampleT);
-            const frac = 1 - i / (steps + 1);
-            ctx.fillStyle = hexToRgba(effect.color, effect.opacity * env * frac * 0.45);
+            trailPts.push({ x: p.x * width, y: p.y * height, frac: 1 - i / (steps + 1) });
+          }
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          for (let i = 1; i < trailPts.length; i++) {
+            const a = trailPts[i - 1];
+            const b = trailPts[i];
+            ctx.strokeStyle = hexToRgba(effect.color, effect.opacity * env * b.frac * 0.65);
+            ctx.lineWidth = Math.max(1, rPx * 1.6 * b.frac);
             ctx.beginPath();
-            ctx.arc(p.x * width, p.y * height, rPx * (0.4 + 0.6 * frac), 0, Math.PI * 2);
-            ctx.fill();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.stroke();
           }
         }
 

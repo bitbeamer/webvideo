@@ -78,7 +78,7 @@ async function sendLocalFileWithRange(req: IncomingMessage, res: ServerResponse,
       'Content-Length': end - start + 1,
       'Content-Range': `bytes ${start}-${end}/${size}`,
       'Accept-Ranges': 'bytes',
-      'Cache-Control': 'no-cache',
+      'Cache-Control': 'no-store',
     });
     if (isHead) { res.end(); return; }
     const stream = createReadStream(filePath, { start, end });
@@ -198,19 +198,19 @@ export async function serveWebVideo(
 
       if (relPath === 'index.html' || relPath === '404.html') {
         const buf = Buffer.from(playerHtml, 'utf8');
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': buf.length, 'Cache-Control': 'no-cache' });
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
         res.end(isHead ? undefined : buf);
         return;
       }
       if (relPath === 'player.js') {
         const buf = Buffer.from(playerJs, 'utf8');
-        res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Content-Length': buf.length, 'Cache-Control': 'no-cache' });
+        res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
         res.end(isHead ? undefined : buf);
         return;
       }
       if (relPath === 'embed.js') {
         const buf = Buffer.from(embedJs, 'utf8');
-        res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Content-Length': buf.length, 'Cache-Control': 'no-cache' });
+        res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
         res.end(isHead ? undefined : buf);
         return;
       }
