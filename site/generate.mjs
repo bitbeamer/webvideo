@@ -2,16 +2,12 @@ import { createRequire } from 'node:module'
 import { access, copyFile, cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import {
-  htmlViewsExample,
   interactiveTourExample,
-  layersAndMotionExample,
   localizationExample,
-  minimalExample,
 } from './example/manifest.mjs'
 
 import { diveExample } from './example/dive.mjs'
 import { concertExample, flightExample } from './example/posters.mjs'
-import { soundExample } from './example/sound.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const output = join(import.meta.dirname, 'public')
@@ -78,7 +74,7 @@ const validate = new Ajv({ allErrors: true, strict: false }).compile(schema)
 
 for (const [slug, title, source] of [
   ['basic', 'Explore WebVideo', join(root, 'examples/basic')],
-  ['totality', 'Totality', join(import.meta.dirname, 'example/totality')],
+  ['totality', 'Totality', join(root, 'examples/totality')],
 ]) {
   const dir = join(output, 'examples', slug)
   await cp(source, dir, { recursive: true })
@@ -90,10 +86,6 @@ const examples = [
   ['dive', 'Beneath the Surface · WebVideo', diveExample],
   ['after-hours', 'After Hours', concertExample],
   ['above-the-ridge', 'Above the Ridge', flightExample],
-  ['sound-check', 'Sound Check', soundExample],
-  ['minimal', 'From point to triangle', minimalExample],
-  ['html-views', 'HTML Views & Live DOM Effects', htmlViewsExample],
-  ['layers-and-motion', 'Overlapping Layers, PiP & Path Motion', layersAndMotionExample],
   ['interactive-tour', 'Interactive Dashboard Tour', interactiveTourExample],
 ]
 

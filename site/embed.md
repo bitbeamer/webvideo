@@ -3,8 +3,8 @@
 Use a frame for playback with no host script. Use the [custom element](/player) when the host needs playback controls or events.
 
 ```html
-<iframe src="https://webvideo.dev/examples/minimal/?embed=1"
-  title="From point to triangle"
+<iframe src="https://webvideo.dev/examples/dive/?embed=1"
+  title="Beneath the Surface"
   style="width:100%;aspect-ratio:16/9;border:0"
   loading="lazy" allow="autoplay; fullscreen; clipboard-write"
   allowfullscreen></iframe>
@@ -54,8 +54,8 @@ Place the following JSX in an MDX page. In [Mintlify](https://www.mintlify.com/d
 
 ```jsx
 <iframe
-  src="https://webvideo.dev/examples/minimal/?embed=1"
-  title="From point to triangle"
+  src="https://webvideo.dev/examples/dive/?embed=1"
+  title="Beneath the Surface"
   style={{ width: '100%', aspectRatio: '16 / 9', border: 0 }}
   allow="autoplay; fullscreen; clipboard-write"
   allowFullScreen
@@ -78,7 +78,7 @@ Use an [Astro component](https://docs.astro.build/en/guides/client-side-scripts/
 
 ```astro
 <script is:inline type="module" src="https://webvideo.dev/player/v1/embed.js"></script>
-<webvideo-player src="https://webvideo.dev/examples/minimal/" title="Geometry"></webvideo-player>
+<webvideo-player src="https://webvideo.dev/examples/dive/" title="Beneath the Surface"></webvideo-player>
 ```
 
 ## GitHub Pages

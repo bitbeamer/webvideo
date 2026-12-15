@@ -4,7 +4,7 @@ With Node.js 22 or later, run the launcher through `npx`. Choose a local video d
 
 ```sh
 npx @webvideo/play ./video
-npx @webvideo/play https://webvideo.dev/examples/minimal/webvideo.json
+npx @webvideo/play https://webvideo.dev/examples/dive/webvideo.json
 ```
 
 Open the address printed in the terminal. The launcher supplies the player page. Press Ctrl+C to stop the server. For remote playback the local server retrieves the manifest and assets from the video host.

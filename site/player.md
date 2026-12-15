@@ -5,10 +5,10 @@ Use `embed.js` to register the `<webvideo-player>` custom element in a host page
 ```html
 <script type="module" src="https://webvideo.dev/player/v1/embed.js"></script>
 <webvideo-player
-  src="https://webvideo.dev/examples/minimal/webvideo.json"
-  title="From point to triangle"
+  src="https://webvideo.dev/examples/dive/webvideo.json"
+  title="Beneath the Surface"
   aspect-ratio="16 / 9"
-  chapter="triangle" panel="open" tab="code">
+  chapter="layers" panel="open" tab="code">
 </webvideo-player>
 ```
 
@@ -32,7 +32,7 @@ For a browser bundle, install `@webvideo/player` and use `import '@webvideo/play
 
 ## Methods and state
 
-Use methods for live changes. Changing attributes can reload the frame. Wait for `webvideo:ready` before sending commands. Unlike `start`, `seek` takes **milliseconds**.
+Use methods for live changes. Changing `theme` or `accent` updates the player live via `postMessage` without reloading; changing other attributes can reload the frame. The embedded iframe is sandboxed (`allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox`) and enforces strict `event.origin` matching. Wait for `webvideo:ready` before sending commands. Unlike `start`, `seek` takes **milliseconds**.
 
 ```js
 const video = document.querySelector('webvideo-player')
