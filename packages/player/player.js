@@ -598,7 +598,8 @@ function paintWebVideoEffects(ctx, width, height, effects, elapsedMs, resolveGeo
 				const padY = (effect.padding?.y ?? .012) * height;
 				const r = effect.radius ?? 14;
 				const bg = effect.color ?? "#000000";
-				const softPx = (effect.softness ?? 0) * Math.min(width, height) * .45;
+				const rawSoft = effect.softness ?? 0;
+				const softPx = rawSoft > 1 ? rawSoft * (Math.min(width, height) / 720) : rawSoft * Math.min(width, height) * .45;
 				const off = document.createElement("canvas");
 				off.width = width;
 				off.height = height;
