@@ -294,6 +294,7 @@ export interface WebVideoSnippet {
   label?: string;
   language?: string;
   code: string;
+  copy_text?: string;
 }
 
 export interface WebVideoLink {

@@ -670,7 +670,8 @@
               "kind": { "type": "string", "enum": ["code", "terminal"] },
               "label": { "type": "string" },
               "language": { "type": "string" },
-              "code": { "type": "string" }
+              "code": { "type": "string" },
+              "copy_text": { "type": "string" }
             }
           }
         },

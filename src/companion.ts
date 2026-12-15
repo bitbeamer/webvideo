@@ -470,7 +470,13 @@ export function mountCompanionPanel(
 
       if (activeTab === 'code' && matchingSnippets.length === 0) continue;
       if (activeTab === 'links' && matchingLinks.length === 0) continue;
-      if (activeTab === 'all' && matchingTranscript.length === 0 && (q ? !matchesTitle : ch.transcript.length === 0)) continue;
+      if (activeTab === 'all') {
+        if (q) {
+          if (!matchesTitle && matchingTranscript.length === 0 && matchingSnippets.length === 0 && matchingLinks.length === 0) continue;
+        } else if (ch.transcript.length === 0) {
+          continue;
+        }
+      }
       if (activeTab === 'chapters' && q && !matchesTitle) continue;
 
       renderedCount++;
@@ -543,7 +549,7 @@ export function mountCompanionPanel(
         }
       }
 
-      if (activeTab === 'code') {
+      if (activeTab === 'code' || (activeTab === 'all' && Boolean(q))) {
         for (const sn of matchingSnippets) {
           const box = document.createElement('div');
           box.className = 'wv-snippet';
@@ -565,7 +571,7 @@ export function mountCompanionPanel(
           copyBtn.type = 'button';
           copyBtn.textContent = 'Copy';
           copyBtn.addEventListener('click', () => {
-            void copyText(sn.code).then(ok => {
+            void copyText(sn.copy_text ?? sn.code).then(ok => {
               copyBtn.textContent = ok ? 'Copied' : 'Copy';
               setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1400);
             });
@@ -582,7 +588,7 @@ export function mountCompanionPanel(
         }
       }
 
-      if (activeTab === 'links') {
+      if (activeTab === 'links' || (activeTab === 'all' && Boolean(q))) {
         const validLinks = matchingLinks.filter(ln => safeHref(ln.url));
         if (validLinks.length > 0) {
           const wrap = document.createElement('div');

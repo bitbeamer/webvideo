@@ -1285,7 +1285,11 @@ function mountCompanionPanel(host, callbacks) {
 			const matchingLinks = ch.links.filter((l) => !q || l.label.toLowerCase().includes(q) || l.url.toLowerCase().includes(q));
 			if (activeTab === "code" && matchingSnippets.length === 0) continue;
 			if (activeTab === "links" && matchingLinks.length === 0) continue;
-			if (activeTab === "all" && matchingTranscript.length === 0 && (q ? !matchesTitle : ch.transcript.length === 0)) continue;
+			if (activeTab === "all") {
+				if (q) {
+					if (!matchesTitle && matchingTranscript.length === 0 && matchingSnippets.length === 0 && matchingLinks.length === 0) continue;
+				} else if (ch.transcript.length === 0) continue;
+			}
 			if (activeTab === "chapters" && q && !matchesTitle) continue;
 			renderedCount++;
 			const card = document.createElement("section");
@@ -1350,7 +1354,7 @@ function mountCompanionPanel(host, callbacks) {
 				}
 				card.appendChild(p);
 			}
-			if (activeTab === "code") for (const sn of matchingSnippets) {
+			if (activeTab === "code" || activeTab === "all" && Boolean(q)) for (const sn of matchingSnippets) {
 				const box = document.createElement("div");
 				box.className = "wv-snippet";
 				const sh = document.createElement("div");
@@ -1371,7 +1375,7 @@ function mountCompanionPanel(host, callbacks) {
 				copyBtn.type = "button";
 				copyBtn.textContent = "Copy";
 				copyBtn.addEventListener("click", () => {
-					copyText(sn.code).then((ok) => {
+					copyText(sn.copy_text ?? sn.code).then((ok) => {
 						copyBtn.textContent = ok ? "Copied" : "Copy";
 						setTimeout(() => {
 							copyBtn.textContent = "Copy";
@@ -1388,7 +1392,7 @@ function mountCompanionPanel(host, callbacks) {
 				box.append(sh, pre);
 				card.appendChild(box);
 			}
-			if (activeTab === "links") {
+			if (activeTab === "links" || activeTab === "all" && Boolean(q)) {
 				const validLinks = matchingLinks.filter((ln) => safeHref(ln.url));
 				if (validLinks.length > 0) {
 					const wrap = document.createElement("div");
@@ -1635,7 +1639,14 @@ html.wv-transparent, .wv-transparent body, .wv-transparent #wv-workspace, .wv-tr
 #wv-guide kbd { padding:2px 7px; border-radius:6px; border:1px solid var(--wv-line); background:var(--wv-canvas); font:600 11px/1.4 ui-monospace,monospace }
 #wv-companion-host { min-width:0; min-height:0; overflow:hidden }
 #wv-workspace:not(.panel-open) #wv-companion-host { display:none }
-#wv-error { padding:24px; color:#fca5a5; font:14px/1.5 system-ui,sans-serif; text-align:center }
+#wv-error { max-width:520px; margin:auto; padding:24px; color:var(--wv-ink); font:14px/1.55 system-ui,sans-serif; display:flex; flex-direction:column; gap:12px }
+#wv-error-title { margin:0; font:700 16px/1.3 system-ui,sans-serif; color:#fca5a5 }
+#wv-error-msg { margin:0; opacity:.85; word-break:break-word }
+#wv-error-cmd { display:flex; align-items:center; gap:8px; padding:8px 10px; border-radius:8px; background:var(--wv-surface); border:1px solid var(--wv-line); font:12px/1.4 ui-monospace,monospace }
+#wv-error-cmd code { flex:1; overflow:auto; white-space:nowrap }
+#wv-error-cmd button { border:0; border-radius:6px; padding:5px 10px; background:var(--wv-accent); color:var(--wv-accent-ink); font:600 12px/1 system-ui,sans-serif; cursor:pointer }
+#wv-error a { color:var(--wv-accent); font-weight:600; text-decoration:none }
+#wv-error a:hover { text-decoration:underline }
 @media (max-width:960px) and (orientation:landscape) {
   #wv-workspace.panel-open { grid-template-columns:minmax(0,1fr) 6px 42vw; grid-template-rows:minmax(0,1fr) }
 }
@@ -1646,14 +1657,14 @@ html.wv-transparent, .wv-transparent body, .wv-transparent #wv-workspace, .wv-tr
   #wv-captions { font-size:13px; padding:4px 10px; bottom:10px }
 }
 @media (max-width:860px) {
-  #wv-volume, #wv-chapter-pill { display:none }
+  #wv-chapter-pill { display:none }
 }
 @media (max-width:560px) {
   #wv-footer { padding-inline:8px }
   #wv-bar { gap:2px }
   #wv-bar .wv-select-pill { min-width:44px; max-width:76px; flex:1 }
   #wv-footer :is(button, select) { padding:0 5px }
-  #wv-prev-btn, #wv-next-btn, #wv-rate-select, #wv-fs-stage-btn { display:none }
+  #wv-prev-btn, #wv-next-btn, #wv-fs-stage-btn { display:none }
 }
 @media (max-width:440px) {
   #wv-bar:has(.wv-select-pill:not([hidden])) #wv-time { display:none }
@@ -1705,7 +1716,41 @@ async function mountWebVideoPlayer(root) {
 		}
 	} catch (err) {
 		const message = err instanceof Error ? err.message : String(err);
-		root.innerHTML = `<div id="wv-error">Could not load WebVideo: ${message}</div>`;
+		const box = document.createElement("div");
+		box.id = "wv-error";
+		const heading = document.createElement("h2");
+		heading.id = "wv-error-title";
+		heading.textContent = "Could not load WebVideo";
+		const msgEl = document.createElement("p");
+		msgEl.id = "wv-error-msg";
+		msgEl.textContent = message;
+		const hint = document.createElement("p");
+		hint.style.margin = "0";
+		hint.textContent = "If this manifest is blocked by CORS or opened from a local file, play it locally with:";
+		const cmdWrap = document.createElement("div");
+		cmdWrap.id = "wv-error-cmd";
+		const cmdText = `npx @webvideo/play ${manifestUrl.href}`;
+		const codeEl = document.createElement("code");
+		codeEl.textContent = cmdText;
+		const copyBtn = document.createElement("button");
+		copyBtn.type = "button";
+		copyBtn.textContent = "Copy";
+		copyBtn.addEventListener("click", () => {
+			copyText(cmdText).then((ok) => {
+				copyBtn.textContent = ok ? "Copied" : "Copy";
+				setTimeout(() => {
+					copyBtn.textContent = "Copy";
+				}, 1400);
+			});
+		});
+		cmdWrap.append(codeEl, copyBtn);
+		const openLink = document.createElement("a");
+		openLink.href = manifestUrl.href;
+		openLink.target = "_blank";
+		openLink.rel = "noopener noreferrer";
+		openLink.textContent = "Open manifest URL ↗";
+		box.append(heading, msgEl, hint, cmdWrap, openLink);
+		root.replaceChildren(box);
 		emitParent("webvideo:error", { message });
 		return;
 	}
@@ -1843,9 +1888,9 @@ async function mountWebVideoPlayer(root) {
 	if (query.controls === "hidden") footer.hidden = true;
 	if (query.theme) themeSelect.value = query.theme;
 	const isEmbedded = Boolean(query.embed) || window.self !== window.top;
+	const themeRow = themeSelect.closest("label");
 	if (isEmbedded) {
 		volumeInput.hidden = true;
-		const themeRow = themeSelect.closest("label");
 		const moveIntoSettings = (labelText, sel) => {
 			const row = document.createElement("label");
 			row.append(document.createTextNode(`${labelText} `), sel);
@@ -1855,6 +1900,31 @@ async function mountWebVideoPlayer(root) {
 		moveIntoSettings("Cut", cutSelect);
 		moveIntoSettings("Language", langSelect);
 		moveIntoSettings("Captions", ccSelect);
+	} else {
+		const narrowVolRow = document.createElement("label");
+		narrowVolRow.hidden = true;
+		narrowVolRow.append(document.createTextNode("Volume "));
+		const narrowRateRow = document.createElement("label");
+		narrowRateRow.hidden = true;
+		narrowRateRow.append(document.createTextNode("Speed "));
+		settingsMenu.insertBefore(narrowVolRow, themeRow);
+		settingsMenu.insertBefore(narrowRateRow, themeRow);
+		const compactMq = window.matchMedia("(max-width: 720px)");
+		const syncCompactControls = () => {
+			if (compactMq.matches) {
+				narrowVolRow.append(volumeInput);
+				narrowRateRow.append(rateSelect);
+				narrowVolRow.hidden = false;
+				narrowRateRow.hidden = false;
+			} else {
+				muteBtn.insertAdjacentElement("afterend", volumeInput);
+				volumeInput.insertAdjacentElement("afterend", rateSelect);
+				narrowVolRow.hidden = true;
+				narrowRateRow.hidden = true;
+			}
+		};
+		syncCompactControls();
+		compactMq.addEventListener?.("change", syncCompactControls);
 	}
 	const PREFS_KEY = "webvideo:prefs";
 	const loadPrefs = () => {
