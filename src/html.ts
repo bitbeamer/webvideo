@@ -51,9 +51,10 @@ export function buildWebVideoPlayerHtml(
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${safeTitle}</title>
 ${meta.join('\n')}
-<script>if(new URLSearchParams(location.search).get('background')==='transparent')document.documentElement.classList.add('wv-transparent');</script>
+<script>const p=new URLSearchParams(location.search);if(p.get('theme')==='light')document.documentElement.dataset.theme='light';if(p.get('background')==='transparent')document.documentElement.classList.add('wv-transparent');</script>
 <style>
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0b0f19;color:#f8fafc;color-scheme:dark}
+html[data-theme=light],html[data-theme=light] body{background:#e6ecf2;color:#152234;color-scheme:light}
 html.wv-transparent,.wv-transparent body{background:transparent;color-scheme:normal}
 #webvideo-root{width:100%;height:100%;display:grid;grid-template-rows:minmax(0,1fr) auto}
 </style>

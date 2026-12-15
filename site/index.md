@@ -12,7 +12,7 @@ import Example from './.vitepress/theme/Example.vue'
 <div>
 <span class="version">FORMAT VERSION 1.0</span>
 <h1>WebVideo</h1>
-<p>Compose native HTML, SVG, image, and video layers with audio, captions, and vector effects on one JSON timeline.</p>
+<p>Compose native HTML, SVG, image, and video layers with audio, captions, and vector effects on one JSON timeline to an interactive video experience.</p>
 </div>
 <nav aria-label="Get started">
 <a href="/spec.html">Read the specification</a>
