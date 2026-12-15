@@ -14,8 +14,21 @@
   },
   "exports": {
     ".": "./embed.js",
-    "./index.html": "./index.html",
     "./embed.js": "./embed.js",
-    "./player.js": "./player.js"
+    "./player.js": "./player.js",
+    "./index.html": "./index.html",
+    "./schema.json": "./schema.json",
+    "./contracts": {
+      "types": "./lib/contracts.d.ts",
+      "default": "./lib/contracts.js"
+    },
+    "./urls": {
+      "types": "./lib/urls.d.ts",
+      "default": "./lib/urls.js"
+    },
+    "./html": {
+      "types": "./lib/html.d.ts",
+      "default": "./lib/html.js"
+    }
   }
 }

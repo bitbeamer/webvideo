@@ -1,4 +1,4 @@
-// dist/webvideo/urls.js
+// dist/urls.js
 const MANIFEST_FILENAME_RE = /^webvideo(?:\.[A-Za-z0-9-]+)?\.json$/i;
 function isWebVideoManifestFilename(name) {
 	return MANIFEST_FILENAME_RE.test(name);
@@ -37,7 +37,7 @@ function webVideoUrls(target) {
 		manifest: new URL("webvideo.json", base)
 	};
 }
-// dist/webvideo/embed.js
+// dist/embed.js
 const OBSERVED_ATTRIBUTES = [
 	"src",
 	"player-src",

@@ -1,0 +1,6 @@
+body { margin: 0; background: #101820; color: #eef4fa; font: 16px/1.6 system-ui, sans-serif }
+main { width: min(90%, 34rem); margin: 12vh auto }
+main input, main button { display: block; box-sizing: border-box; padding: .8rem 1rem; border: 0; border-radius: .5rem; font: inherit }
+main input { width: 100%; margin: .5rem 0 1rem }
+main button { cursor: pointer; background: #d8ff69; color: #101820; font-weight: 650 }
+main a { color: #d8ff69 }

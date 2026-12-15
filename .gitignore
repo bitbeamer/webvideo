@@ -1,0 +1,7 @@
+node_modules/
+dist/
+artifacts/
+site/public/
+site/spec.md
+site/.vitepress/cache/
+site/.vitepress/dist/
