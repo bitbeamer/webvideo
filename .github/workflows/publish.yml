@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   publish:
-    if: github.repository == 'webvideo-dev/webvideo'
+    if: github.repository == 'bitbeamer/webvideo'
     environment: npm-release
     runs-on: ubuntu-24.04
     steps:

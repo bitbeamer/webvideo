@@ -14,7 +14,7 @@ const root = resolve(import.meta.dirname, '..');
 const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 assert.match(version, /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/, 'Expected a stable release version');
 
-const repository = 'git+https://github.com/webvideo-dev/webvideo.git';
+const repository = 'git+https://github.com/bitbeamer/webvideo.git';
 const work = await mkdtemp(join(tmpdir(), 'webvideo-build-'));
 
 async function bundle(input, platform, cwd = root) {
