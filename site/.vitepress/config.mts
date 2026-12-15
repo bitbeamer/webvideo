@@ -12,14 +12,15 @@ export default defineConfig({
   srcExclude: ['README.md'],
   description: 'A browser-native JSON format and player for timed, interactive video.',
   head: [
-    ['link', { rel: 'icon', type: 'image/png', href: '/logo.png' }],
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/logo-light.svg', media: '(prefers-color-scheme: light)' }],
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/logo-dark.svg', media: '(prefers-color-scheme: dark)' }],
     ['script', { type: 'module', src: '/player/v1/embed.js' }],
   ],
   sitemap: { hostname: 'https://webvideo.dev' },
   appearance: { initialValue: 'dark' },
   vue: { template: { compilerOptions: { isCustomElement: tag => tag === 'webvideo-player' } } },
   themeConfig: {
-    logo: '/logo.png',
+    logo: { light: '/logo-light.svg', dark: '/logo-dark.svg' },
     search: { provider: 'local' },
     nav: [
       { text: 'Specification', link: '/spec' },
