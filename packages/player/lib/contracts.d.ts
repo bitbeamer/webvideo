@@ -193,6 +193,11 @@ export type WebVideoEffect = (EffectBase & {
         x: number;
         y: number;
     };
+    bottom_border?: {
+        color: string;
+        opacity?: number;
+        height?: number;
+    };
     words?: EffectWordSchedule[];
 }) | (EffectBase & {
     kind: 'underline';
@@ -278,6 +283,7 @@ export interface WebVideoSnippet {
     label?: string;
     language?: string;
     code: string;
+    copy_text?: string;
 }
 export interface WebVideoLink {
     label: string;
@@ -289,6 +295,7 @@ export interface WebVideoChapter {
     title: string;
     start_ms: number;
     end_ms: number;
+    thumbnail?: string;
     transcript: WebVideoTranscriptBlock[];
     snippets: WebVideoSnippet[];
     links: WebVideoLink[];

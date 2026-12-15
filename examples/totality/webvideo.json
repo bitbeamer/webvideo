@@ -1,0 +1,1301 @@
+{
+  "version": 1,
+  "title": "Totality",
+  "description": "A narrated WebVideo 1.0 showcase of a total solar eclipse: procedural solar plasma, flowing corona gas, smooth Catmull-Rom motion, camera glides, cuts, and interactive overlays.",
+  "lang": "en",
+  "poster": "poster.jpg",
+  "background": "#02050a",
+  "accent": "#60a5fa",
+  "generated_at": "2026-12-15T19:50:37.011Z",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "duration_ms": 48980,
+  "visuals": [
+    {
+      "id": "twilight",
+      "kind": "html",
+      "src": "views/totality/index.html",
+      "title": "Twilight at midday",
+      "view": "twilight",
+      "steps": [
+        {
+          "at_ms": 0,
+          "step": 0
+        }
+      ],
+      "interactive_on_pause": true,
+      "start_ms": 0,
+      "end_ms": 5650
+    },
+    {
+      "id": "alignment",
+      "kind": "html",
+      "src": "views/totality/index.html",
+      "title": "A shadow on Earth",
+      "view": "alignment",
+      "steps": [
+        {
+          "at_ms": 5650,
+          "step": 0
+        },
+        {
+          "at_ms": 9331,
+          "step": 1
+        }
+      ],
+      "interactive_on_pause": true,
+      "start_ms": 5650,
+      "end_ms": 12600
+    },
+    {
+      "id": "path",
+      "kind": "html",
+      "src": "views/totality/index.html",
+      "title": "The path of totality",
+      "view": "path",
+      "steps": [
+        {
+          "at_ms": 12600,
+          "step": 0
+        },
+        {
+          "at_ms": 17543,
+          "step": 1
+        }
+      ],
+      "interactive_on_pause": true,
+      "start_ms": 12600,
+      "end_ms": 22390
+    },
+    {
+      "id": "umbra-pin",
+      "kind": "svg",
+      "src": "assets/umbra-marker.svg",
+      "title": "Umbra shadow marker",
+      "start_ms": 14100,
+      "end_ms": 16900,
+      "z": 20,
+      "space": "stage",
+      "box": {
+        "x": 0.022,
+        "y": 0.64,
+        "width": 0.036,
+        "height": 0.064
+      },
+      "enter": {
+        "type": "fade",
+        "duration_ms": 180
+      },
+      "exit": {
+        "type": "fade",
+        "duration_ms": 280
+      },
+      "motion": {
+        "interpolation": "smooth",
+        "keyframes": [
+          {
+            "at_ms": 14100,
+            "x": 0.022,
+            "y": 0.64,
+            "scale": 0.85
+          },
+          {
+            "at_ms": 14720,
+            "x": 0.131,
+            "y": 0.512,
+            "scale": 1
+          },
+          {
+            "at_ms": 15340,
+            "x": 0.244,
+            "y": 0.395,
+            "scale": 1.12
+          },
+          {
+            "at_ms": 15960,
+            "x": 0.36,
+            "y": 0.288,
+            "scale": 1.05
+          },
+          {
+            "at_ms": 16580,
+            "x": 0.48,
+            "y": 0.192,
+            "scale": 0.95
+          }
+        ]
+      }
+    },
+    {
+      "id": "totality",
+      "kind": "html",
+      "src": "views/totality/index.html",
+      "title": "Totality and the corona",
+      "view": "eclipse",
+      "steps": [
+        {
+          "at_ms": 22390,
+          "step": 0
+        },
+        {
+          "at_ms": 23867,
+          "step": 1
+        },
+        {
+          "at_ms": 33360,
+          "step": 2
+        },
+        {
+          "at_ms": 42992,
+          "step": 3
+        }
+      ],
+      "interactive_on_pause": true,
+      "start_ms": 22390,
+      "end_ms": 46130
+    },
+    {
+      "id": "close",
+      "kind": "html",
+      "src": "views/totality/index.html",
+      "title": "Built with WebVideo 1.0",
+      "view": "close",
+      "steps": [
+        {
+          "at_ms": 46130,
+          "step": 0
+        }
+      ],
+      "interactive_on_pause": true,
+      "start_ms": 46130,
+      "end_ms": 48980
+    }
+  ],
+  "audio": [
+    {
+      "id": "opening",
+      "kind": "speech",
+      "src": "assets/audio/opening-3bd25690f527.m4a",
+      "start_ms": 500,
+      "end_ms": 5200,
+      "duration_ms": 4700,
+      "text": "For a few minutes, the middle of the day can look like twilight."
+    },
+    {
+      "id": "orbit",
+      "kind": "speech",
+      "src": "assets/audio/orbit-a10c6593118d.m4a",
+      "start_ms": 5650,
+      "end_ms": 12000,
+      "duration_ms": 6350,
+      "text": "As the Moon moves between the Sun and Earth, it casts a shadow on our planet."
+    },
+    {
+      "id": "track",
+      "kind": "speech",
+      "src": "assets/audio/track-4e5ed17cb6a8.m4a",
+      "start_ms": 12600,
+      "end_ms": 21940,
+      "duration_ms": 9340,
+      "text": "The darkest shadow traces a narrow path. Just outside it, a crescent of sunlight remains."
+    },
+    {
+      "id": "shadow",
+      "kind": "speech",
+      "src": "assets/audio/shadow-6deac3109f94.m4a",
+      "start_ms": 22790,
+      "end_ms": 31000,
+      "duration_ms": 8210,
+      "text": "But here, the Moon covers the entire bright face of the Sun. This is totality."
+    },
+    {
+      "id": "light",
+      "kind": "speech",
+      "src": "assets/audio/light-9a1e91050142.m4a",
+      "start_ms": 33000,
+      "end_ms": 41440,
+      "duration_ms": 8440,
+      "text": "That pale halo is the corona. It is the outer atmosphere of the Sun, usually hidden by the glare."
+    },
+    {
+      "id": "end",
+      "kind": "speech",
+      "src": "assets/audio/end-5a45cbe2d021.m4a",
+      "start_ms": 41890,
+      "end_ms": 44380,
+      "duration_ms": 2490,
+      "text": "Then daylight returns."
+    }
+  ],
+  "soundtrack": {
+    "src": "assets/audio/music-ff128b0654581bb8.m4a",
+    "duration_ms": 48980,
+    "volume": 0.08912509381337455
+  },
+  "captions": [
+    {
+      "lang": "en",
+      "label": "English",
+      "default": true,
+      "vtt": "assets/captions.vtt",
+      "cues": [
+        {
+          "index": 1,
+          "start_ms": 500,
+          "end_ms": 4961,
+          "text": "For a few minutes, the middle of\nthe day can look like twilight."
+        },
+        {
+          "index": 2,
+          "start_ms": 5650,
+          "end_ms": 11771,
+          "text": "As the Moon moves between the Sun and\nEarth, it casts a shadow on our planet."
+        },
+        {
+          "index": 3,
+          "start_ms": 12600,
+          "end_ms": 16400,
+          "text": "The darkest shadow traces a narrow path."
+        },
+        {
+          "index": 4,
+          "start_ms": 17053,
+          "end_ms": 21424,
+          "text": "Just outside it, a crescent\nof sunlight remains."
+        },
+        {
+          "index": 5,
+          "start_ms": 22790,
+          "end_ms": 28201,
+          "text": "But here, the Moon covers the\nentire bright face of the Sun."
+        },
+        {
+          "index": 6,
+          "start_ms": 28760,
+          "end_ms": 30775,
+          "text": "This is totality."
+        },
+        {
+          "index": 7,
+          "start_ms": 33000,
+          "end_ms": 35700,
+          "text": "That pale halo is the corona."
+        },
+        {
+          "index": 8,
+          "start_ms": 36147,
+          "end_ms": 41263,
+          "text": "It is the outer atmosphere of the\nSun, usually hidden by the glare."
+        },
+        {
+          "index": 9,
+          "start_ms": 41890,
+          "end_ms": 43852,
+          "text": "Then daylight returns."
+        }
+      ]
+    }
+  ],
+  "camera": [
+    {
+      "id": "opening-glide",
+      "start_ms": 500,
+      "end_ms": 5650,
+      "visual": "twilight",
+      "target": {
+        "box": {
+          "x": 0.06,
+          "y": 0.03,
+          "width": 0.88,
+          "height": 0.88
+        }
+      },
+      "padding": {
+        "x": 0,
+        "y": 0
+      },
+      "transition_ms": 4700,
+      "easing": "ease-in-out"
+    },
+    {
+      "id": "approach-earth",
+      "start_ms": 10051,
+      "end_ms": 12600,
+      "visual": "alignment",
+      "target": {
+        "box": {
+          "x": 0.39,
+          "y": 0.13,
+          "width": 0.6,
+          "height": 0.6
+        }
+      },
+      "padding": {
+        "x": 0,
+        "y": 0
+      },
+      "transition_ms": 2150,
+      "easing": "ease-in-out"
+    }
+  ],
+  "effects": [
+    {
+      "id": "name-moon",
+      "kind": "highlight",
+      "visual": "alignment",
+      "start_ms": 5910,
+      "end_ms": 6730,
+      "target": {
+        "selector": "#leg-moon",
+        "box": {
+          "x": 0.41,
+          "y": 0.71,
+          "width": 0.08,
+          "height": 0.07
+        }
+      },
+      "color": "#ffb444",
+      "opacity": 0.36,
+      "padding": {
+        "x": 0.004,
+        "y": 0.004
+      },
+      "bottom_border": {
+        "color": "#ffd493",
+        "opacity": 0.95,
+        "height": 0.004
+      }
+    },
+    {
+      "id": "name-sun",
+      "kind": "highlight",
+      "visual": "alignment",
+      "start_ms": 7430,
+      "end_ms": 8150,
+      "target": {
+        "selector": "#leg-sun",
+        "box": {
+          "x": 0.07,
+          "y": 0.71,
+          "width": 0.06,
+          "height": 0.07
+        }
+      },
+      "color": "#ffb444",
+      "opacity": 0.36,
+      "padding": {
+        "x": 0.004,
+        "y": 0.004
+      },
+      "bottom_border": {
+        "color": "#ffd493",
+        "opacity": 0.95,
+        "height": 0.004
+      }
+    },
+    {
+      "id": "name-earth",
+      "kind": "highlight",
+      "visual": "alignment",
+      "start_ms": 8190,
+      "end_ms": 9130,
+      "target": {
+        "selector": "#leg-earth",
+        "box": {
+          "x": 0.78,
+          "y": 0.71,
+          "width": 0.08,
+          "height": 0.07
+        }
+      },
+      "color": "#ffb444",
+      "opacity": 0.36,
+      "padding": {
+        "x": 0.004,
+        "y": 0.004
+      },
+      "bottom_border": {
+        "color": "#ffd493",
+        "opacity": 0.95,
+        "height": 0.004
+      }
+    },
+    {
+      "id": "trace",
+      "kind": "laser",
+      "visual": "path",
+      "start_ms": 14100,
+      "end_ms": 16580,
+      "in_ms": 160,
+      "out_ms": 240,
+      "points": [
+        {
+          "x": 0.04,
+          "y": 0.672
+        },
+        {
+          "x": 0.149,
+          "y": 0.544
+        },
+        {
+          "x": 0.262,
+          "y": 0.427
+        },
+        {
+          "x": 0.378,
+          "y": 0.32
+        },
+        {
+          "x": 0.498,
+          "y": 0.224
+        }
+      ],
+      "color": "#ff9c36",
+      "opacity": 0.95,
+      "radius": 7,
+      "glow": 18,
+      "trail_ms": 480,
+      "interpolation": "smooth"
+    },
+    {
+      "id": "track-words",
+      "kind": "highlight",
+      "visual": "path",
+      "start_ms": 15300,
+      "end_ms": 16800,
+      "target": {
+        "selector": "#narrow-path",
+        "box": {
+          "x": 0.66,
+          "y": 0.19,
+          "width": 0.24,
+          "height": 0.09
+        }
+      },
+      "color": "#ffb444",
+      "opacity": 0.36,
+      "padding": {
+        "x": 0.004,
+        "y": 0.004
+      },
+      "words": [
+        {
+          "index": 0,
+          "start_ms": 15300,
+          "end_ms": 15700
+        },
+        {
+          "index": 1,
+          "start_ms": 15700,
+          "end_ms": 16800
+        }
+      ],
+      "bottom_border": {
+        "color": "#ffd493",
+        "opacity": 0.95,
+        "height": 0.004
+      }
+    },
+    {
+      "id": "partial",
+      "kind": "spotlight",
+      "visual": "path",
+      "start_ms": 19053,
+      "end_ms": 21093,
+      "in_ms": 350,
+      "out_ms": 350,
+      "targets": [
+        {
+          "box": {
+            "x": 0.594,
+            "y": 0.44,
+            "width": 0.37,
+            "height": 0.25
+          }
+        }
+      ],
+      "color": "#040912",
+      "opacity": 0.62,
+      "shape": "rounded-rect",
+      "radius": 20,
+      "softness": 0.08
+    },
+    {
+      "id": "corona-line",
+      "kind": "underline",
+      "visual": "totality",
+      "start_ms": 35060,
+      "end_ms": 36450,
+      "in_ms": 410,
+      "out_ms": 210,
+      "target": {
+        "selector": "#corona-word",
+        "box": {
+          "x": 0.72,
+          "y": 0.4,
+          "width": 0.18,
+          "height": 0.1
+        }
+      },
+      "color": "#ffd493",
+      "opacity": 0.9,
+      "width": 4,
+      "offset": 3
+    },
+    {
+      "id": "definition",
+      "kind": "highlight",
+      "visual": "totality",
+      "start_ms": 36641,
+      "end_ms": 38341,
+      "target": {
+        "selector": "#outer-atmosphere",
+        "box": {
+          "x": 0.72,
+          "y": 0.53,
+          "width": 0.16,
+          "height": 0.04
+        }
+      },
+      "color": "#ffb444",
+      "opacity": 0.36,
+      "padding": {
+        "x": 0.004,
+        "y": 0.004
+      },
+      "words": [
+        {
+          "index": 0,
+          "start_ms": 36641,
+          "end_ms": 37201
+        },
+        {
+          "index": 1,
+          "start_ms": 37201,
+          "end_ms": 38341
+        }
+      ],
+      "bottom_border": {
+        "color": "#ffd493",
+        "opacity": 0.95,
+        "height": 0.004
+      }
+    }
+  ],
+  "chapters": [
+    {
+      "id": "twilight",
+      "index": 1,
+      "title": "Twilight at midday",
+      "start_ms": 0,
+      "end_ms": 5650,
+      "transcript": [
+        {
+          "id": "opening",
+          "start_ms": 500,
+          "end_ms": 5200,
+          "text": "For a few minutes, the middle of the day can look like twilight.",
+          "words": [
+            {
+              "text": "For",
+              "start_ms": 500,
+              "end_ms": 680
+            },
+            {
+              "text": "a",
+              "start_ms": 680,
+              "end_ms": 820
+            },
+            {
+              "text": "few",
+              "start_ms": 820,
+              "end_ms": 1120
+            },
+            {
+              "text": "minutes,",
+              "start_ms": 1120,
+              "end_ms": 1738
+            },
+            {
+              "text": "the",
+              "start_ms": 1961,
+              "end_ms": 2221
+            },
+            {
+              "text": "middle",
+              "start_ms": 2221,
+              "end_ms": 2601
+            },
+            {
+              "text": "of",
+              "start_ms": 2601,
+              "end_ms": 2841
+            },
+            {
+              "text": "the",
+              "start_ms": 2841,
+              "end_ms": 3241
+            },
+            {
+              "text": "day",
+              "start_ms": 3241,
+              "end_ms": 3461
+            },
+            {
+              "text": "can",
+              "start_ms": 3461,
+              "end_ms": 3761
+            },
+            {
+              "text": "look",
+              "start_ms": 3761,
+              "end_ms": 4061
+            },
+            {
+              "text": "like",
+              "start_ms": 4061,
+              "end_ms": 4281
+            },
+            {
+              "text": "twilight.",
+              "start_ms": 4281,
+              "end_ms": 4961
+            }
+          ]
+        }
+      ],
+      "snippets": [],
+      "links": [],
+      "thumbnail": "assets/thumbs/01-twilight.webp"
+    },
+    {
+      "id": "alignment",
+      "index": 2,
+      "title": "A shadow on Earth",
+      "start_ms": 5650,
+      "end_ms": 12600,
+      "transcript": [
+        {
+          "id": "orbit",
+          "start_ms": 5650,
+          "end_ms": 12000,
+          "text": "As the Moon moves between the Sun and Earth, it casts a shadow on our planet.",
+          "words": [
+            {
+              "text": "As",
+              "start_ms": 5650,
+              "end_ms": 5870
+            },
+            {
+              "text": "the",
+              "start_ms": 5870,
+              "end_ms": 5910
+            },
+            {
+              "text": "Moon",
+              "start_ms": 5910,
+              "end_ms": 6370
+            },
+            {
+              "text": "moves",
+              "start_ms": 6370,
+              "end_ms": 6830
+            },
+            {
+              "text": "between",
+              "start_ms": 6830,
+              "end_ms": 7210
+            },
+            {
+              "text": "the",
+              "start_ms": 7210,
+              "end_ms": 7430
+            },
+            {
+              "text": "Sun",
+              "start_ms": 7430,
+              "end_ms": 7950
+            },
+            {
+              "text": "and",
+              "start_ms": 7950,
+              "end_ms": 8190
+            },
+            {
+              "text": "Earth,",
+              "start_ms": 8190,
+              "end_ms": 8830
+            },
+            {
+              "text": "it",
+              "start_ms": 9109,
+              "end_ms": 9331
+            },
+            {
+              "text": "casts",
+              "start_ms": 9331,
+              "end_ms": 9911
+            },
+            {
+              "text": "a",
+              "start_ms": 9911,
+              "end_ms": 10051
+            },
+            {
+              "text": "shadow",
+              "start_ms": 10051,
+              "end_ms": 10851
+            },
+            {
+              "text": "on",
+              "start_ms": 10851,
+              "end_ms": 11311
+            },
+            {
+              "text": "our",
+              "start_ms": 11311,
+              "end_ms": 11371
+            },
+            {
+              "text": "planet.",
+              "start_ms": 11371,
+              "end_ms": 11771
+            }
+          ]
+        }
+      ],
+      "snippets": [
+        {
+          "kind": "code",
+          "label": "Word highlight with bottom border (webvideo.json)",
+          "language": "json",
+          "code": "{\n  \"id\": \"name-moon\",\n  \"kind\": \"highlight\",\n  \"visual\": \"alignment\",\n  \"start_ms\": 5910,\n  \"end_ms\": 6730,\n  \"target\": {\n    \"selector\": \"#leg-moon\"\n  },\n  \"color\": \"#ffb444\",\n  \"opacity\": 0.36,\n  \"bottom_border\": {\n    \"color\": \"#ffd493\",\n    \"opacity\": 0.95,\n    \"height\": 0.004\n  }\n}"
+        }
+      ],
+      "links": [],
+      "thumbnail": "assets/thumbs/02-alignment.webp"
+    },
+    {
+      "id": "path",
+      "index": 3,
+      "title": "The path of totality",
+      "start_ms": 12600,
+      "end_ms": 22390,
+      "transcript": [
+        {
+          "id": "track",
+          "start_ms": 12600,
+          "end_ms": 21940,
+          "text": "The darkest shadow traces a narrow path. Just outside it, a crescent of sunlight remains.",
+          "words": [
+            {
+              "text": "The",
+              "start_ms": 12600,
+              "end_ms": 12680
+            },
+            {
+              "text": "darkest",
+              "start_ms": 12680,
+              "end_ms": 13280
+            },
+            {
+              "text": "shadow",
+              "start_ms": 13280,
+              "end_ms": 14100
+            },
+            {
+              "text": "traces",
+              "start_ms": 14100,
+              "end_ms": 14800
+            },
+            {
+              "text": "a",
+              "start_ms": 14800,
+              "end_ms": 15300
+            },
+            {
+              "text": "narrow",
+              "start_ms": 15300,
+              "end_ms": 15700
+            },
+            {
+              "text": "path.",
+              "start_ms": 15700,
+              "end_ms": 16400
+            },
+            {
+              "text": "Just",
+              "start_ms": 17053,
+              "end_ms": 17543
+            },
+            {
+              "text": "outside",
+              "start_ms": 17543,
+              "end_ms": 18163
+            },
+            {
+              "text": "it,",
+              "start_ms": 18163,
+              "end_ms": 18523
+            },
+            {
+              "text": "a",
+              "start_ms": 18821,
+              "end_ms": 19053
+            },
+            {
+              "text": "crescent",
+              "start_ms": 19053,
+              "end_ms": 19773
+            },
+            {
+              "text": "of",
+              "start_ms": 19773,
+              "end_ms": 19893
+            },
+            {
+              "text": "sunlight",
+              "start_ms": 19893,
+              "end_ms": 20613
+            },
+            {
+              "text": "remains.",
+              "start_ms": 20991,
+              "end_ms": 21424
+            }
+          ]
+        }
+      ],
+      "snippets": [
+        {
+          "kind": "code",
+          "label": "Smooth Catmull-Rom SVG motion (webvideo.json)",
+          "language": "json",
+          "code": "{\n  \"id\": \"umbra-pin\",\n  \"kind\": \"svg\",\n  \"src\": \"assets/umbra-marker.svg\",\n  \"start_ms\": 14100,\n  \"end_ms\": 16900,\n  \"motion\": {\n    \"interpolation\": \"smooth\",\n    \"keyframes\": [\n      {\n        \"at_ms\": 14100,\n        \"x\": 0.022,\n        \"y\": 0.64\n      },\n      {\n        \"at_ms\": 15340,\n        \"x\": 0.244,\n        \"y\": 0.395\n      },\n      {\n        \"at_ms\": 16580,\n        \"x\": 0.48,\n        \"y\": 0.192\n      }\n    ]\n  }\n}"
+        }
+      ],
+      "links": [],
+      "thumbnail": "assets/thumbs/03-path.webp"
+    },
+    {
+      "id": "totality",
+      "index": 4,
+      "title": "Totality and the corona",
+      "start_ms": 22390,
+      "end_ms": 46130,
+      "transcript": [
+        {
+          "id": "shadow",
+          "start_ms": 22790,
+          "end_ms": 31000,
+          "text": "But here, the Moon covers the entire bright face of the Sun. This is totality.",
+          "words": [
+            {
+              "text": "But",
+              "start_ms": 22790,
+              "end_ms": 22890
+            },
+            {
+              "text": "here,",
+              "start_ms": 22890,
+              "end_ms": 23510
+            },
+            {
+              "text": "the",
+              "start_ms": 23867,
+              "end_ms": 24101
+            },
+            {
+              "text": "Moon",
+              "start_ms": 24101,
+              "end_ms": 24601
+            },
+            {
+              "text": "covers",
+              "start_ms": 24601,
+              "end_ms": 25001
+            },
+            {
+              "text": "the",
+              "start_ms": 25001,
+              "end_ms": 25301
+            },
+            {
+              "text": "entire",
+              "start_ms": 25301,
+              "end_ms": 26321
+            },
+            {
+              "text": "bright",
+              "start_ms": 26321,
+              "end_ms": 26761
+            },
+            {
+              "text": "face",
+              "start_ms": 26761,
+              "end_ms": 27381
+            },
+            {
+              "text": "of",
+              "start_ms": 27381,
+              "end_ms": 27561
+            },
+            {
+              "text": "the",
+              "start_ms": 27561,
+              "end_ms": 27701
+            },
+            {
+              "text": "Sun.",
+              "start_ms": 27701,
+              "end_ms": 28201
+            },
+            {
+              "text": "This",
+              "start_ms": 28760,
+              "end_ms": 29233
+            },
+            {
+              "text": "is",
+              "start_ms": 29785,
+              "end_ms": 30035
+            },
+            {
+              "text": "totality.",
+              "start_ms": 30035,
+              "end_ms": 30775
+            }
+          ]
+        },
+        {
+          "id": "light",
+          "start_ms": 33000,
+          "end_ms": 41440,
+          "text": "That pale halo is the corona. It is the outer atmosphere of the Sun, usually hidden by the glare.",
+          "words": [
+            {
+              "text": "That",
+              "start_ms": 33000,
+              "end_ms": 33360
+            },
+            {
+              "text": "pale",
+              "start_ms": 33360,
+              "end_ms": 33960
+            },
+            {
+              "text": "halo",
+              "start_ms": 33960,
+              "end_ms": 34440
+            },
+            {
+              "text": "is",
+              "start_ms": 34440,
+              "end_ms": 34900
+            },
+            {
+              "text": "the",
+              "start_ms": 34900,
+              "end_ms": 35060
+            },
+            {
+              "text": "corona.",
+              "start_ms": 35060,
+              "end_ms": 35700
+            },
+            {
+              "text": "It",
+              "start_ms": 36147,
+              "end_ms": 36441
+            },
+            {
+              "text": "is",
+              "start_ms": 36441,
+              "end_ms": 36601
+            },
+            {
+              "text": "the",
+              "start_ms": 36601,
+              "end_ms": 36641
+            },
+            {
+              "text": "outer",
+              "start_ms": 36641,
+              "end_ms": 37201
+            },
+            {
+              "text": "atmosphere",
+              "start_ms": 37201,
+              "end_ms": 37881
+            },
+            {
+              "text": "of",
+              "start_ms": 37881,
+              "end_ms": 38141
+            },
+            {
+              "text": "the",
+              "start_ms": 38141,
+              "end_ms": 38341
+            },
+            {
+              "text": "Sun,",
+              "start_ms": 38341,
+              "end_ms": 38821
+            },
+            {
+              "text": "usually",
+              "start_ms": 39301,
+              "end_ms": 39903
+            },
+            {
+              "text": "hidden",
+              "start_ms": 39903,
+              "end_ms": 40523
+            },
+            {
+              "text": "by",
+              "start_ms": 40523,
+              "end_ms": 40883
+            },
+            {
+              "text": "the",
+              "start_ms": 40883,
+              "end_ms": 41003
+            },
+            {
+              "text": "glare.",
+              "start_ms": 41003,
+              "end_ms": 41263
+            }
+          ]
+        },
+        {
+          "id": "end",
+          "start_ms": 41890,
+          "end_ms": 44380,
+          "text": "Then daylight returns.",
+          "words": [
+            {
+              "text": "Then",
+              "start_ms": 41890,
+              "end_ms": 42574
+            },
+            {
+              "text": "daylight",
+              "start_ms": 42992,
+              "end_ms": 43432
+            },
+            {
+              "text": "returns.",
+              "start_ms": 43432,
+              "end_ms": 43852
+            }
+          ]
+        }
+      ],
+      "snippets": [
+        {
+          "kind": "terminal",
+          "label": "Play locally with @webvideo/play",
+          "language": "bash",
+          "code": "$ npx @webvideo/play examples/totality",
+          "copy_text": "npx @webvideo/play examples/totality"
+        }
+      ],
+      "links": [
+        {
+          "label": "Types of eclipses from NASA",
+          "url": "https://science.nasa.gov/eclipses/types/"
+        }
+      ],
+      "thumbnail": "assets/thumbs/04-totality.webp"
+    },
+    {
+      "id": "close",
+      "index": 5,
+      "title": "Built with WebVideo 1.0",
+      "start_ms": 46130,
+      "end_ms": 48980,
+      "transcript": [],
+      "snippets": [],
+      "links": [
+        {
+          "label": "WebVideo 1.0 Specification",
+          "url": "https://webvideo.dev/spec.html"
+        },
+        {
+          "label": "WebVideo on GitHub",
+          "url": "https://github.com/bitbeamer/webvideo"
+        }
+      ],
+      "thumbnail": "assets/thumbs/05-close.webp"
+    }
+  ],
+  "files": [
+    {
+      "path": "assets/audio/end-5a45cbe2d021.m4a",
+      "bytes": 30807
+    },
+    {
+      "path": "assets/audio/light-9a1e91050142.m4a",
+      "bytes": 98804
+    },
+    {
+      "path": "assets/audio/music-ff128b0654581bb8.m4a",
+      "bytes": 597458
+    },
+    {
+      "path": "assets/audio/opening-3bd25690f527.m4a",
+      "bytes": 55903
+    },
+    {
+      "path": "assets/audio/orbit-a10c6593118d.m4a",
+      "bytes": 75422
+    },
+    {
+      "path": "assets/audio/shadow-6deac3109f94.m4a",
+      "bytes": 96695
+    },
+    {
+      "path": "assets/audio/track-4e5ed17cb6a8.m4a",
+      "bytes": 110275
+    },
+    {
+      "path": "assets/captions.vtt",
+      "bytes": 737
+    },
+    {
+      "path": "assets/corona.webp",
+      "bytes": 393878
+    },
+    {
+      "path": "assets/dawn.webp",
+      "bytes": 166884
+    },
+    {
+      "path": "assets/disc.webp",
+      "bytes": 105880
+    },
+    {
+      "path": "assets/earth.webp",
+      "bytes": 193408
+    },
+    {
+      "path": "assets/instrument-serif-latin-2.woff2",
+      "bytes": 22128
+    },
+    {
+      "path": "assets/logo.svg",
+      "bytes": 290
+    },
+    {
+      "path": "assets/moon.webp",
+      "bytes": 51242
+    },
+    {
+      "path": "assets/OFL-LICENSES.txt",
+      "bytes": 4503
+    },
+    {
+      "path": "assets/plus-jakarta-sans-latin-6.woff2",
+      "bytes": 27348
+    },
+    {
+      "path": "assets/sky.webp",
+      "bytes": 28784
+    },
+    {
+      "path": "assets/thumbs/01-twilight.webp",
+      "bytes": 5388
+    },
+    {
+      "path": "assets/thumbs/02-alignment.webp",
+      "bytes": 7850
+    },
+    {
+      "path": "assets/thumbs/03-path.webp",
+      "bytes": 10838
+    },
+    {
+      "path": "assets/thumbs/04-totality.webp",
+      "bytes": 3654
+    },
+    {
+      "path": "assets/thumbs/05-close.webp",
+      "bytes": 5926
+    },
+    {
+      "path": "assets/umbra-marker.svg",
+      "bytes": 640
+    },
+    {
+      "path": "poster.jpg",
+      "bytes": 49804
+    },
+    {
+      "path": "views/totality/index.html",
+      "bytes": 24834
+    }
+  ],
+  "cuts": [
+    {
+      "id": "highlight",
+      "label": "Totality highlight (0:26)",
+      "chapters": [
+        "totality",
+        "close"
+      ]
+    },
+    {
+      "id": "geometry",
+      "label": "Orbital geometry (0:17)",
+      "chapters": [
+        "alignment",
+        "path"
+      ]
+    }
+  ],
+  "interactions": [
+    {
+      "id": "corona-nasa-hotspot",
+      "kind": "hotspot",
+      "start_ms": 38400,
+      "end_ms": 42400,
+      "label": "NASA Eclipse Guide",
+      "target": {
+        "box": {
+          "x": 0.6,
+          "y": 0.28,
+          "width": 0.04,
+          "height": 0.06
+        }
+      },
+      "action": {
+        "type": "link",
+        "url": "https://science.nasa.gov/eclipses/types/"
+      }
+    },
+    {
+      "id": "replay-totality-cta",
+      "kind": "cta",
+      "start_ms": 46600,
+      "end_ms": 48980,
+      "label": "Replay Totality",
+      "target": {
+        "box": {
+          "x": 0.42,
+          "y": 0.49,
+          "width": 0.16,
+          "height": 0.06
+        }
+      },
+      "action": {
+        "type": "seek",
+        "chapter": "totality"
+      }
+    }
+  ]
+}

@@ -6,7 +6,7 @@ WebVideo defines presentations strictly in terms of the four visual primitives a
 
 ## Directory layout and references
 
-Serve the video directory over HTTP or HTTPS. Resolve every relative path in `webvideo.json` (visual `src`, `frames[].src`, `audio[].src`, `soundtrack.src`, `captions[].vtt`, `poster`, `fonts`, `locales[].src`, and `files[].path`) against the directory containing the active manifest. Asset paths must stay inside the video directory. Companion links and interaction links may point outside it.
+Serve the video directory over HTTP or HTTPS. Resolve every relative path in `webvideo.json` (visual `src`, `frames[].src`, `audio[].src`, `soundtrack.src`, `captions[].vtt`, `chapters[].thumbnail`, `poster`, `fonts`, `locales[].src`, and `files[].path`) against the directory containing the active manifest. Asset paths must stay inside the video directory. Companion links and interaction links may point outside it.
 
 ```text
 webvideo.json
@@ -88,14 +88,14 @@ Players communicate with `kind: "html"` iframes using framework-neutral `postMes
 
 | Direction | `data.type` | Payload | Purpose |
 | --- | --- | --- | --- |
-| Player → HTML | `webvideo:step` | `{ view, step, seek, elapsedMs, playing, rate, muted, media }` | Activates view/step and syncs embedded `<video>` segments. |
+| Player → HTML | `webvideo:step` | `{ view, step, seek, elapsedMs, playing, rate, muted, media }` | Sent on view/step changes and every rendered frame while active to drive deterministic `elapsedMs` animations and sync embedded `<video>` segments. |
 | HTML → Player | `webvideo:applied` | `{ view, step }` | Confirms async view/step mount completed. |
 | Player → HTML | `webvideo:measure` | `{ requestId, view, step, targets }` | Requests normalized bounding boxes for semantic selectors inside the view. |
-| HTML → Player | `webvideo:geometry` | `{ requestId, geometry }` | Returns measured boxes (`{ box, boxes, words }`) for same- and cross-origin views. |
+| HTML → Player | `webvideo:geometry` | `{ requestId, geometry }` | Returns measured boxes (`{ box, boxes, words }`) for same- and cross-origin views after `document.fonts.ready`. |
 | HTML → Player | `webvideo:navigate` | `{ view, step }` | Aligns the player timeline when a viewer navigates a paused HTML view. |
 | HTML → Player | `webvideo:key` | `{ key, code }` | Forwards player keyboard shortcuts (`Space`, `[`, `]`, `T`, `F`, `/`). |
 
-Static HTML pages without JavaScript work automatically: the player reveals the iframe after `load` and a short fallback timeout if no `webvideo:applied` message arrives.
+Static HTML pages without JavaScript work automatically: the player reveals the iframe after `load` and a short fallback timeout if no `webvideo:applied` message arrives. Animated HTML views should drive motion deterministically from `elapsedMs` (rather than wall-clock CSS transitions) so pause, scrubbing, and playback-rate changes remain synchronized, and should await `document.fonts.ready` before replying to `webvideo:measure`. Players re-request measurements when the active view/step changes, when the stage resizes, or when same-origin iframe fonts finish loading.
 
 ## Audio, soundtrack ducking, and captions
 
@@ -105,15 +105,15 @@ Static HTML pages without JavaScript work automatically: the player reveals the 
 
 ## Stage camera and vector effects
 
-- **`camera[]`**: Scheduled pans and zooms (`id`, `start_ms`, `end_ms`, optional `visual`, `target`, `padding`, `transition_ms`, `easing`) applied to all `space: "stage"` layers.
-- **`effects[]`**: Time-resolved vector attention overlays supporting seven kinds: `highlight` (with optional `words[]` reveal), `underline` (with optional `words[]` + wipe), `spotlight`, `laser`, `arrow`, `stamp`, and `cursor` (`samples[]` + `clicks[]`).
+- **`camera[]`**: Scheduled pans and zooms (`id`, `start_ms`, `end_ms`, optional `visual`, `target`, `padding`, `transition_ms`, `easing`) applied to all `space: "stage"` layers. Each move eases in over `transition_ms` from `start_ms` and holds its target framing until `end_ms` (without easing back out before a cut; add a full-stage camera move to explicitly ease back out).
+- **`effects[]`**: Time-resolved vector attention overlays supporting seven kinds: `highlight` (with optional `words[]` timed to `[start_ms, end_ms)`), `underline` (with optional `words[]` + wipe), `spotlight`, `laser`, `arrow`, `stamp`, and `cursor` (`samples[]` + `clicks[]`).
   - When `visual` is set, coordinates and selectors are local (`0..1`) to that visual's `box`, and the effect composites directly above that visual, inheriting its `z`, `space`, and motion transform.
   - When `visual` is omitted, coordinates are stage-wide (`0..1`) in `space: "stage"`, above stage visuals and below `space: "frame"` layers.
   - `EffectTarget` accepts semantic `selector` / `text` alongside fallback `box` / `boxes` so live HTML views can re-measure dynamically while static/cross-origin layers fall back cleanly.
 
 ## Chapters, cuts, interactions, and localization
 
-- **`chapters[]`**: Navigation entries (`id`, `index`, `title`, `start_ms`, `end_ms`, `transcript[]` with timed `words[]`, copyable `snippets[]` of kind `"code"` or `"terminal"`, and `links[]`).
+- **`chapters[]`**: Navigation entries (`id`, `index`, `title`, `start_ms`, `end_ms`, optional static `thumbnail`, `transcript[]` with timed `words[]`, copyable `snippets[]` of kind `"code"` or `"terminal"` with optional `copy_text`, and `links[]`).
 - **`cuts[]`**: Named chapter subsets (`id`, `label`, `chapters[]`) played on the same manifest by skipping excluded chapter intervals.
 - **`interactions[]`**: Timed stage overlays (`id`, `start_ms`, `end_ms`, `kind: "cta" | "hotspot" | "choice"`, optional `visual`, `pause: "start" | "end"`, `label`, `target`, `action`, `choices[]`).
 - **`locales[]`**: Alternate localized manifests (`lang`, `label`, `src`, such as sibling `webvideo.de.json`) sharing neutral `assets/` while keeping each language's own word-locked timing. Switching languages preserves the active `chapterId`.

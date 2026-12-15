@@ -439,6 +439,16 @@
             "blend": { "type": "string", "enum": ["source-over", "darken"] },
             "radius": { "type": "number", "minimum": 0 },
             "padding": { "$ref": "#/definitions/Padding" },
+            "bottom_border": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["color"],
+              "properties": {
+                "color": { "$ref": "#/definitions/HexColor" },
+                "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+                "height": { "type": "number", "exclusiveMinimum": 0 }
+              }
+            },
             "words": {
               "type": "array",
               "items": { "$ref": "#/definitions/EffectWordSchedule" }
@@ -622,6 +632,7 @@
         "title": { "type": "string" },
         "start_ms": { "type": "number", "minimum": 0 },
         "end_ms": { "type": "number", "minimum": 0 },
+        "thumbnail": { "type": "string", "minLength": 1 },
         "transcript": {
           "type": "array",
           "items": {
@@ -660,7 +671,8 @@
               "kind": { "type": "string", "enum": ["code", "terminal"] },
               "label": { "type": "string" },
               "language": { "type": "string" },
-              "code": { "type": "string" }
+              "code": { "type": "string" },
+              "copy_text": { "type": "string" }
             }
           }
         },

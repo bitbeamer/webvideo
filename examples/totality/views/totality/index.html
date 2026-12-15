@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Totality</title>
+<style>
+@font-face {
+  font-family: Instrument;
+  src: url('../../assets/instrument-serif-latin-2.woff2') format('woff2');
+}
+@font-face {
+  font-family: Jakarta;
+  src: url('../../assets/plus-jakarta-sans-latin-6.woff2') format('woff2');
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; width: 100%; height: 100%; overflow: hidden;
+  background: #02050a; color: #fff9ed;
+}
+#canvas {
+  position: absolute; top: 50%; left: 50%;
+  width: 1000px; height: 562.5px;
+  transform-origin: center center;
+  overflow: hidden;
+}
+.view {
+  position: absolute; inset: 0; display: none;
+}
+.view.active { display: block; }
+
+.film .photosphere { background: #f9ac36 url("../../assets/disc.webp") center / 453.33% auto no-repeat; overflow: hidden; }
+.plasma-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; max-width: none; }
+.plasma-canvas.granules { opacity: .82; mix-blend-mode: screen; }
+.plasma-canvas.streamers-fx { opacity: .95; mix-blend-mode: screen; }
+.film {
+  position: absolute; inset: 0; overflow: hidden; isolation: isolate;
+  color: #fff9ed; font: 500 18px/1.35 Jakarta, sans-serif;
+  background: #02050a url('../../assets/sky.webp') center / cover;
+}
+.film::before {
+  content: ''; position: absolute; inset: 0; z-index: -1;
+  background: radial-gradient(ellipse at 42% 42%, #23446640, transparent 70%),
+    linear-gradient(#02050a2b 60%, #02050aaf);
+}
+.film .title { position: absolute; top: 19%; left: 8%; }
+.film h1, .film h2, .film .serif {
+  font-family: Instrument, serif; font-weight: 400; letter-spacing: -.03em;
+  color: #fff9ed; padding: 0; margin: 0; line-height: 1.04;
+}
+.film h1 { font-size: 128px; margin-left: -3px; }
+.film small {
+  font: 600 11px/1.5 Jakarta, sans-serif; text-transform: uppercase;
+  letter-spacing: .25em; color: #f5c487;
+}
+.film.intro { background: #051226 url('../../assets/dawn.webp') center / cover; }
+.intro::before { background: linear-gradient(90deg, #02091b52, transparent 65%); }
+.film .lunar { background: #03060a url('../../assets/moon.webp') 9.86% 50% / 453.33% auto no-repeat; }
+.film .planet {
+  position: absolute; border-radius: 50%;
+  background: url('../../assets/earth.webp') center / 105.5% no-repeat;
+  box-shadow: -3px -1px 14px #76ccff50, -9px -2px 48px #5588e029;
+}
+.film .planet::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  box-shadow: inset 4px 1px 9px #8ad4ff69;
+}
+.end .brand {
+  position: absolute; top: 77px; width: 100%; display: flex; align-items: center;
+  justify-content: center; font-weight: 800; letter-spacing: -.06em; gap: .22em; font-size: 88px;
+}
+.end .brand img { width: 1.04em; height: 1.04em; }
+.end .address { position: absolute; top: 202px; width: 100%; text-align: center; font-size: 21px; }
+.end .address a { color: #60a5fa; text-decoration: none; border: 0; letter-spacing: .02em; }
+.star-shimmer {
+  position: absolute; inset: 0; pointer-events: none; z-index: 0; opacity: .28;
+  background:
+    radial-gradient(1.4px 1.4px at 14% 22%, #fff 60%, transparent 100%),
+    radial-gradient(1.6px 1.6px at 31% 14%, #dbeafe 60%, transparent 100%),
+    radial-gradient(1.2px 1.2px at 67% 19%, #fef3c7 60%, transparent 100%),
+    radial-gradient(1.8px 1.8px at 84% 28%, #fff 60%, transparent 100%),
+    radial-gradient(1.3px 1.3px at 22% 76%, #bfdbfe 60%, transparent 100%),
+    radial-gradient(1.5px 1.5px at 78% 72%, #fff 60%, transparent 100%),
+    radial-gradient(1.2px 1.2px at 91% 61%, #fde68a 60%, transparent 100%);
+}
+
+/* Alignment & Path */
+.alignment svg, .path svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.alignment small { position: absolute; top: 42px; right: 60px; }
+.alignment .photosphere {
+  position: absolute; width: 380px; height: 380px; border-radius: 50%; left: -194px; top: 52px;
+  box-shadow: 0 0 22px #ffcd80, 0 0 88px #f0963d91, 0 0 184px #f872283b;
+}
+.alignment .planet { width: 288px; height: 288px; left: 683px; top: 98px; }
+.alignment .lunar {
+  position: absolute; width: 140px; height: 140px; left: 382px; top: 172px;
+  border-radius: 50%; box-shadow: inset 4px 0 5px -2px #ffc87e, -7px 0 25px #ffb95a22;
+}
+.alignment .legend {
+  position: absolute; inset: 404px 0 auto; display: grid;
+  grid-template-columns: 196px 512px 238px; justify-items: center; font-size: 32px;
+}
+.alignment .shadow, .path .outside { transition: opacity .55s ease; opacity: 0; }
+.alignment .legend, .alignment small { transition: opacity .3s ease; opacity: 1; }
+.alignment.step-1 .shadow { opacity: 1; }
+.alignment.step-1 .legend, .alignment.step-1 small { opacity: 0; }
+
+.path .planet { width: 562px; height: 562px; left: -18px; top: -25px; }
+.path .inside, .path .partial, .path .crescent, .path .scale { position: absolute; }
+.path .inside { left: 619px; top: 86px; }
+.path .inside .serif { font-size: 56px; margin-top: 6px; }
+.path .outside { position: absolute; inset: 0; }
+.path.step-1 .outside { opacity: 1; }
+.path .partial { left: 745px; top: 284px; }
+.path .partial .serif { font-size: 39px; margin-top: 5px; }
+.path .crescent {
+  left: 609px; top: 263px; width: 112px; height: 112px;
+  border-radius: 50%; box-shadow: 0 0 26px #ffad5244;
+}
+.path .crescent .lunar {
+  position: absolute; inset: -5px 16px 3px -18px; border-radius: 50%;
+  box-shadow: inset 0 0 30px #03060a;
+}
+.path .scale { bottom: 14px; right: 30px; color: #b7c8db; font-size: 9px; }
+
+/* Solar component (eclipse & close) */
+.shot { position: absolute; inset: 0; }
+.sun {
+  position: absolute; width: 245px; height: 245px;
+  top: 48%; left: 50%; transform: translate(-50%, -50%);
+}
+.credit .sun { width: 750px; height: 750px; top: 125%; }
+.sun > div { position: absolute; inset: 0; border-radius: 50%; }
+.sun .streamers {
+  inset: -74%; opacity: .045;
+  background: url('../../assets/corona.webp') center / 182.8% auto no-repeat;
+  -webkit-mask-image: radial-gradient(circle closest-side, #000 48%, transparent 98%);
+  mask-image: radial-gradient(circle closest-side, #000 48%, transparent 98%);
+}
+.sun .glow {
+  inset: -100%;
+  background: radial-gradient(circle closest-side, #fffab2 29%, #ffa72eb0 33%, #ff812836 46%, #ff842100 89%);
+}
+.moon {
+  width: 102%; height: 102%; margin: -1%;
+  transform: translateX(-73%);
+  box-shadow: inset 0 0 3px #162334;
+}
+.credit .moon { transform: translateX(0); }
+.credit .glow { opacity: 0; }
+.credit .streamers { opacity: 1; }
+.credit .bead { inset: 16% auto auto 83%; opacity: 1; }
+.covered .moon, .corona .moon { transform: translateX(0); }
+.covered .moon { transition: transform 3.5s cubic-bezier(.33, .05, .54, 1); }
+.covered .glow, .corona .glow { opacity: 0; }
+.covered .glow { transition: opacity 2.45s .7s ease-in; }
+.covered .streamers, .corona .streamers { opacity: 1; }
+.covered .streamers { transition: opacity 1.15s 2.42s; }
+.sun .chromosphere {
+  inset: -4%; opacity: 0; pointer-events: none;
+  background: radial-gradient(circle closest-side, transparent 84%, #ff3b6b88 91%, #ff7a9e44 96%, transparent 100%);
+  filter: blur(2px);
+}
+.sun .bead {
+  inset: 46% auto auto -5%; width: 10%; height: 10%;
+  background: radial-gradient(circle, #fff 12%, #fff5b9 24%, #ffaf41a8 45%, transparent 72%);
+  opacity: 0;
+}
+.sun .bead::before, .sun .bead::after {
+  content: ""; position: absolute; left: 50%; top: 50%; pointer-events: none;
+  background: linear-gradient(90deg, transparent, #fff9e6cc, transparent);
+}
+.sun .bead::before { width: 320%; height: 2px; transform: translate(-50%, -50%) rotate(18deg); }
+.sun .bead::after { width: 2px; height: 320%; background: linear-gradient(180deg, transparent, #fff9e6cc, transparent); transform: translate(-50%, -50%) rotate(18deg); }
+.covered .bead { inset: 46% -5% auto auto; animation: glint .75s 2.67s both; }
+@keyframes glint { 0%, 100% { opacity: 0; } 55% { opacity: 1; } }
+.corona-label { position: absolute; top: 40%; left: 72%; opacity: 0; }
+.corona-label .serif { font-size: 62px; }
+.definition { display: inline-block; margin-top: 16px; font-size: 19px; color: #ffddab; }
+.corona .corona-label { opacity: 1; transition: opacity .8s; }
+.return .moon { transform: translateX(23%); transition: transform 3s ease-in-out; }
+.return .bead { animation: glint 1.3s .12s both; }
+.return .glow { transition: opacity 2s .22s; }
+.return .streamers { transition: opacity 2s .3s; }
+.return .corona-label { transition: opacity .4s; }
+.return { animation: twilight 2.9s both; }
+@keyframes twilight { 0%, 72% { opacity: 1; } 100% { opacity: 0; } }
+</style>
+</head>
+<body>
+<div id="canvas">
+  <section id="view-twilight" class="view active">
+    <div class="film intro">
+      <div class="title"><small>A solar eclipse</small><h1>Totality</h1></div>
+    </div>
+  </section>
+
+  <section id="view-alignment" class="view">
+    <div id="alignment-film" class="film alignment">
+      <small>Solar eclipse &nbsp; / &nbsp; Not to scale</small>
+      <div class="photosphere"><canvas id="align-granules" class="plasma-canvas granules" width="540" height="540"></canvas></div>
+      <div class="planet"></div>
+      <svg class="shadow" viewBox="0 0 1000 562.5">
+        <path d="M470 174 L723 100 Q607 242 723 384 L470 310 Z" fill="#060911" fill-opacity=".54"/>
+        <path d="M470 174 L687 233 V251 L470 310 Z" fill="#010308"/>
+        <path d="M54 61 L687 233 M54 423 L687 251" stroke="#ffd398" stroke-width="1.5" fill="none"/>
+        <ellipse cx="687" cy="242" rx="8" ry="11" fill="#02040a" stroke="#ffdb9c" stroke-width="2"/>
+      </svg>
+      <div class="lunar"></div>
+      <div class="legend serif">
+        <span id="leg-sun">Sun</span>
+        <span id="leg-moon">Moon</span>
+        <span id="leg-earth">Earth</span>
+      </div>
+    </div>
+  </section>
+
+  <section id="view-path" class="view">
+    <div id="path-film" class="film path">
+      <div class="planet"></div>
+      <svg viewBox="0 0 1000 562.5">
+        <path d="M40 378 Q254 228 498 126" fill="none" stroke="#030814" stroke-width="14" opacity=".8"/>
+        <path d="M40 378 Q254 228 498 126" fill="none" stroke="#ffe0a2" stroke-width="3"/>
+        <path d="M320 209 L502 107 H595" fill="none" stroke="#ffe0a2"/>
+        <circle cx="320" cy="209" r="6" fill="#020815" stroke="#ffe0a2" stroke-width="2"/>
+      </svg>
+      <div class="inside">
+        <small>Path of totality</small>
+        <div class="serif">A <span id="narrow-path">narrow path</span></div>
+      </div>
+      <div class="outside">
+        <svg viewBox="0 0 1000 562.5">
+          <path d="M326 260 L507 319 H592" fill="none" stroke="#fff9ed"/>
+          <circle cx="326" cy="260" r="6" fill="#fff9ed" stroke="#071325" stroke-width="2"/>
+        </svg>
+        <div class="crescent photosphere"><div class="lunar"></div></div>
+        <div class="partial"><small>Just outside</small><div class="serif">Partial eclipse</div></div>
+      </div>
+      <small class="scale">Illustrative path</small>
+    </div>
+  </section>
+
+  <section id="view-eclipse" class="view">
+    <div class="film closeup">
+      <div id="eclipse-shot" class="shot approach">
+        <div class="star-shimmer" id="eclipse-stars"></div>
+        <div class="sun">
+          <div class="streamers"><canvas id="eclipse-corona-fx" class="plasma-canvas streamers-fx" width="1200" height="1200"></canvas></div>
+          <div class="glow"></div>
+          <div class="chromosphere"></div>
+          <div class="photosphere"><canvas id="eclipse-granules" class="plasma-canvas granules" width="540" height="540"></canvas></div>
+          <div class="moon lunar"></div>
+          <div class="bead"></div>
+        </div>
+        <div class="corona-label">
+          <div id="corona-word" class="serif">Corona</div>
+          <span id="outer-atmosphere" class="definition">Outer atmosphere</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="view-close" class="view">
+    <div class="film end">
+      <div class="shot credit">
+        <div class="sun">
+          <div class="streamers"><canvas id="close-corona-fx" class="plasma-canvas streamers-fx" width="1200" height="1200"></canvas></div>
+          <div class="glow"></div>
+          <div class="photosphere"></div>
+          <div class="moon lunar"></div>
+          <div class="bead"></div>
+        </div>
+      </div>
+      <div class="brand"><img src="../../assets/logo.svg" alt="">WebVideo</div>
+      <div class="address"><a href="https://webvideo.dev/" target="_blank" rel="noopener noreferrer">webvideo.dev</a></div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  const canvas = document.getElementById('canvas');
+  const views = {
+    twilight: document.getElementById('view-twilight'),
+    alignment: document.getElementById('view-alignment'),
+    path: document.getElementById('view-path'),
+    eclipse: document.getElementById('view-eclipse'),
+    close: document.getElementById('view-close'),
+  };
+  const alignmentFilm = document.getElementById('alignment-film');
+  const alignmentShadow = alignmentFilm.querySelector('.shadow');
+  const alignmentLegend = alignmentFilm.querySelector('.legend');
+  const alignmentSmall = alignmentFilm.querySelector('small');
+  const pathFilm = document.getElementById('path-film');
+  const pathOutside = pathFilm.querySelector('.outside');
+  const eclipseShot = document.getElementById('eclipse-shot');
+  const eclipseStars = document.getElementById('eclipse-stars');
+  const eclipseMoon = eclipseShot.querySelector('.moon');
+  const eclipseGlow = eclipseShot.querySelector('.glow');
+  const eclipseChromo = eclipseShot.querySelector('.chromosphere');
+  const eclipseStreamers = eclipseShot.querySelector('.streamers');
+  const eclipseBead = eclipseShot.querySelector('.bead');
+  const eclipseLabel = eclipseShot.querySelector('.corona-label');
+
+  // Disable CSS transitions/animations so every frame is deterministically driven by elapsedMs
+  for (const el of [alignmentShadow, alignmentLegend, alignmentSmall, pathOutside, eclipseShot, eclipseMoon, eclipseGlow, eclipseChromo, eclipseStreamers, eclipseBead, eclipseLabel]) {
+    if (el) { el.style.transition = 'none'; el.style.animation = 'none'; }
+  }
+
+  // Deterministic procedural solar plasma (convection) and corona gas (atmosphere) from Plasma.vue
+  const tau = Math.PI * 2;
+  const { sin, cos, sqrt } = Math;
+  function makeRandom(initialSeed) {
+    let seed = initialSeed;
+    return () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  }
+
+  const plasmaBrush = document.createElement('canvas');
+  plasmaBrush.width = plasmaBrush.height = 48;
+  const pCtx = plasmaBrush.getContext('2d');
+  const heat = pCtx.createRadialGradient(24, 24, 0, 24, 24, 24);
+  heat.addColorStop(0, '#fff6b8');
+  heat.addColorStop(0.38, '#ffb239cd');
+  heat.addColorStop(0.68, '#b52f0966');
+  heat.addColorStop(1, '#a3160000');
+  pCtx.fillStyle = heat;
+  pCtx.fillRect(0, 0, 48, 48);
+
+  const randCells = makeRandom(814);
+  const plasmaCells = Array.from({ length: 2900 }, () => {
+    const a = randCells() * tau;
+    const r = sqrt(randCells());
+    return {
+      x: r * cos(a),
+      y: r * sin(a),
+      z: sqrt(1 - r * r),
+      size: 0.021 + 0.048 * randCells() ** 3,
+      phase: randCells() * tau,
+      rate: 1.6 + randCells() * 2.5,
+    };
+  });
+
+  const randStreams = makeRandom(814);
+  const coronaStreams = Array.from({ length: 680 }, (_, i) => {
+    const a = (i % 37) * tau / 37 + 0.15 * sin(i % 37) + 0.09 * (randStreams() - 0.5);
+    return {
+      a,
+      phase: randStreams(),
+      rate: 0.18 + 0.28 * randStreams(),
+      width: 0.002 + 0.032 * randStreams() ** 3,
+      reach: 0.24 + 0.54 * (0.5 + 0.5 * cos(7 * a)) + 0.24 * randStreams(),
+      bend: -0.13 * sin(3 * a + 1) - 0.02 * sin(11 * a),
+    };
+  });
+
+  function setupCanvas(id, extent) {
+    const el = document.getElementById(id);
+    if (!el) return null;
+    const ctx = el.getContext('2d');
+    const scale = el.width / (2 * extent);
+    ctx.setTransform(scale, 0, 0, scale, el.width / 2, el.height / 2);
+    ctx.lineCap = 'round';
+    return { ctx, extent };
+  }
+
+  const alignGranules = setupCanvas('align-granules', 1);
+  const eclipseGranules = setupCanvas('eclipse-granules', 1);
+  const eclipseCoronaFx = setupCanvas('eclipse-corona-fx', 2.48);
+  const closeCoronaFx = setupCanvas('close-corona-fx', 2.48);
+
+  function paintConvection(target, tSec) {
+    if (!target) return;
+    const { ctx, extent } = target;
+    ctx.clearRect(-extent, -extent, 2 * extent, 2 * extent);
+    for (const cell of plasmaCells) {
+      const { x, y, z, size, phase, rate } = cell;
+      const life = 0.5 + 0.5 * sin(tSec * rate + phase);
+      const radius = size * (0.58 + 0.74 * life);
+      const u = x + 0.019 * z * sin(12 * y + tSec * 1.35 + sin(x * 8 + tSec));
+      const v = y + 0.017 * z * cos(11 * x - tSec + sin(y * 9 - tSec));
+      ctx.globalAlpha = life * (0.43 + 0.4 * z);
+      ctx.drawImage(plasmaBrush, u - radius, v - radius, radius * 2, radius * 2);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function paintAtmosphere(target, tSec) {
+    if (!target) return;
+    const { ctx, extent } = target;
+    ctx.clearRect(-extent, -extent, 2 * extent, 2 * extent);
+    ctx.strokeStyle = '#bfdeff';
+    for (const s of coronaStreams) {
+      const p = ((s.phase + tSec * s.rate) % 1 + 1) % 1;
+      const d = p * p * s.reach;
+      const angle = s.a + d * s.bend + 0.016 * sin(3 * tSec + s.a * 13 - d * 6);
+      const end = d + 0.06 + 0.21 * p;
+      const tip = angle + (end - d) * s.bend;
+      ctx.globalAlpha = 0.32 * sin(Math.PI * p) * (1 - p);
+      ctx.lineWidth = s.width * (1 + p);
+      ctx.beginPath();
+      ctx.moveTo((1 + d) * cos(angle), (1 + d) * sin(angle));
+      ctx.lineTo((1 + end) * cos(tip), (1 + end) * sin(tip));
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  let lastPlasmaKey = '';
+
+  let currentView = 'twilight';
+  let currentStep = 0;
+
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function easeInOut(t) { t = clamp(t, 0, 1); return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+  function easeIn(t) { t = clamp(t, 0, 1); return t * t; }
+  function glint(t) { t = clamp(t, 0, 1); return t < 0.55 ? t / 0.55 : (1 - t) / 0.45; }
+
+  function fitCanvas() {
+    const sx = window.innerWidth / 1000;
+    const sy = window.innerHeight / 562.5;
+    const scale = Math.min(sx, sy);
+    canvas.style.transform = 'translate(-50%, -50%) scale(' + scale + ')';
+  }
+  window.addEventListener('resize', fitCanvas);
+  fitCanvas();
+
+  function applyState(view, step, elapsedMs) {
+    const viewChanged = Boolean(view && views[view] && String(view) !== currentView);
+    if (view && views[view]) currentView = String(view);
+    currentStep = Number(step) || 0;
+    const t = typeof elapsedMs === 'number' ? elapsedMs : 0;
+
+    for (const [name, el] of Object.entries(views)) {
+      el.classList.toggle('active', name === currentView);
+    }
+
+    const tSec = t / 1000;
+    const plasmaKey = currentView + ':' + Math.round(t);
+    const shouldPaintPlasma = plasmaKey !== lastPlasmaKey;
+    if (shouldPaintPlasma) lastPlasmaKey = plasmaKey;
+
+    if (currentView === 'alignment') {
+      const pShadow = clamp((t - 9331) / 550, 0, 1);
+      const pHide = clamp((t - 9331) / 300, 0, 1);
+      alignmentShadow.style.opacity = String(pShadow);
+      alignmentLegend.style.opacity = String(1 - pHide);
+      alignmentSmall.style.opacity = String(1 - pHide);
+      if (shouldPaintPlasma) paintConvection(alignGranules, tSec);
+    } else if (currentView === 'path') {
+      const pOut = clamp((t - 17543) / 550, 0, 1);
+      pathOutside.style.opacity = String(pOut);
+    } else if (currentView === 'eclipse') {
+      // Deterministic timeline matching Solar.vue phases:
+      // 23867ms: covered (3500ms moon transit, glow fade 2450ms@+700ms, streamers 1150ms@+2420ms, bead glint 750ms@+2670ms)
+      // 33360ms: corona (label fade 800ms)
+      // 42992ms: return (moon -> +23% over 3000ms, bead glint 1300ms@+120ms, glow 2000ms@+220ms, streamers 2000ms@+300ms, twilight fade 2900ms)
+      let moonX = -73;
+      let glowOp = 1;
+      let chromoOp = 0;
+      let streamersOp = 0.045;
+      let beadOp = 0;
+      let beadRight = false;
+      let labelOp = 0;
+      let shotOp = 1;
+
+      if (t >= 23867 && t < 42992) {
+        const dt = t - 23867;
+        moonX = lerp(-73, 0, easeInOut(dt / 3500));
+        glowOp = 1 - easeIn((dt - 700) / 2450);
+        streamersOp = lerp(0.045, 1, clamp((dt - 2420) / 1150, 0, 1));
+        if (dt >= 2300 && dt <= 3900) {
+          chromoOp = glint((dt - 2300) / 1600) * 0.85;
+        }
+        if (dt >= 2670 && dt <= 2670 + 750) {
+          beadRight = true;
+          beadOp = glint((dt - 2670) / 750);
+        }
+        if (t >= 33360) {
+          labelOp = clamp((t - 33360) / 800, 0, 1);
+        }
+      } else if (t >= 42992) {
+        const dt = t - 42992;
+        moonX = lerp(0, 23, easeInOut(dt / 3000));
+        glowOp = clamp((dt - 220) / 2000, 0, 1);
+        streamersOp = lerp(1, 0.045, clamp((dt - 300) / 2000, 0, 1));
+        if (dt >= 0 && dt <= 1100) {
+          chromoOp = glint(dt / 1100) * 0.78;
+        }
+        if (dt >= 120 && dt <= 120 + 1300) {
+          beadRight = false;
+          beadOp = glint((dt - 120) / 1300);
+        }
+        labelOp = 1 - clamp(dt / 400, 0, 1);
+        const tw = clamp(dt / 2900, 0, 1);
+        shotOp = tw < 0.72 ? 1 : 1 - (tw - 0.72) / 0.28;
+      }
+
+      eclipseMoon.style.transform = 'translateX(' + moonX + '%)';
+      eclipseGlow.style.opacity = String(glowOp);
+      if (eclipseChromo) eclipseChromo.style.opacity = String(chromoOp);
+      if (eclipseStars) eclipseStars.style.opacity = String(0.18 + 0.16 * (0.5 + 0.5 * sin(tSec * 1.4)));
+      eclipseStreamers.style.opacity = String(streamersOp);
+      eclipseBead.style.opacity = String(beadOp);
+      eclipseBead.style.left = beadRight ? 'auto' : '-5%';
+      eclipseBead.style.right = beadRight ? '-5%' : 'auto';
+      eclipseLabel.style.opacity = String(labelOp);
+      eclipseShot.style.opacity = String(shotOp);
+      if (shouldPaintPlasma) {
+        if (Math.abs(moonX) > 0.5) paintConvection(eclipseGranules, tSec);
+        if (streamersOp > 0.05) paintAtmosphere(eclipseCoronaFx, tSec);
+      }
+    } else if (currentView === 'close') {
+      if (shouldPaintPlasma) paintAtmosphere(closeCoronaFx, tSec);
+    }
+
+    if (viewChanged) {
+      window.parent.postMessage({ type: 'webvideo:applied', view: currentView, step: currentStep }, '*');
+    }
+  }
+
+  function normBox(rect) {
+    const w = window.innerWidth || 1000;
+    const h = window.innerHeight || 562.5;
+    return { x: rect.left / w, y: rect.top / h, width: rect.width / w, height: rect.height / h };
+  }
+
+  function measureTargets(targets) {
+    const geometry = {};
+    for (const item of targets || []) {
+      const sel = item.target && item.target.selector;
+      if (!sel) continue;
+      const el = document.querySelector(sel);
+      if (!el) continue;
+      const box = normBox(el.getBoundingClientRect());
+      const words = [];
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        const text = node.textContent || '';
+        const re = /\S+/g;
+        let m;
+        while ((m = re.exec(text))) {
+          const range = document.createRange();
+          range.setStart(node, m.index);
+          range.setEnd(node, m.index + m[0].length);
+          words.push(normBox(range.getBoundingClientRect()));
+        }
+      }
+      geometry[item.id] = { box, boxes: [box], words };
+    }
+    return geometry;
+  }
+
+  window.addEventListener('message', event => {
+    const msg = event.data;
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'webvideo:step') {
+      applyState(msg.view, msg.step, msg.elapsedMs);
+    } else if (msg.type === 'webvideo:measure') {
+      const reply = () => window.parent.postMessage({
+        type: 'webvideo:geometry',
+        requestId: msg.requestId,
+        geometry: measureTargets(msg.targets),
+      }, '*');
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(reply);
+      } else {
+        reply();
+      }
+    }
+  });
+
+  window.addEventListener('keydown', e => {
+    if ([' ', 'ArrowLeft', 'ArrowRight', '[', ']', 't', 'T', 'f', 'F', '/', 'm', 'M', 'c', 'C'].includes(e.key)) {
+      window.parent.postMessage({ type: 'webvideo:key', key: e.key, code: e.code }, '*');
+    }
+  });
+
+  document.addEventListener('click', e => {
+    if (e.target && e.target.closest && e.target.closest('a, button, input, select, textarea')) return;
+    if (window.getSelection && window.getSelection().toString().length > 0) return;
+    window.parent.postMessage({ type: 'webvideo:key', key: ' ', code: 'Space' }, '*');
+  });
+
+  applyState('twilight', 0, 0);
+  window.parent.postMessage({ type: 'webvideo:applied', view: 'twilight', step: 0 }, '*');
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      window.parent.postMessage({ type: 'webvideo:applied', view: currentView, step: currentStep }, '*');
+    });
+  }
+})();
+</script>
+</body>
+</html>

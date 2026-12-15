@@ -251,9 +251,9 @@ export function evaluateVisualState(layer: VisualLayerBase, elapsedMs: number): 
 
 export interface CameraTransform {
   scale: number;
-  /** Normalized pan offset in stage coordinates (0..1) before scaling. */
-  originX: number;
-  originY: number;
+  /** Normalized pan translation in stage coordinates (applied before/with scale). */
+  tx: number;
+  ty: number;
 }
 
 export function evaluateCamera(
@@ -262,7 +262,7 @@ export function evaluateCamera(
   resolveBox: (move: WebVideoCameraMove) => NormalizedBox,
 ): CameraTransform {
   if (!moves || moves.length === 0) {
-    return { scale: 1, originX: 0.5, originY: 0.5 };
+    return { scale: 1, tx: 0, ty: 0 };
   }
 
   let active: WebVideoCameraMove | undefined;
@@ -272,7 +272,7 @@ export function evaluateCamera(
     }
   }
   if (!active) {
-    return { scale: 1, originX: 0.5, originY: 0.5 };
+    return { scale: 1, tx: 0, ty: 0 };
   }
 
   const rawBox = resolveBox(active);
@@ -289,16 +289,18 @@ export function evaluateCamera(
   let weight = 1;
   if (transMs > 0) {
     const into = elapsedMs - active.start_ms;
-    const outOf = active.end_ms - elapsedMs;
-    if (into < transMs) weight = Math.min(weight, applyEasing(into / transMs, easing));
-    if (outOf < transMs) weight = Math.min(weight, applyEasing(outOf / transMs, easing));
+    if (into < transMs) weight = applyEasing(into / transMs, easing);
   }
 
-  return {
-    scale: lerp(1, targetScale, weight),
-    originX: lerp(0.5, cx, weight),
-    originY: lerp(0.5, cy, weight),
-  };
+  const scale = lerp(1, targetScale, weight);
+  // Compute clamped center pan so stage edges never reveal empty letterbox space
+  const maxPan = (scale - 1) / (2 * scale);
+  const rawTx = 0.5 - cx;
+  const rawTy = 0.5 - cy;
+  const tx = clamp(rawTx * weight, -maxPan, maxPan);
+  const ty = clamp(rawTy * weight, -maxPan, maxPan);
+
+  return { scale, tx, ty };
 }
 
 export interface EvaluatedVideoSegment {

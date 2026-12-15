@@ -74,6 +74,9 @@ const FORWARDED_EVENTS = /* @__PURE__ */ new Set([
 var WebVideoPlayerElement = class extends HTMLElement {
 	static observedAttributes = [...OBSERVED_ATTRIBUTES];
 	#frame;
+	#ready = false;
+	#requestedUrl = "";
+	#targetOrigin = "*";
 	#state = {
 		status: "loading",
 		elapsedMs: 0,
@@ -87,10 +90,12 @@ var WebVideoPlayerElement = class extends HTMLElement {
 		this.attachShadow({ mode: "open" });
 		this.#onMessage = (event) => {
 			if (!this.#frame || event.source !== this.#frame.contentWindow) return;
+			if (this.#targetOrigin !== "*" && event.origin !== this.#targetOrigin) return;
 			const msg = event.data;
 			if (!msg || typeof msg !== "object" || typeof msg.type !== "string") return;
 			if (!FORWARDED_EVENTS.has(msg.type)) return;
 			const detail = msg.detail && typeof msg.detail === "object" ? msg.detail : {};
+			if (msg.type === "webvideo:ready") this.#ready = true;
 			if (msg.type === "webvideo:state" || msg.type === "webvideo:ready") this.#state = {
 				...this.#state,
 				...detail
@@ -112,16 +117,16 @@ var WebVideoPlayerElement = class extends HTMLElement {
 	disconnectedCallback() {
 		window.removeEventListener("message", this.#onMessage);
 	}
-	attributeChangedCallback(_name, oldVal, newVal) {
+	attributeChangedCallback(name, oldVal, newVal) {
 		if (oldVal === newVal || !this.isConnected) return;
-		this.#render();
+		this.#render(name);
 	}
 	#send(command, payload) {
 		this.#frame?.contentWindow?.postMessage({
 			type: `webvideo:cmd`,
 			command,
 			...payload
-		}, "*");
+		}, this.#targetOrigin);
 	}
 	play() {
 		this.#send("play");
@@ -200,7 +205,7 @@ var WebVideoPlayerElement = class extends HTMLElement {
 		if (controls === "hidden" || controls === "0") target.searchParams.set("controls", "hidden");
 		return target.href;
 	}
-	#render() {
+	#render(changed) {
 		const shadow = this.shadowRoot;
 		if (!shadow) return;
 		const aspect = this.getAttribute("aspect-ratio")?.trim() || "16 / 9";
@@ -223,6 +228,7 @@ var WebVideoPlayerElement = class extends HTMLElement {
 			iframe.allow = "autoplay; fullscreen; clipboard-write";
 			iframe.allowFullscreen = true;
 			iframe.loading = "lazy";
+			iframe.sandbox.add("allow-scripts", "allow-same-origin", "allow-popups", "allow-popups-to-escape-sandbox");
 			this.#frame = iframe;
 			shadow.appendChild(iframe);
 		} else {
@@ -230,7 +236,19 @@ var WebVideoPlayerElement = class extends HTMLElement {
 			if (style) style.textContent = css;
 		}
 		this.#frame.title = title;
-		if (this.#frame.src !== srcUrl) this.#frame.src = srcUrl;
+		if (this.#requestedUrl === srcUrl) return;
+		this.#requestedUrl = srcUrl;
+		try {
+			const parsedOrigin = new URL(srcUrl).origin;
+			this.#targetOrigin = parsedOrigin && parsedOrigin !== "null" ? parsedOrigin : "*";
+		} catch {
+			this.#targetOrigin = "*";
+		}
+		if (this.#ready && (changed === "theme" || changed === "accent")) this.#send("setAppearance", { [changed]: new URL(srcUrl).searchParams.get(changed) });
+		else {
+			this.#ready = false;
+			this.#frame.src = srcUrl;
+		}
 	}
 };
 if (typeof customElements !== "undefined" && !customElements.get("webvideo-player")) customElements.define("webvideo-player", WebVideoPlayerElement);
