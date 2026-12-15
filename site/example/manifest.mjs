@@ -31,7 +31,7 @@ function encodeWav(samples, sampleRate = 16000) {
   return buf
 }
 
-function makeChimeWav(durationSec = 0.28, freq = 880, sampleRate = 16000) {
+export function makeChimeWav(durationSec = 0.28, freq = 880, sampleRate = 16000) {
   const len = Math.floor(durationSec * sampleRate)
   const samples = new Float32Array(len)
   for (let i = 0; i < len; i++) {
@@ -42,7 +42,7 @@ function makeChimeWav(durationSec = 0.28, freq = 880, sampleRate = 16000) {
   return encodeWav(samples, sampleRate)
 }
 
-function makeAmbientBedWav(durationSec = 10, sampleRate = 16000) {
+export function makeAmbientBedWav(durationSec = 10, sampleRate = 16000) {
   const len = Math.floor(durationSec * sampleRate)
   const samples = new Float32Array(len)
   const freqs = [220, 277.18, 329.63, 440]
@@ -170,7 +170,7 @@ export async function collectFilesInventory(folder, exclude = new Set(['index.ht
 
 // --- 1. Minimal Example (examples/minimal/) ---
 
-const minimalSteps = [
+export const minimalSteps = [
   { id: 'point', title: 'Point', word: 'One', duration: 517.25, position: [320, 516] },
   { id: 'line', title: 'Line segment', word: 'Two', duration: 498.75, position: [960, 516] },
   { id: 'triangle', title: 'Triangle', word: 'Three', duration: 485.75, position: [640, 142] },
@@ -298,7 +298,7 @@ export async function minimalExample(folder) {
 
 // --- 2. HTML Views & Live DOM Effects (examples/html-views/) ---
 
-function htmlBridgeScript() {
+export function htmlBridgeScript() {
   return `<script>
 (function () {
   let currentView = 'overview';

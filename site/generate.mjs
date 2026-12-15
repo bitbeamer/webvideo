@@ -9,6 +9,10 @@ import {
   minimalExample,
 } from './example/manifest.mjs'
 
+import { diveExample } from './example/dive.mjs'
+import { concertExample, flightExample } from './example/posters.mjs'
+import { soundExample } from './example/sound.mjs'
+
 const root = resolve(import.meta.dirname, '..')
 const output = join(import.meta.dirname, 'public')
 const json = async file => JSON.parse(await readFile(file, 'utf8'))
@@ -19,7 +23,7 @@ async function playerPage(folder, title, script, manifest) {
   await writeFile(join(folder, 'index.html'), `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title}</title><link rel="icon" type="image/png" href="/logo.png">
+<title>${title}</title><link rel="icon" type="image/svg+xml" href="/logo-dark.svg">
 <script>const p=new URLSearchParams(location.search);if(p.get('theme')==='light')document.documentElement.dataset.theme='light';if(p.get('background')==='transparent')document.documentElement.classList.add('wv-transparent');</script>
 <style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0b0f19;color:#f8fafc;color-scheme:dark}html[data-theme=light],html[data-theme=light] body{background:#e6ecf2;color:#152234;color-scheme:light}html.wv-transparent,.wv-transparent body{background:transparent;color-scheme:normal}#webvideo-root{width:100%;height:100%;display:grid;grid-template-rows:minmax(0,1fr) auto}</style>
 </head>
@@ -59,7 +63,9 @@ const spec = await readFile(join(root, 'SPEC.md'), 'utf8')
 await writeFile(join(import.meta.dirname, 'spec.md'), spec
   .replaceAll('](schemas/', '](/schemas/')
   .replaceAll('](examples/', '](/examples/'))
-await copyFile(join(root, 'assets/logo.png'), join(output, 'logo.png'))
+const logo = await readFile(join(root, 'assets/logo.svg'), 'utf8')
+await writeFile(join(output, 'logo-light.svg'), logo)
+await writeFile(join(output, 'logo-dark.svg'), logo.replace('#2563EB', '#60a5fa'))
 
 const launcher = join(output, 'play')
 await playerPage(launcher, 'Open a WebVideo', '/play/launch.js')
@@ -70,12 +76,21 @@ for (const name of ['launch.js', 'shell.css']) {
 const schema = await json(join(output, 'schemas/webvideo.v1.json'))
 const validate = new Ajv({ allErrors: true, strict: false }).compile(schema)
 
-const basic = join(output, 'examples/basic')
-await cp(join(root, 'examples/basic'), basic, { recursive: true })
-await playerPage(basic, 'Explore WebVideo', '/player/v1/player.js', '/examples/basic/webvideo.json')
-await validateManifestAndAssets(basic, await json(join(basic, 'webvideo.json')), validate, 'examples/basic')
+for (const [slug, title, source] of [
+  ['basic', 'Explore WebVideo', join(root, 'examples/basic')],
+  ['totality', 'Totality', join(import.meta.dirname, 'example/totality')],
+]) {
+  const dir = join(output, 'examples', slug)
+  await cp(source, dir, { recursive: true })
+  await playerPage(dir, title, '/player/v1/player.js', `/examples/${slug}/webvideo.json`)
+  await validateManifestAndAssets(dir, await json(join(dir, 'webvideo.json')), validate, `examples/${slug}`)
+}
 
 const examples = [
+  ['dive', 'Beneath the Surface · WebVideo', diveExample],
+  ['after-hours', 'After Hours', concertExample],
+  ['above-the-ridge', 'Above the Ridge', flightExample],
+  ['sound-check', 'Sound Check', soundExample],
   ['minimal', 'From point to triangle', minimalExample],
   ['html-views', 'HTML Views & Live DOM Effects', htmlViewsExample],
   ['layers-and-motion', 'Overlapping Layers, PiP & Path Motion', layersAndMotionExample],

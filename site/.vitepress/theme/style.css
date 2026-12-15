@@ -17,7 +17,8 @@
 }
 .wv-home { max-width: 1220px; margin: auto; padding: clamp(32px,5vw,76px) 28px 56px }
 .wv-home header { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:24px; margin-bottom:36px }
-.wv-home h1 { font-size:clamp(44px,6vw,78px); line-height:1.04; letter-spacing:-.06em; font-weight:740 }
+.wv-home h1 { display:flex; align-items:center; gap:.26em; font-size:min(14vw,clamp(44px,6vw,78px)); line-height:1.04; letter-spacing:-.06em; font-weight:740 }
+.wv-home h1 img { width:1.42em; height:auto; flex:none }
 .wv-home header p { max-width:640px; margin-top:16px; font-size:clamp(18px,2vw,22px); line-height:1.48; color:var(--vp-c-text-2) }
 .wv-home .version { display:flex; align-items:center; gap:10px; font:600 12px var(--vp-font-family-mono); color:var(--vp-c-brand-1); letter-spacing:.1em; margin-bottom:12px }
 .version::before { content:""; width:9px; height:9px; border-radius:50%; background:var(--vp-c-brand-1) }

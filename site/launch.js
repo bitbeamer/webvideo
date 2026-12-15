@@ -6,7 +6,7 @@ if (new URLSearchParams(location.search).get('url')?.trim()) {
   style.rel = 'stylesheet'
   style.href = '/play/shell.css'
   document.head.append(style)
-  root.innerHTML = `<main><img src="/logo.png" width="56" alt="">
+  root.innerHTML = `<main><img src="/logo-dark.svg" width="56" alt="">
     <h1>Open a WebVideo</h1>
     <form action="/play/" method="get">
       <label for="url">Public HTTPS manifest URL</label>
