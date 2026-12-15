@@ -11,68 +11,40 @@ Every example below is a live, schema-validated WebVideo 1.0 bundle running dire
 
 ## Beneath the Surface
 
-Explore WebVideo through an underwater field guide. Watch the words light up as the narrator speaks, then pause to select the text or zoom in on the jellyfish. Open Chapters for the code behind each scene.
+Explore WebVideo through an underwater field guide combining MP4 video, photography, SVG overlays, live selectable HTML, camera zoom, macro PiP, Web Audio ducking, cuts, and stage interactions.
 
 <Example src="/examples/dive/webvideo.json" title="Beneath the Surface" featured />
 
 [Open the full player](/examples/dive/) · [Watch the highlights](/examples/dive/?cut=short) · [Inspect the manifest](/examples/dive/webvideo.json)
 
-The underwater images and narration are AI-generated.
-
 ## Totality
 
-Follow the Moon’s shadow across Earth. The narration highlights each label as you hear it. Scrub through the eclipse to move the Moon across the Sun and reveal the corona.
+Follow the Moon’s shadow across Earth. Procedural solar plasma and corona streamers run in a deterministic HTML view paired with a smooth Catmull-Rom SVG umbra marker, word-timed highlights, laser trace, spotlight, underline wipe, static chapter thumbnails, and cuts.
 
 <Example src="/examples/totality/webvideo.json" title="Totality" featured />
 
 [Open the full player](/examples/totality/) · [Jump to the eclipse](/examples/totality/?chapter=totality) · [Inspect the manifest](/examples/totality/webvideo.json)
 
-Adapted from [SlideVideo’s Totality](https://github.com/bitbeamer/slidevideo/tree/main/examples/totality). The path and distances are illustrative.
-
 ## After Hours
 
-A vinyl record spins over an MP4 of moving waves. The record is a transparent PNG. The yellow starburst is an SVG that moves independently across the frame. Jump to the next act to see the lettering and colors change.
+A transparent PNG vinyl record spins over a looping MP4 of moving waves while an SVG starburst travels independently across the frame. Jump to the next chapter to see the lettering and colors shift.
 
 <Example src="/examples/after-hours/webvideo.json" title="After Hours" />
 
 ## Above the Ridge
 
-Follow the balloon as it rises, turns and recedes. The PNG balloon and SVG birds follow separate curves above a moving landscape. The title stays in place as the scenery moves.
+Follow the PNG balloon and SVG birds along separate Catmull-Rom curves above a moving landscape while the title stays pinned in `space: "frame"`.
 
 <Example src="/examples/above-the-ridge/webvideo.json" title="Above the Ridge" />
 
-## Sound Check
+## Interactive Dashboard Tour
 
-Press play with sound on. Each orange cue plays a chime. At each green cue, listen for the music to dip under the spoken count and return. Open a chapter to inspect the audio settings.
-
-<Example src="/examples/sound-check/webvideo.json" title="Sound Check" />
-
-## Minimal SVG, Audio & Chapters
-
-Demonstrates `kind: "svg"` visuals, `audio[]` (`speech` and `sfx`), captions, and `chapters[]` with word-timed transcripts, copyable snippets, and links.
-
-<Example src="/examples/minimal/webvideo.json" title="From point to triangle" />
-
-## HTML Views & Live DOM Effects
-
-Demonstrates multi-folder `kind: "html"` views (`views/architecture/index.html` and `views/metrics/index.html`) speaking the `webvideo:step` / `webvideo:applied` / `webvideo:measure` / `webvideo:geometry` / `webvideo:navigate` protocol, `interactive_on_pause` text selection, embedded `<video>` sync (`media[]`), and `effects[]` (`highlight` with `words[]`, `underline`, `spotlight`, `laser`, `arrow`, `stamp`) using combined `{ selector, box }` targets.
-
-<Example src="/examples/html-views/webvideo.json" title="HTML Views & Live DOM Effects" />
-
-## Overlapping Layers, PiP & Path Motion
-
-Demonstrates concurrent `video`, `image`, `svg`, and `html` layers using `box`, `z`, `space: "stage" | "frame"`, circular `radius: 0.5` PiP, animated `crop`, `enter`/`exit` transitions, Catmull-Rom `smooth` waypoint path motion, fullscreen-to-PiP morphing, stage `camera[]` pan/zoom, and `soundtrack` with automatic `ducking`.
-
-<Example src="/examples/layers-and-motion/webvideo.json" title="Overlapping Layers, PiP & Path Motion" />
-
-## Image Frame Sequences, Cursor, Cuts & Interactions
-
-Demonstrates `kind: "image"` `frames[]` with a bound `cursor` effect (glides and click ripples), named `cuts[]` (`Overview (6s)` and `Metrics Only`), and stage `interactions[]` (`hotspot`, `choice`, and `cta` with auto-pause).
+Demonstrates timed `image` `frames[]` sequences paired with a bound `cursor` effect (smooth glides and click ripples), named `cuts[]`, and auto-pausing `hotspot`, `choice`, and `cta` stage interactions.
 
 <Example src="/examples/interactive-tour/webvideo.json" title="Interactive Dashboard Tour" />
 
-## Multi-Language & Multi-Track Captions
+## Multi-Language Geometry
 
-Demonstrates sibling `webvideo.json` and [`webvideo.de.json`](/examples/localization/webvideo.de.json) linked via `locales[]` (switch language in the player bar or via `?lang=de` while sharing neutral `assets/`), paired with multi-track `captions[]` (`en` and `de`).
+Demonstrates sibling `webvideo.json` and [`webvideo.de.json`](/examples/localization/webvideo.de.json) manifests linked via `locales[]` (switch languages live in the player bar or via `?lang=de` while sharing neutral `assets/`), paired with multi-track `captions[]`.
 
 <Example src="/examples/localization/webvideo.json" title="Multi-Language Geometry" />
