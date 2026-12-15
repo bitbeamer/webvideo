@@ -9,6 +9,10 @@ import {
   minimalExample,
 } from './example/manifest.mjs'
 
+import { diveExample } from './example/dive.mjs'
+import { concertExample, flightExample } from './example/posters.mjs'
+import { soundExample } from './example/sound.mjs'
+
 const root = resolve(import.meta.dirname, '..')
 const output = join(import.meta.dirname, 'public')
 const json = async file => JSON.parse(await readFile(file, 'utf8'))
@@ -72,12 +76,21 @@ for (const name of ['launch.js', 'shell.css']) {
 const schema = await json(join(output, 'schemas/webvideo.v1.json'))
 const validate = new Ajv({ allErrors: true, strict: false }).compile(schema)
 
-const basic = join(output, 'examples/basic')
-await cp(join(root, 'examples/basic'), basic, { recursive: true })
-await playerPage(basic, 'Explore WebVideo', '/player/v1/player.js', '/examples/basic/webvideo.json')
-await validateManifestAndAssets(basic, await json(join(basic, 'webvideo.json')), validate, 'examples/basic')
+for (const [slug, title, source] of [
+  ['basic', 'Explore WebVideo', join(root, 'examples/basic')],
+  ['totality', 'Totality', join(import.meta.dirname, 'example/totality')],
+]) {
+  const dir = join(output, 'examples', slug)
+  await cp(source, dir, { recursive: true })
+  await playerPage(dir, title, '/player/v1/player.js', `/examples/${slug}/webvideo.json`)
+  await validateManifestAndAssets(dir, await json(join(dir, 'webvideo.json')), validate, `examples/${slug}`)
+}
 
 const examples = [
+  ['dive', 'Beneath the Surface · WebVideo', diveExample],
+  ['after-hours', 'After Hours', concertExample],
+  ['above-the-ridge', 'Above the Ridge', flightExample],
+  ['sound-check', 'Sound Check', soundExample],
   ['minimal', 'From point to triangle', minimalExample],
   ['html-views', 'HTML Views & Live DOM Effects', htmlViewsExample],
   ['layers-and-motion', 'Overlapping Layers, PiP & Path Motion', layersAndMotionExample],

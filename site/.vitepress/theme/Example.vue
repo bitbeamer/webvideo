@@ -1,7 +1,20 @@
 <script setup>
-import { onMounted, ref, computed } from 'vue'
+import { onMounted, ref, computed, watchPostEffect } from 'vue'
+import { useData } from 'vitepress'
+
+const { isDark } = useData()
+const appearance = ref()
+onMounted(() => {
+  watchPostEffect(() => {
+    appearance.value = {
+      theme: isDark.value ? 'dark' : 'light',
+      accent: getComputedStyle(document.documentElement).getPropertyValue('--vp-c-brand-1').trim(),
+    }
+  })
+})
 
 const props = defineProps({
+  featured: Boolean,
   src: { type: String, default: '/examples/minimal/webvideo.json' },
   title: { type: String, default: 'From point to triangle' },
   panel: { type: String, default: 'closed' },
@@ -30,6 +43,7 @@ function onChapter(event) {
 }
 
 onMounted(async () => {
+  if (props.featured) return
   try {
     const response = await fetch(props.src)
     if (!response.ok) throw new Error()
@@ -43,8 +57,10 @@ onMounted(async () => {
 
 <template>
   <div class="example-wrap">
-    <div class="example">
+    <div class="example" :class="{ featured }">
       <webvideo-player
+        v-if="appearance"
+        v-bind="appearance"
         :src="src"
         :title="title"
         :panel="panel"
@@ -53,7 +69,8 @@ onMounted(async () => {
         @webvideo:chapter="onChapter"
         @webvideo:ready="onChapter"
       />
-      <div class="source">
+      <div v-else class="player-placeholder" aria-hidden="true"></div>
+      <div v-if="!featured" class="source">
         <div class="bar">
           <span>webvideo.json</span>
           <a :href="src" target="_blank" rel="noopener">Full file ↗</a>
@@ -71,22 +88,23 @@ onMounted(async () => {
 
 <style scoped>
 .example-wrap { container-type:inline-size; margin:16px 0 }
-.example { display:grid; grid-template-columns:minmax(0,1.85fr) minmax(280px,1fr); border-radius:16px; background:#0c131a; color:#e4edf3; border:1px solid #334455; overflow:hidden; align-items:stretch }
-webvideo-player { display:block; width:100%; min-width:0; aspect-ratio:16 / 9; --wv-radius:0; overflow:hidden }
-.source { display:flex; flex-direction:column; min-width:0; min-height:0; max-height:480px; border-left:1px solid #334455; font:12.5px/1.55 var(--vp-font-family-mono); overflow:hidden }
+.example { display:grid; grid-template-columns:minmax(0,1.85fr) minmax(280px,1fr); border-radius:16px; background:var(--vp-c-bg-alt); color:var(--vp-c-text-1); border:1px solid var(--vp-c-divider); overflow:hidden; align-items:stretch }
+webvideo-player,.player-placeholder { display:block; width:100%; min-width:0; aspect-ratio:16 / 9; --wv-radius:0; overflow:hidden }
+.source { display:flex; flex-direction:column; min-width:0; min-height:0; max-height:480px; border-left:1px solid var(--vp-c-divider); font:12.5px/1.55 var(--vp-font-family-mono); overflow:hidden }
 .bar,.status { display:flex; justify-content:space-between; align-items:center; padding:10px 18px; gap:8px; flex:none }
-.bar { border-bottom:1px solid #283746 }
-.status { border-top:1px solid #283746; font-size:11px; letter-spacing:.08em; color:#a0b6c8 }
-.status strong { color:#60a5fa; font-size:12.5px; letter-spacing:0 }
-.bar a { color:#60a5fa }
+.bar { border-bottom:1px solid var(--vp-c-divider) }
+.status { border-top:1px solid var(--vp-c-divider); font-size:11px; letter-spacing:.08em; color:var(--vp-c-text-2) }
+.status strong { color:var(--vp-c-brand-1); font-size:12.5px; letter-spacing:0 }
+.bar a { color:var(--vp-c-brand-1) }
 pre,p { margin:0; padding:14px 18px; overflow:auto; flex:1 }
 code { font:inherit }
 @container (max-width: 860px) {
   .example { grid-template-columns:minmax(0,1fr) }
-  .source { border-left:0; border-top:1px solid #334455; max-height:300px }
+  .source { border-left:0; border-top:1px solid var(--vp-c-divider); max-height:300px }
 }
 @media (max-width: 1180px) {
   .example { grid-template-columns:minmax(0,1fr) }
-  .source { border-left:0; border-top:1px solid #334455; max-height:300px }
+  .source { border-left:0; border-top:1px solid var(--vp-c-divider); max-height:300px }
 }
+.example.featured { display:block }
 </style>

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Totality</title>
+<link rel="stylesheet" href="style.css">
+<main>
+<section data-view="twilight" class="film intro">
+<div class="title"><small>A solar eclipse</small><h1>Totality</h1></div>
+</section>
+<section data-view="alignment" class="film alignment">
+<div class="photosphere"></div><div class="planet"></div>
+</section>
+<section data-view="lunar" class="film alignment-moon">
+<div class="lunar"></div>
+</section>
+<section data-view="legend" class="film alignment-labels">
+<small>Solar eclipse &nbsp; / &nbsp; Not to scale</small>
+<div class="legend serif"><span id="sun">Sun</span><span id="moon">Moon</span><span id="earth">Earth</span></div>
+</section>
+<section data-view="path" class="film path">
+<div class="planet"></div>
+<svg viewBox="0 0 1000 562.5">
+<path d="M40 378 Q254 228 498 126" fill="none" stroke="#030814" stroke-width="14" opacity=".8"/>
+<path d="M40 378 Q254 228 498 126" fill="none" stroke="#ffe0a2" stroke-width="3"/>
+<path d="M320 209 L502 107 H595" fill="none" stroke="#ffe0a2"/>
+<circle cx="320" cy="209" r="6" fill="#020815" stroke="#ffe0a2" stroke-width="2"/>
+</svg>
+<div class="inside"><small>Path of totality</small><div class="serif">A <span id="narrow">narrow</span> <span id="path">path</span></div></div>
+<small class="scale">Illustrative path</small>
+</section>
+<section data-view="crescent" class="film path-detail">
+<svg viewBox="0 0 1000 562.5">
+<path d="M326 260 L507 319 H592" fill="none" stroke="#fff9ed"/>
+<circle cx="326" cy="260" r="6" fill="#fff9ed" stroke="#071325" stroke-width="2"/>
+</svg>
+<div class="crescent photosphere"><div class="lunar"></div></div>
+<div class="partial"><small>Just outside</small><div class="serif">Partial eclipse</div></div>
+</section>
+<section data-view="rays" class="film rays-layer">
+<div class="sun"><div class="streamers"></div></div>
+</section>
+<section data-view="glare" class="film glare-layer">
+<div class="sun"><div class="glow"></div></div>
+</section>
+<section data-view="sun" class="film sun-layer">
+<div class="sun"><div class="photosphere"></div></div>
+</section>
+<section data-view="crossing" class="film crossing-layer">
+<div class="sun"><div class="moon lunar"></div></div>
+</section>
+<section data-view="contact" class="film contact-layer">
+<div class="sun"><div class="bead"></div></div>
+</section>
+<section data-view="daylight" class="film daylight-layer">
+<div class="sun"><div class="bead"></div></div>
+</section>
+<section data-view="corona" class="film">
+<div class="corona-label"><div class="serif" id="corona">Corona</div>
+<span class="definition"><span id="outer">Outer</span> <span id="atmosphere">atmosphere</span></span></div>
+</section>
+<section data-view="close" class="film end credit">
+<div class="sun"><div class="streamers"></div><div class="photosphere"></div><div class="moon lunar"></div><div class="bead"></div></div>
+<div class="brand"><img src="../../assets/logo.svg" alt="">SlideVideo</div>
+<div class="address"><a href="https://slidevideo.dev/" target="_blank" rel="noopener noreferrer">slidevideo.dev</a></div>
+</section>
+</main>
+<script>
+const stage = document.querySelector('main')
+function fit() {
+  stage.style.transform = 'scale(' + innerWidth / 1000 + ')'
+}
+fit()
+addEventListener('resize', fit)
+addEventListener('message', event => {
+  if (event.source !== parent) return
+  const { type, view, step, targets, requestId } = event.data ?? {}
+  if (type === 'webvideo:measure') {
+    const geometry = {}
+    for (const { id, target } of targets) {
+      const node = stage.querySelector(target.selector)
+      if (!node) continue
+      const { x, y, width, height } = node.getBoundingClientRect()
+      const box = { x: x / innerWidth, y: y / innerHeight, width: width / innerWidth, height: height / innerHeight }
+      geometry[id] = { box, boxes: [box] }
+    }
+    parent.postMessage({ type: 'webvideo:geometry', requestId, geometry }, '*')
+    return
+  }
+  if (type !== 'webvideo:step') return
+  for (const layer of stage.children) {
+    layer.classList.toggle('active', layer.dataset.view === view)
+  }
+  document.fonts.ready.then(() => parent.postMessage({ type: 'webvideo:applied', view, step }, '*'))
+})
+</script>
+</html>
