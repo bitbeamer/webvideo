@@ -308,6 +308,7 @@ export interface WebVideoChapter {
   title: string;
   start_ms: number;
   end_ms: number;
+  thumbnail?: string;
   transcript: WebVideoTranscriptBlock[];
   snippets: WebVideoSnippet[];
   links: WebVideoLink[];

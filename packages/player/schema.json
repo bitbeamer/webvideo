@@ -632,6 +632,7 @@
         "title": { "type": "string" },
         "start_ms": { "type": "number", "minimum": 0 },
         "end_ms": { "type": "number", "minimum": 0 },
+        "thumbnail": { "type": "string", "minLength": 1 },
         "transcript": {
           "type": "array",
           "items": {

@@ -686,8 +686,21 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     }
   }
 
+  // Resolve static chapter thumbnail (explicit chapter.thumbnail, or static image/svg visual fallback)
+  const resolveChapterThumbnail = (ch: { start_ms: number; thumbnail?: string }): string | undefined => {
+    if (ch.thumbnail) return assetUrl(ch.thumbnail);
+    const vis = manifest.visuals.find(v => ch.start_ms >= v.start_ms && ch.start_ms < v.end_ms && (v.kind === 'image' || v.kind === 'svg'));
+    if (!vis) return undefined;
+    if (vis.kind === 'svg') return assetUrl(vis.src);
+    if (vis.kind === 'image') {
+      const src = vis.src ?? vis.frames?.[0]?.src;
+      return src ? assetUrl(src) : undefined;
+    }
+    return undefined;
+  };
+
   // Scrubber & Companion
-  const scrubber: ScrubberController = mountScrubber(scrubHost, ms => seek(ms));
+  const scrubber: ScrubberController = mountScrubber(scrubHost, ms => seek(ms), resolveChapterThumbnail);
   const companion: CompanionController = mountCompanionPanel(companionHost, {
     onSeek: ms => seek(ms),
     onChapterSelect: ch => emitParent('webvideo:chapter', { chapterId: ch.id, index: ch.index, title: ch.title, startMs: ch.start_ms }),
@@ -697,6 +710,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       emitParent('webvideo:link', { chapterId, label: link.label, url: link.url });
     },
     onClose: () => setPanelOpen(false),
+    resolveThumbnail: resolveChapterThumbnail,
   });
 
   function setPanelOpen(open: boolean): void {

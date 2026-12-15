@@ -6,7 +6,7 @@ WebVideo defines presentations strictly in terms of the four visual primitives a
 
 ## Directory layout and references
 
-Serve the video directory over HTTP or HTTPS. Resolve every relative path in `webvideo.json` (visual `src`, `frames[].src`, `audio[].src`, `soundtrack.src`, `captions[].vtt`, `poster`, `fonts`, `locales[].src`, and `files[].path`) against the directory containing the active manifest. Asset paths must stay inside the video directory. Companion links and interaction links may point outside it.
+Serve the video directory over HTTP or HTTPS. Resolve every relative path in `webvideo.json` (visual `src`, `frames[].src`, `audio[].src`, `soundtrack.src`, `captions[].vtt`, `chapters[].thumbnail`, `poster`, `fonts`, `locales[].src`, and `files[].path`) against the directory containing the active manifest. Asset paths must stay inside the video directory. Companion links and interaction links may point outside it.
 
 ```text
 webvideo.json
@@ -113,7 +113,7 @@ Static HTML pages without JavaScript work automatically: the player reveals the 
 
 ## Chapters, cuts, interactions, and localization
 
-- **`chapters[]`**: Navigation entries (`id`, `index`, `title`, `start_ms`, `end_ms`, `transcript[]` with timed `words[]`, copyable `snippets[]` of kind `"code"` or `"terminal"`, and `links[]`).
+- **`chapters[]`**: Navigation entries (`id`, `index`, `title`, `start_ms`, `end_ms`, optional static `thumbnail`, `transcript[]` with timed `words[]`, copyable `snippets[]` of kind `"code"` or `"terminal"` with optional `copy_text`, and `links[]`).
 - **`cuts[]`**: Named chapter subsets (`id`, `label`, `chapters[]`) played on the same manifest by skipping excluded chapter intervals.
 - **`interactions[]`**: Timed stage overlays (`id`, `start_ms`, `end_ms`, `kind: "cta" | "hotspot" | "choice"`, optional `visual`, `pause: "start" | "end"`, `label`, `target`, `action`, `choices[]`).
 - **`locales[]`**: Alternate localized manifests (`lang`, `label`, `src`, such as sibling `webvideo.de.json`) sharing neutral `assets/` while keeping each language's own word-locked timing. Switching languages preserves the active `chapterId`.

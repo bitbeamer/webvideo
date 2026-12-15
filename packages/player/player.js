@@ -931,8 +931,11 @@ const companionCss = `
 .wv-scrub-fill { position:absolute; inset:0 auto 0 0; width:0%; border-radius:999px; background:var(--wv-accent, #60a5fa) }
 .wv-scrub-thumb { position:absolute; top:50%; left:0%; width:13px; height:13px; border-radius:50%; background:var(--wv-accent, #60a5fa); transform:translate(-50%,-50%) scale(0.85); transition:transform .12s; box-shadow:0 0 0 2px var(--wv-surface, #151d28); pointer-events:none; z-index:2 }
 .wv-scrub:hover .wv-scrub-thumb, .wv-scrub.dragging .wv-scrub-thumb { transform:translate(-50%,-50%) scale(1.12) }
-.wv-scrub-tip { position:absolute; bottom:calc(100% + 6px); left:0; transform:translateX(-50%); pointer-events:none; background:var(--wv-surface, #151d28); color:var(--wv-ink, #f1f5f9); border:1px solid var(--wv-line, #8996aa42); border-radius:8px; padding:5px 9px; font:600 12px/1.3 system-ui,-apple-system,sans-serif; white-space:nowrap; box-shadow:0 8px 24px rgba(0,0,0,.35); opacity:0; transition:opacity .12s; z-index:20; display:flex; align-items:center; gap:8px }
+.wv-scrub-tip { position:absolute; bottom:calc(100% + 8px); left:0; transform:translateX(-50%); pointer-events:none; background:var(--wv-surface, #151d28); color:var(--wv-ink, #f1f5f9); border:1px solid var(--wv-line, #8996aa42); border-radius:10px; padding:6px; font:600 12px/1.3 system-ui,-apple-system,sans-serif; white-space:nowrap; box-shadow:0 10px 28px rgba(0,0,0,.45); opacity:0; transition:opacity .12s; z-index:20; display:flex; flex-direction:column; gap:5px }
 .wv-scrub-tip.visible { opacity:1 }
+.wv-scrub-tip-img { display:block; width:168px; aspect-ratio:16/9; object-fit:cover; border-radius:6px; background:#0b0f19 }
+.wv-scrub-tip-img[hidden] { display:none }
+.wv-scrub-tip-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:0 3px }
 .wv-scrub-tip-time { font:600 11px/1 ui-monospace,monospace; color:var(--wv-accent, #60a5fa) }
 .wv-panel { position:relative; display:flex; flex-direction:column; height:100%; min-height:0; background:var(--wv-surface, #151d28); color:var(--wv-ink, #f1f5f9); border-left:1px solid var(--wv-line, #8996aa42); font:14px/1.5 system-ui,-apple-system,sans-serif; container-type:inline-size }
 .wv-head { display:flex; align-items:center; gap:6px; padding:10px 12px; border-bottom:1px solid var(--wv-line, #8996aa42) }
@@ -952,6 +955,7 @@ const companionCss = `
 .wv-chapter { border:1px solid var(--wv-line, #8996aa42); border-radius:10px; padding:10px 12px; background:#8596ad0d }
 .wv-chapter.active { border-color:var(--wv-accent, #60a5fa) }
 .wv-chapter-head { display:flex; align-items:center; gap:8px; cursor:pointer; border:0; background:transparent; color:inherit; width:100%; text-align:left; padding:0; font:600 13px/1.35 system-ui,sans-serif }
+.wv-chapter-thumb { width:68px; aspect-ratio:16/9; object-fit:cover; border-radius:6px; background:#0b0f19; border:1px solid var(--wv-line, #8996aa42); flex:0 0 auto }
 .wv-chapter-num { display:inline-flex; align-items:center; justify-content:center; min-width:22px; height:22px; padding:0 6px; border-radius:6px; font:700 11px/1 ui-monospace,monospace; background:var(--wv-accent, #60a5fa); color:var(--wv-accent-ink, #0b0f19) }
 .wv-chapter-time { margin-left:auto; font:12px/1 ui-monospace,monospace; opacity:.7 }
 .wv-chapter-prog { height:3px; margin-top:8px; border-radius:999px; background:#8596ad2e; overflow:hidden }
@@ -981,16 +985,17 @@ const companionCss = `
   .wv-tab { padding:6px 7px; font-size:11px }
 }
 `;
-function mountScrubber(host, onSeek) {
+function mountScrubber(host, onSeek, resolveThumbnail) {
 	host.innerHTML = `<div class="wv-scrub" role="slider" tabindex="0" aria-label="Seek timeline" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="0:00 of 0:00">
     <div class="wv-scrub-segs"></div>
     <div class="wv-scrub-thumb"></div>
-    <div class="wv-scrub-tip" aria-hidden="true"><span class="wv-scrub-tip-title"></span><span class="wv-scrub-tip-time"></span></div>
+    <div class="wv-scrub-tip" aria-hidden="true"><img class="wv-scrub-tip-img" alt="" hidden><div class="wv-scrub-tip-row"><span class="wv-scrub-tip-title"></span><span class="wv-scrub-tip-time"></span></div></div>
   </div>`;
 	const scrub = host.querySelector(".wv-scrub");
 	const segsHost = host.querySelector(".wv-scrub-segs");
 	const thumb = host.querySelector(".wv-scrub-thumb");
 	const tip = host.querySelector(".wv-scrub-tip");
+	const tipImg = host.querySelector(".wv-scrub-tip-img");
 	const tipTitle = host.querySelector(".wv-scrub-tip-title");
 	const tipTime = host.querySelector(".wv-scrub-tip-time");
 	let currentDuration = 1;
@@ -1023,10 +1028,15 @@ function mountScrubber(host, onSeek) {
 		if (rect.width <= 0) return;
 		const { ms, pct } = clientXToMs(clientX);
 		const ch = chapterAt(ms);
+		const thumbUrl = ch ? resolveThumbnail?.(ch) : void 0;
+		if (thumbUrl) {
+			if (tipImg.getAttribute("src") !== thumbUrl) tipImg.src = thumbUrl;
+			tipImg.hidden = false;
+		} else tipImg.hidden = true;
 		tipTitle.textContent = ch ? `${String(ch.index).padStart(2, "0")} · ${ch.title}` : "";
 		tipTime.textContent = formatTimeMs(ms);
 		tip.classList.add("visible");
-		const tipW = tip.offsetWidth || 120;
+		const tipW = tip.offsetWidth || 180;
 		const rawLeft = pct * rect.width;
 		const clamped = Math.max(tipW / 2 + 4, Math.min(rect.width - tipW / 2 - 4, rawLeft));
 		tip.style.left = `${clamped}px`;
@@ -1300,8 +1310,27 @@ function mountCompanionPanel(host, callbacks) {
 			const head = document.createElement("button");
 			head.className = "wv-chapter-head";
 			head.type = "button";
-			head.innerHTML = `<span class="wv-chapter-num">${ch.index}</span><span></span><span class="wv-chapter-time">${formatTimeMs(ch.start_ms)}</span>`;
-			head.children[1].textContent = ch.title;
+			if (activeTab === "chapters") {
+				const thumbUrl = callbacks.resolveThumbnail?.(ch);
+				if (thumbUrl) {
+					const img = document.createElement("img");
+					img.className = "wv-chapter-thumb";
+					img.src = thumbUrl;
+					img.alt = "";
+					img.loading = "lazy";
+					img.decoding = "async";
+					head.appendChild(img);
+				}
+			}
+			const numEl = document.createElement("span");
+			numEl.className = "wv-chapter-num";
+			numEl.textContent = String(ch.index);
+			const titleEl = document.createElement("span");
+			titleEl.textContent = ch.title;
+			const timeEl = document.createElement("span");
+			timeEl.className = "wv-chapter-time";
+			timeEl.textContent = formatTimeMs(ch.start_ms);
+			head.append(numEl, titleEl, timeEl);
 			head.addEventListener("click", () => {
 				callbacks.onChapterSelect(ch);
 				callbacks.onSeek(ch.start_ms);
@@ -2112,7 +2141,17 @@ async function mountWebVideoPlayer(root) {
 			}
 		}
 	}
-	const scrubber = mountScrubber(scrubHost, (ms) => seek(ms));
+	const resolveChapterThumbnail = (ch) => {
+		if (ch.thumbnail) return assetUrl(ch.thumbnail);
+		const vis = manifest.visuals.find((v) => ch.start_ms >= v.start_ms && ch.start_ms < v.end_ms && (v.kind === "image" || v.kind === "svg"));
+		if (!vis) return void 0;
+		if (vis.kind === "svg") return assetUrl(vis.src);
+		if (vis.kind === "image") {
+			const src = vis.src ?? vis.frames?.[0]?.src;
+			return src ? assetUrl(src) : void 0;
+		}
+	};
+	const scrubber = mountScrubber(scrubHost, (ms) => seek(ms), resolveChapterThumbnail);
 	const companion = mountCompanionPanel(companionHost, {
 		onSeek: (ms) => seek(ms),
 		onChapterSelect: (ch) => emitParent("webvideo:chapter", {
@@ -2135,7 +2174,8 @@ async function mountWebVideoPlayer(root) {
 				url: link.url
 			});
 		},
-		onClose: () => setPanelOpen(false)
+		onClose: () => setPanelOpen(false),
+		resolveThumbnail: resolveChapterThumbnail
 	});
 	function setPanelOpen(open) {
 		workspace.classList.toggle("panel-open", open);

@@ -608,7 +608,8 @@
         }
       ],
       "snippets": [],
-      "links": []
+      "links": [],
+      "thumbnail": "assets/thumbs/01-twilight.webp"
     },
     {
       "id": "alignment",
@@ -714,7 +715,8 @@
           "code": "- id: name-moon\n  scene: alignment\n  effect: highlight\n  target: { type: text, text: Moon }\n  follow: { segment: orbit, phrase: Moon, mode: words, linger_ms: 360 }"
         }
       ],
-      "links": []
+      "links": [],
+      "thumbnail": "assets/thumbs/02-alignment.webp"
     },
     {
       "id": "path",
@@ -815,7 +817,8 @@
           "code": "- id: trace\n  scene: path\n  effect: laser\n  target:\n    type: path\n    points:\n      - { x: 0.04, y: 0.672 }\n      - { x: 0.149, y: 0.544 }\n      - { x: 0.262, y: 0.427 }\n      - { x: 0.378, y: 0.32 }\n      - { x: 0.498, y: 0.224 }\n  follow: { segment: track, phrase: traces a narrow path, mode: phrase }"
         }
       ],
-      "links": []
+      "links": [],
+      "thumbnail": "assets/thumbs/03-path.webp"
     },
     {
       "id": "totality",
@@ -1047,7 +1050,8 @@
           "label": "Types of eclipses from NASA",
           "url": "https://science.nasa.gov/eclipses/types/"
         }
-      ]
+      ],
+      "thumbnail": "assets/thumbs/04-totality.webp"
     },
     {
       "id": "close",
@@ -1066,7 +1070,8 @@
           "label": "SlideVideo on GitHub",
           "url": "https://github.com/bitbeamer/slidevideo"
         }
-      ]
+      ],
+      "thumbnail": "assets/thumbs/05-close.webp"
     }
   ],
   "files": [
@@ -1169,6 +1174,26 @@
       "path": "views/totality/index.html",
       "bytes": 22858,
       "sha256": "68c8d61c393661f52b12caa3da061c0c461711d74e8443f1b1fe0790a4368fae"
+    },
+    {
+      "path": "assets/thumbs/01-twilight.webp",
+      "bytes": 5388
+    },
+    {
+      "path": "assets/thumbs/02-alignment.webp",
+      "bytes": 7852
+    },
+    {
+      "path": "assets/thumbs/03-path.webp",
+      "bytes": 11848
+    },
+    {
+      "path": "assets/thumbs/04-totality.webp",
+      "bytes": 3602
+    },
+    {
+      "path": "assets/thumbs/05-close.webp",
+      "bytes": 6012
     }
   ]
 }
