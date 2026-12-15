@@ -106,7 +106,7 @@ Static HTML pages without JavaScript work automatically: the player reveals the 
 ## Stage camera and vector effects
 
 - **`camera[]`**: Scheduled pans and zooms (`id`, `start_ms`, `end_ms`, optional `visual`, `target`, `padding`, `transition_ms`, `easing`) applied to all `space: "stage"` layers. Each move eases in over `transition_ms` from `start_ms` and holds its target framing until `end_ms` (without easing back out before a cut; add a full-stage camera move to explicitly ease back out).
-- **`effects[]`**: Time-resolved vector attention overlays supporting seven kinds: `highlight` (with optional `words[]` timed to `[start_ms, end_ms)`), `underline` (with optional `words[]` + wipe), `spotlight`, `laser`, `arrow`, `stamp`, and `cursor` (`samples[]` + `clicks[]`).
+- **`effects[]`**: Time-resolved vector attention overlays supporting seven kinds: `highlight` (with optional `words[]` timed to `[start_ms, end_ms)` and optional `bottom_border`), `underline` (with optional `words[]` + wipe), `spotlight`, `laser`, `arrow`, `stamp`, and `cursor` (`samples[]` + `clicks[]`).
   - When `visual` is set, coordinates and selectors are local (`0..1`) to that visual's `box`, and the effect composites directly above that visual, inheriting its `z`, `space`, and motion transform.
   - When `visual` is omitted, coordinates are stage-wide (`0..1`) in `space: "stage"`, above stage visuals and below `space: "frame"` layers.
   - `EffectTarget` accepts semantic `selector` / `text` alongside fallback `box` / `boxes` so live HTML views can re-measure dynamically while static/cross-origin layers fall back cleanly.

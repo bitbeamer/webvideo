@@ -319,7 +319,10 @@ export function paintWebVideoEffects(
         const bg = effect.color ?? '#000000';
 
         // Cross-browser smoothstep multi-ring destination-out feathered spotlight
-        const softPx = (effect.softness ?? 0) * Math.min(width, height) * 0.45;
+        const rawSoft = effect.softness ?? 0;
+        const softPx = rawSoft > 1
+          ? rawSoft * (Math.min(width, height) / 720)
+          : rawSoft * Math.min(width, height) * 0.45;
         const off = document.createElement('canvas');
         off.width = width;
         off.height = height;
