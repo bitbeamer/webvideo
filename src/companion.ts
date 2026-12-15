@@ -1,10 +1,11 @@
-import type { WebVideoChapter, WebVideoSnippet, WebVideoLink } from './contracts.js';
+import type { WebVideoChapter, WebVideoCut, WebVideoSnippet, WebVideoLink } from './contracts.js';
 
 export type CompanionTab = 'all' | 'chapters' | 'code' | 'links';
 
 export interface CompanionCallbacks {
   onSeek(ms: number): void;
   onChapterSelect(chapter: WebVideoChapter): void;
+  onCutSelect?(cutId: string): void;
   onCopy(snippet: WebVideoSnippet, chapterId: string): void;
   onLink(link: WebVideoLink, chapterId: string): void;
   onClose(): void;
@@ -13,6 +14,7 @@ export interface CompanionCallbacks {
 
 export interface CompanionController {
   setChapters(chapters: WebVideoChapter[], durationMs: number): void;
+  setCuts(cuts: WebVideoCut[], activeCutId?: string): void;
   setActiveTime(elapsedMs: number, playing?: boolean): void;
   setTab(tab: CompanionTab): void;
   getTab(): CompanionTab;
@@ -114,8 +116,13 @@ export const companionCss = `
 .wv-follow-btn { position:absolute; bottom:14px; left:50%; transform:translateX(-50%); border:0; border-radius:999px; padding:7px 14px; font:600 12px/1.2 system-ui,sans-serif; background:var(--wv-accent, #60a5fa); color:var(--wv-accent-ink, #0b0f19); cursor:pointer; box-shadow:0 8px 20px rgba(0,0,0,.35); z-index:10; transition:opacity .15s, transform .15s }
 .wv-follow-btn[hidden] { display:none }
 .wv-follow-btn:hover { transform:translateX(-50%) scale(1.03) }
-.wv-chapter { border:1px solid var(--wv-line, #8996aa42); border-radius:10px; padding:10px 12px; background:#8596ad0d }
+.wv-chapter { border:1px solid var(--wv-line, #8996aa42); border-radius:10px; padding:10px 12px; background:#8596ad0d; transition:opacity .15s }
 .wv-chapter.active { border-color:var(--wv-accent, #60a5fa) }
+.wv-chapter.wv-chapter-excluded { opacity:.42 }
+.wv-cuts-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding-bottom:4px }
+.wv-cut-pill { border:1px solid var(--wv-line, #8996aa42); background:#8596ad16; color:inherit; border-radius:999px; padding:5px 10px; font:600 11px/1.2 system-ui,sans-serif; cursor:pointer; transition:background .12s, border-color .12s }
+.wv-cut-pill:hover { background:#8596ad2c }
+.wv-cut-pill.active { background:var(--wv-accent, #60a5fa); color:var(--wv-accent-ink, #0b0f19); border-color:var(--wv-accent, #60a5fa) }
 .wv-chapter-head { display:flex; align-items:center; gap:8px; cursor:pointer; border:0; background:transparent; color:inherit; width:100%; text-align:left; padding:0; font:600 13px/1.35 system-ui,sans-serif }
 .wv-chapter-thumb { width:68px; aspect-ratio:16/9; object-fit:cover; border-radius:6px; background:#0b0f19; border:1px solid var(--wv-line, #8996aa42); flex:0 0 auto }
 .wv-chapter-num { display:inline-flex; align-items:center; justify-content:center; min-width:22px; height:22px; padding:0 6px; border-radius:6px; font:700 11px/1 ui-monospace,monospace; background:var(--wv-accent, #60a5fa); color:var(--wv-accent-ink, #0b0f19) }
@@ -360,6 +367,8 @@ export function mountCompanionPanel(
   callbacks: CompanionCallbacks,
 ): CompanionController {
   let chapters: WebVideoChapter[] = [];
+  let cuts: WebVideoCut[] = [];
+  let activeCutId: string | undefined;
   let activeTab: CompanionTab = 'all';
   let query = '';
   let currentMs = 0;
@@ -476,6 +485,32 @@ export function mountCompanionPanel(
     const q = query;
     let renderedCount = 0;
 
+    const activeCut = activeCutId ? cuts.find(c => c.id === activeCutId) : undefined;
+    const includedIds = activeCut ? new Set(activeCut.chapters) : undefined;
+
+    if (activeTab === 'chapters' && cuts.length > 0) {
+      const bar = document.createElement('div');
+      bar.className = 'wv-cuts-bar';
+      bar.setAttribute('role', 'group');
+      bar.setAttribute('aria-label', 'Cuts');
+
+      const makePill = (id: string, label: string, isActive: boolean) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = isActive ? 'wv-cut-pill active' : 'wv-cut-pill';
+        btn.dataset.cutId = id;
+        btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+        btn.textContent = label;
+        btn.addEventListener('click', () => callbacks.onCutSelect?.(id));
+        return btn;
+      };
+      bar.appendChild(makePill('', 'Full', !activeCut));
+      for (const c of cuts) {
+        bar.appendChild(makePill(c.id, c.label, activeCut?.id === c.id));
+      }
+      body.appendChild(bar);
+    }
+
     for (const ch of chapters) {
       const matchesTitle = !q || ch.title.toLowerCase().includes(q);
       const matchingTranscript = ch.transcript.filter(b => !q || b.text.toLowerCase().includes(q));
@@ -495,7 +530,9 @@ export function mountCompanionPanel(
 
       renderedCount++;
       const card = document.createElement('section');
-      card.className = 'wv-chapter';
+      card.className = includedIds && !includedIds.has(ch.id) && activeTab === 'chapters'
+        ? 'wv-chapter wv-chapter-excluded'
+        : 'wv-chapter';
       card.dataset.chapterId = ch.id;
       card.dataset.startMs = String(ch.start_ms);
       card.dataset.endMs = String(ch.end_ms);
@@ -689,6 +726,11 @@ export function mountCompanionPanel(
     setChapters(nextChapters: WebVideoChapter[]) {
       chapters = nextChapters;
       updateTabCounts();
+      render();
+    },
+    setCuts(nextCuts: WebVideoCut[], nextActiveCutId?: string) {
+      cuts = nextCuts;
+      activeCutId = nextActiveCutId;
       render();
     },
     setActiveTime(elapsedMs: number, playing = false) {

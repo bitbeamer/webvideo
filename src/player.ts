@@ -323,7 +323,6 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       <button id="wv-next-btn" type="button" title="Next chapter (])" aria-label="Next chapter">${iconSvg('next')}</button>
       <span id="wv-time">0:00 / 0:00</span>
       <span class="wv-spacer"></span>
-      <select id="wv-cut-select" class="wv-select-pill" aria-label="Cut" hidden></select>
       <select id="wv-lang-select" class="wv-select-pill" aria-label="Language" hidden></select>
       <button id="wv-music-btn" type="button" title="Background music" aria-label="Background music" aria-expanded="false" hidden>${iconSvg('music')}</button>
       <button id="wv-mute-btn" type="button" title="Mute (M)" aria-label="Mute">${iconSvg('sound')}${iconSvg('muted')}</button>
@@ -395,7 +394,6 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   const nextBtn = root.querySelector('#wv-next-btn') as HTMLButtonElement;
   const chapterPill = root.querySelector('#wv-chapter-pill') as HTMLButtonElement;
   const timeLabel = root.querySelector('#wv-time') as HTMLElement;
-  const cutSelect = root.querySelector('#wv-cut-select') as HTMLSelectElement;
   const langSelect = root.querySelector('#wv-lang-select') as HTMLSelectElement;
   const musicBtn = root.querySelector('#wv-music-btn') as HTMLButtonElement;
   const musicMenu = root.querySelector('#wv-music-menu') as HTMLElement;
@@ -444,7 +442,6 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       settingsMenu.insertBefore(row, themeRow);
     };
     moveIntoSettings('Speed', rateSelect);
-    moveIntoSettings('Cut', cutSelect);
     moveIntoSettings('Language', langSelect);
     moveIntoSettings('Captions', ccSelect);
   } else {
@@ -704,6 +701,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   const companion: CompanionController = mountCompanionPanel(companionHost, {
     onSeek: ms => seek(ms),
     onChapterSelect: ch => emitParent('webvideo:chapter', { chapterId: ch.id, index: ch.index, title: ch.title, startMs: ch.start_ms }),
+    onCutSelect: cutId => setCut(cutId),
     onCopy: (snippet, chapterId) => emitParent('webvideo:copy', { chapterId, kind: snippet.kind, label: snippet.label, language: snippet.language }),
     onLink: (link, chapterId) => {
       if (playing) pause();
@@ -1149,7 +1147,6 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     if (tracks.length > 0) {
       const defTrack = tracks.find(t => t.default) ?? tracks[0];
       selectedCaptionLang = defTrack.lang;
-      if (query.captions === undefined && defTrack.default) captionsEnabled = true;
       for (const t of tracks) {
         const opt = document.createElement('option');
         opt.value = t.lang;
@@ -1160,23 +1157,11 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       ccBtn.setAttribute('aria-pressed', captionsEnabled ? 'true' : 'false');
     }
 
-    // Cuts selector
+    // Cuts selector (rendered inside Companion -> Chapters tab)
     const cuts = manifest.cuts ?? [];
-    cutSelect.hidden = cuts.length === 0;
-    cutSelect.innerHTML = '';
-    if (cuts.length > 0) {
-      const fullOpt = document.createElement('option');
-      fullOpt.value = '';
-      fullOpt.textContent = 'Full';
-      cutSelect.appendChild(fullOpt);
-      for (const c of cuts) {
-        const opt = document.createElement('option');
-        opt.value = c.id;
-        opt.textContent = c.label;
-        cutSelect.appendChild(opt);
-      }
-      if (query.cut) setCut(query.cut);
-    }
+    activeCut = query.cut ? cuts.find(c => c.id === query.cut) : undefined;
+    activeCutIntervals = resolveCutIntervals(manifest.chapters, activeCut);
+    companion.setCuts(cuts, activeCut?.id);
 
     // Locales selector
     const locales = manifest.locales ?? [];
@@ -1772,7 +1757,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     const found = (manifest.cuts ?? []).find(c => c.id === cutId);
     activeCut = found;
     activeCutIntervals = resolveCutIntervals(manifest.chapters, found);
-    cutSelect.value = found?.id ?? '';
+    companion.setCuts(manifest.cuts ?? [], found?.id);
     if (activeCutIntervals.length > 0) {
       const next = nextCutTimestamp(activeCutIntervals, elapsedMs);
       if (next.ended || next.timeMs !== elapsedMs) seek(activeCutIntervals[0].startMs);
@@ -1807,7 +1792,9 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     play();
   });
   stageEl.addEventListener('click', () => {
+    closeMenus();
     if (playing) pause();
+    else play();
   });
   playBtn.addEventListener('click', () => (playing ? pause() : play()));
   prevBtn.addEventListener('click', () => stepChapter(-1));
@@ -1853,7 +1840,6 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     savePrefs({ captions: true });
     renderCaptions(elapsedMs);
   });
-  cutSelect.addEventListener('change', () => setCut(cutSelect.value));
   langSelect.addEventListener('change', () => void switchLocale(langSelect.value));
   panelBtn.addEventListener('click', () => setPanelOpen(!workspace.classList.contains('panel-open')));
 

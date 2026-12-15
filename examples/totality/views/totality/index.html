@@ -71,7 +71,18 @@ html, body {
 }
 .end .brand img { width: 1.04em; height: 1.04em; }
 .end .address { position: absolute; top: 202px; width: 100%; text-align: center; font-size: 21px; }
-.end .address a { color: #d8ff69; text-decoration: none; border: 0; }
+.end .address a { color: #60a5fa; text-decoration: none; border: 0; letter-spacing: .02em; }
+.star-shimmer {
+  position: absolute; inset: 0; pointer-events: none; z-index: 0; opacity: .28;
+  background:
+    radial-gradient(1.4px 1.4px at 14% 22%, #fff 60%, transparent 100%),
+    radial-gradient(1.6px 1.6px at 31% 14%, #dbeafe 60%, transparent 100%),
+    radial-gradient(1.2px 1.2px at 67% 19%, #fef3c7 60%, transparent 100%),
+    radial-gradient(1.8px 1.8px at 84% 28%, #fff 60%, transparent 100%),
+    radial-gradient(1.3px 1.3px at 22% 76%, #bfdbfe 60%, transparent 100%),
+    radial-gradient(1.5px 1.5px at 78% 72%, #fff 60%, transparent 100%),
+    radial-gradient(1.2px 1.2px at 91% 61%, #fde68a 60%, transparent 100%);
+}
 
 /* Alignment & Path */
 .alignment svg, .path svg { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -145,11 +156,22 @@ html, body {
 .covered .glow { transition: opacity 2.45s .7s ease-in; }
 .covered .streamers, .corona .streamers { opacity: 1; }
 .covered .streamers { transition: opacity 1.15s 2.42s; }
+.sun .chromosphere {
+  inset: -4%; opacity: 0; pointer-events: none;
+  background: radial-gradient(circle closest-side, transparent 84%, #ff3b6b88 91%, #ff7a9e44 96%, transparent 100%);
+  filter: blur(2px);
+}
 .sun .bead {
   inset: 46% auto auto -5%; width: 10%; height: 10%;
-  background: radial-gradient(circle, #fff 8%, #fff5b9 18%, #ffaf41a8 40%, transparent 71%);
+  background: radial-gradient(circle, #fff 12%, #fff5b9 24%, #ffaf41a8 45%, transparent 72%);
   opacity: 0;
 }
+.sun .bead::before, .sun .bead::after {
+  content: ""; position: absolute; left: 50%; top: 50%; pointer-events: none;
+  background: linear-gradient(90deg, transparent, #fff9e6cc, transparent);
+}
+.sun .bead::before { width: 320%; height: 2px; transform: translate(-50%, -50%) rotate(18deg); }
+.sun .bead::after { width: 2px; height: 320%; background: linear-gradient(180deg, transparent, #fff9e6cc, transparent); transform: translate(-50%, -50%) rotate(18deg); }
 .covered .bead { inset: 46% -5% auto auto; animation: glint .75s 2.67s both; }
 @keyframes glint { 0%, 100% { opacity: 0; } 55% { opacity: 1; } }
 .corona-label { position: absolute; top: 40%; left: 72%; opacity: 0; }
@@ -221,9 +243,11 @@ html, body {
   <section id="view-eclipse" class="view">
     <div class="film closeup">
       <div id="eclipse-shot" class="shot approach">
+        <div class="star-shimmer" id="eclipse-stars"></div>
         <div class="sun">
           <div class="streamers"><canvas id="eclipse-corona-fx" class="plasma-canvas streamers-fx" width="1200" height="1200"></canvas></div>
           <div class="glow"></div>
+          <div class="chromosphere"></div>
           <div class="photosphere"><canvas id="eclipse-granules" class="plasma-canvas granules" width="540" height="540"></canvas></div>
           <div class="moon lunar"></div>
           <div class="bead"></div>
@@ -247,8 +271,8 @@ html, body {
           <div class="bead"></div>
         </div>
       </div>
-      <div class="brand"><img src="../../assets/logo.svg" alt="">SlideVideo</div>
-      <div class="address"><a href="https://slidevideo.dev/" target="_blank" rel="noopener noreferrer">slidevideo.dev</a></div>
+      <div class="brand"><img src="../../assets/logo.svg" alt="">WebVideo</div>
+      <div class="address"><a href="https://webvideo.dev/" target="_blank" rel="noopener noreferrer">webvideo.dev</a></div>
     </div>
   </section>
 </div>
@@ -270,14 +294,16 @@ html, body {
   const pathFilm = document.getElementById('path-film');
   const pathOutside = pathFilm.querySelector('.outside');
   const eclipseShot = document.getElementById('eclipse-shot');
+  const eclipseStars = document.getElementById('eclipse-stars');
   const eclipseMoon = eclipseShot.querySelector('.moon');
   const eclipseGlow = eclipseShot.querySelector('.glow');
+  const eclipseChromo = eclipseShot.querySelector('.chromosphere');
   const eclipseStreamers = eclipseShot.querySelector('.streamers');
   const eclipseBead = eclipseShot.querySelector('.bead');
   const eclipseLabel = eclipseShot.querySelector('.corona-label');
 
   // Disable CSS transitions/animations so every frame is deterministically driven by elapsedMs
-  for (const el of [alignmentShadow, alignmentLegend, alignmentSmall, pathOutside, eclipseShot, eclipseMoon, eclipseGlow, eclipseStreamers, eclipseBead, eclipseLabel]) {
+  for (const el of [alignmentShadow, alignmentLegend, alignmentSmall, pathOutside, eclipseShot, eclipseMoon, eclipseGlow, eclipseChromo, eclipseStreamers, eclipseBead, eclipseLabel]) {
     if (el) { el.style.transition = 'none'; el.style.animation = 'none'; }
   }
 
@@ -431,6 +457,7 @@ html, body {
       // 42992ms: return (moon -> +23% over 3000ms, bead glint 1300ms@+120ms, glow 2000ms@+220ms, streamers 2000ms@+300ms, twilight fade 2900ms)
       let moonX = -73;
       let glowOp = 1;
+      let chromoOp = 0;
       let streamersOp = 0.045;
       let beadOp = 0;
       let beadRight = false;
@@ -442,6 +469,9 @@ html, body {
         moonX = lerp(-73, 0, easeInOut(dt / 3500));
         glowOp = 1 - easeIn((dt - 700) / 2450);
         streamersOp = lerp(0.045, 1, clamp((dt - 2420) / 1150, 0, 1));
+        if (dt >= 2300 && dt <= 3900) {
+          chromoOp = glint((dt - 2300) / 1600) * 0.85;
+        }
         if (dt >= 2670 && dt <= 2670 + 750) {
           beadRight = true;
           beadOp = glint((dt - 2670) / 750);
@@ -454,6 +484,9 @@ html, body {
         moonX = lerp(0, 23, easeInOut(dt / 3000));
         glowOp = clamp((dt - 220) / 2000, 0, 1);
         streamersOp = lerp(1, 0.045, clamp((dt - 300) / 2000, 0, 1));
+        if (dt >= 0 && dt <= 1100) {
+          chromoOp = glint(dt / 1100) * 0.78;
+        }
         if (dt >= 120 && dt <= 120 + 1300) {
           beadRight = false;
           beadOp = glint((dt - 120) / 1300);
@@ -465,6 +498,8 @@ html, body {
 
       eclipseMoon.style.transform = 'translateX(' + moonX + '%)';
       eclipseGlow.style.opacity = String(glowOp);
+      if (eclipseChromo) eclipseChromo.style.opacity = String(chromoOp);
+      if (eclipseStars) eclipseStars.style.opacity = String(0.18 + 0.16 * (0.5 + 0.5 * sin(tSec * 1.4)));
       eclipseStreamers.style.opacity = String(streamersOp);
       eclipseBead.style.opacity = String(beadOp);
       eclipseBead.style.left = beadRight ? 'auto' : '-5%';
@@ -540,6 +575,12 @@ html, body {
     if ([' ', 'ArrowLeft', 'ArrowRight', '[', ']', 't', 'T', 'f', 'F', '/', 'm', 'M', 'c', 'C'].includes(e.key)) {
       window.parent.postMessage({ type: 'webvideo:key', key: e.key, code: e.code }, '*');
     }
+  });
+
+  document.addEventListener('click', e => {
+    if (e.target && e.target.closest && e.target.closest('a, button, input, select, textarea')) return;
+    if (window.getSelection && window.getSelection().toString().length > 0) return;
+    window.parent.postMessage({ type: 'webvideo:key', key: ' ', code: 'Space' }, '*');
   });
 
   applyState('twilight', 0, 0);

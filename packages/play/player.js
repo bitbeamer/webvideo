@@ -952,8 +952,13 @@ const companionCss = `
 .wv-follow-btn { position:absolute; bottom:14px; left:50%; transform:translateX(-50%); border:0; border-radius:999px; padding:7px 14px; font:600 12px/1.2 system-ui,sans-serif; background:var(--wv-accent, #60a5fa); color:var(--wv-accent-ink, #0b0f19); cursor:pointer; box-shadow:0 8px 20px rgba(0,0,0,.35); z-index:10; transition:opacity .15s, transform .15s }
 .wv-follow-btn[hidden] { display:none }
 .wv-follow-btn:hover { transform:translateX(-50%) scale(1.03) }
-.wv-chapter { border:1px solid var(--wv-line, #8996aa42); border-radius:10px; padding:10px 12px; background:#8596ad0d }
+.wv-chapter { border:1px solid var(--wv-line, #8996aa42); border-radius:10px; padding:10px 12px; background:#8596ad0d; transition:opacity .15s }
 .wv-chapter.active { border-color:var(--wv-accent, #60a5fa) }
+.wv-chapter.wv-chapter-excluded { opacity:.42 }
+.wv-cuts-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding-bottom:4px }
+.wv-cut-pill { border:1px solid var(--wv-line, #8996aa42); background:#8596ad16; color:inherit; border-radius:999px; padding:5px 10px; font:600 11px/1.2 system-ui,sans-serif; cursor:pointer; transition:background .12s, border-color .12s }
+.wv-cut-pill:hover { background:#8596ad2c }
+.wv-cut-pill.active { background:var(--wv-accent, #60a5fa); color:var(--wv-accent-ink, #0b0f19); border-color:var(--wv-accent, #60a5fa) }
 .wv-chapter-head { display:flex; align-items:center; gap:8px; cursor:pointer; border:0; background:transparent; color:inherit; width:100%; text-align:left; padding:0; font:600 13px/1.35 system-ui,sans-serif }
 .wv-chapter-thumb { width:68px; aspect-ratio:16/9; object-fit:cover; border-radius:6px; background:#0b0f19; border:1px solid var(--wv-line, #8996aa42); flex:0 0 auto }
 .wv-chapter-num { display:inline-flex; align-items:center; justify-content:center; min-width:22px; height:22px; padding:0 6px; border-radius:6px; font:700 11px/1 ui-monospace,monospace; background:var(--wv-accent, #60a5fa); color:var(--wv-accent-ink, #0b0f19) }
@@ -1184,6 +1189,8 @@ function mountScrubber(host, onSeek, resolveThumbnail) {
 }
 function mountCompanionPanel(host, callbacks) {
 	let chapters = [];
+	let cuts = [];
+	let activeCutId;
 	let activeTab = "all";
 	let query = "";
 	let currentMs = 0;
@@ -1288,6 +1295,27 @@ function mountCompanionPanel(host, callbacks) {
 		body.innerHTML = "";
 		const q = query;
 		let renderedCount = 0;
+		const activeCut = activeCutId ? cuts.find((c) => c.id === activeCutId) : void 0;
+		const includedIds = activeCut ? new Set(activeCut.chapters) : void 0;
+		if (activeTab === "chapters" && cuts.length > 0) {
+			const bar = document.createElement("div");
+			bar.className = "wv-cuts-bar";
+			bar.setAttribute("role", "group");
+			bar.setAttribute("aria-label", "Cuts");
+			const makePill = (id, label, isActive) => {
+				const btn = document.createElement("button");
+				btn.type = "button";
+				btn.className = isActive ? "wv-cut-pill active" : "wv-cut-pill";
+				btn.dataset.cutId = id;
+				btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+				btn.textContent = label;
+				btn.addEventListener("click", () => callbacks.onCutSelect?.(id));
+				return btn;
+			};
+			bar.appendChild(makePill("", "Full", !activeCut));
+			for (const c of cuts) bar.appendChild(makePill(c.id, c.label, activeCut?.id === c.id));
+			body.appendChild(bar);
+		}
 		for (const ch of chapters) {
 			const matchesTitle = !q || ch.title.toLowerCase().includes(q);
 			const matchingTranscript = ch.transcript.filter((b) => !q || b.text.toLowerCase().includes(q));
@@ -1303,7 +1331,7 @@ function mountCompanionPanel(host, callbacks) {
 			if (activeTab === "chapters" && q && !matchesTitle) continue;
 			renderedCount++;
 			const card = document.createElement("section");
-			card.className = "wv-chapter";
+			card.className = includedIds && !includedIds.has(ch.id) && activeTab === "chapters" ? "wv-chapter wv-chapter-excluded" : "wv-chapter";
 			card.dataset.chapterId = ch.id;
 			card.dataset.startMs = String(ch.start_ms);
 			card.dataset.endMs = String(ch.end_ms);
@@ -1484,6 +1512,11 @@ function mountCompanionPanel(host, callbacks) {
 		setChapters(nextChapters) {
 			chapters = nextChapters;
 			updateTabCounts();
+			render();
+		},
+		setCuts(nextCuts, nextActiveCutId) {
+			cuts = nextCuts;
+			activeCutId = nextActiveCutId;
 			render();
 		},
 		setActiveTime(elapsedMs, playing = false) {
@@ -1810,7 +1843,6 @@ async function mountWebVideoPlayer(root) {
       <button id="wv-next-btn" type="button" title="Next chapter (])" aria-label="Next chapter">${iconSvg("next")}</button>
       <span id="wv-time">0:00 / 0:00</span>
       <span class="wv-spacer"></span>
-      <select id="wv-cut-select" class="wv-select-pill" aria-label="Cut" hidden></select>
       <select id="wv-lang-select" class="wv-select-pill" aria-label="Language" hidden></select>
       <button id="wv-music-btn" type="button" title="Background music" aria-label="Background music" aria-expanded="false" hidden>${iconSvg("music")}</button>
       <button id="wv-mute-btn" type="button" title="Mute (M)" aria-label="Mute">${iconSvg("sound")}${iconSvg("muted")}</button>
@@ -1881,7 +1913,6 @@ async function mountWebVideoPlayer(root) {
 	const nextBtn = root.querySelector("#wv-next-btn");
 	const chapterPill = root.querySelector("#wv-chapter-pill");
 	const timeLabel = root.querySelector("#wv-time");
-	const cutSelect = root.querySelector("#wv-cut-select");
 	const langSelect = root.querySelector("#wv-lang-select");
 	const musicBtn = root.querySelector("#wv-music-btn");
 	const musicMenu = root.querySelector("#wv-music-menu");
@@ -1926,7 +1957,6 @@ async function mountWebVideoPlayer(root) {
 			settingsMenu.insertBefore(row, themeRow);
 		};
 		moveIntoSettings("Speed", rateSelect);
-		moveIntoSettings("Cut", cutSelect);
 		moveIntoSettings("Language", langSelect);
 		moveIntoSettings("Captions", ccSelect);
 	} else {
@@ -2160,6 +2190,7 @@ async function mountWebVideoPlayer(root) {
 			title: ch.title,
 			startMs: ch.start_ms
 		}),
+		onCutSelect: (cutId) => setCut(cutId),
 		onCopy: (snippet, chapterId) => emitParent("webvideo:copy", {
 			chapterId,
 			kind: snippet.kind,
@@ -2597,9 +2628,7 @@ async function mountWebVideoPlayer(root) {
 		ccSelect.hidden = tracks.length <= 1;
 		ccSelect.innerHTML = "";
 		if (tracks.length > 0) {
-			const defTrack = tracks.find((t) => t.default) ?? tracks[0];
-			selectedCaptionLang = defTrack.lang;
-			if (query.captions === void 0 && defTrack.default) captionsEnabled = true;
+			selectedCaptionLang = (tracks.find((t) => t.default) ?? tracks[0]).lang;
 			for (const t of tracks) {
 				const opt = document.createElement("option");
 				opt.value = t.lang;
@@ -2610,21 +2639,9 @@ async function mountWebVideoPlayer(root) {
 			ccBtn.setAttribute("aria-pressed", captionsEnabled ? "true" : "false");
 		}
 		const cuts = manifest.cuts ?? [];
-		cutSelect.hidden = cuts.length === 0;
-		cutSelect.innerHTML = "";
-		if (cuts.length > 0) {
-			const fullOpt = document.createElement("option");
-			fullOpt.value = "";
-			fullOpt.textContent = "Full";
-			cutSelect.appendChild(fullOpt);
-			for (const c of cuts) {
-				const opt = document.createElement("option");
-				opt.value = c.id;
-				opt.textContent = c.label;
-				cutSelect.appendChild(opt);
-			}
-			if (query.cut) setCut(query.cut);
-		}
+		activeCut = query.cut ? cuts.find((c) => c.id === query.cut) : void 0;
+		activeCutIntervals = resolveCutIntervals(manifest.chapters, activeCut);
+		companion.setCuts(cuts, activeCut?.id);
 		const locales = manifest.locales ?? [];
 		langSelect.hidden = locales.length === 0;
 		langSelect.innerHTML = "";
@@ -3139,7 +3156,7 @@ async function mountWebVideoPlayer(root) {
 		const found = (manifest.cuts ?? []).find((c) => c.id === cutId);
 		activeCut = found;
 		activeCutIntervals = resolveCutIntervals(manifest.chapters, found);
-		cutSelect.value = found?.id ?? "";
+		companion.setCuts(manifest.cuts ?? [], found?.id);
 		if (activeCutIntervals.length > 0) {
 			const next = nextCutTimestamp(activeCutIntervals, elapsedMs);
 			if (next.ended || next.timeMs !== elapsedMs) seek(activeCutIntervals[0].startMs);
@@ -3171,7 +3188,9 @@ async function mountWebVideoPlayer(root) {
 		play();
 	});
 	stageEl.addEventListener("click", () => {
+		closeMenus();
 		if (playing) pause();
+		else play();
 	});
 	playBtn.addEventListener("click", () => playing ? pause() : play());
 	prevBtn.addEventListener("click", () => stepChapter(-1));
@@ -3220,7 +3239,6 @@ async function mountWebVideoPlayer(root) {
 		savePrefs({ captions: true });
 		renderCaptions(elapsedMs);
 	});
-	cutSelect.addEventListener("change", () => setCut(cutSelect.value));
 	langSelect.addEventListener("change", () => void switchLocale(langSelect.value));
 	panelBtn.addEventListener("click", () => setPanelOpen(!workspace.classList.contains("panel-open")));
 	const toggleFullscreenTarget = (target) => {
