@@ -14,4 +14,4 @@ For static sites, load `embed.js` as a module. The component opens the video’s
 
 For a manifest without a player page, serve this package’s `index.html` and `player.js` together. Set `player-src="/player/index.html"` on the component. Host that page on the video origin to preserve HTML labels in diagrams. A separate player origin requires CORS on the manifest and assets.
 
-See the [specification](https://github.com/webvideo-dev/webvideo/blob/main/SPEC.md) for events and playback links.
+See the [specification](https://github.com/bitbeamer/webvideo/blob/main/SPEC.md) for events and playback links.

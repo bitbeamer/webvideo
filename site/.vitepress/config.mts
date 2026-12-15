@@ -37,6 +37,6 @@ export default defineConfig({
       ] },
     ],
     footer: { message: '<a href="/privacy.html">Privacy</a> · <a href="/impressum.html">Imprint</a>' },
-    socialLinks: [{ icon: 'github', link: 'https://github.com/webvideo-dev/webvideo' }],
+    socialLinks: [{ icon: 'github', link: 'https://github.com/bitbeamer/webvideo' }],
   },
 })
