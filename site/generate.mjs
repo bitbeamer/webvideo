@@ -19,7 +19,9 @@ async function playerPage(folder, title, script, manifest) {
   await writeFile(join(folder, 'index.html'), `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title}</title><link rel="icon" href="/logo.svg">
+<title>${title}</title><link rel="icon" type="image/png" href="/logo.png">
+<script>const p=new URLSearchParams(location.search);if(p.get('theme')==='light')document.documentElement.dataset.theme='light';if(p.get('background')==='transparent')document.documentElement.classList.add('wv-transparent');</script>
+<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0b0f19;color:#f8fafc;color-scheme:dark}html[data-theme=light],html[data-theme=light] body{background:#e6ecf2;color:#152234;color-scheme:light}html.wv-transparent,.wv-transparent body{background:transparent;color-scheme:normal}#webvideo-root{width:100%;height:100%;display:grid;grid-template-rows:minmax(0,1fr) auto}</style>
 </head>
 <body><div id="webvideo-root" data-aspect="1280 / 720"${manifest ? ` data-bundle="${manifest}"` : ''}></div>
 <script type="module" src="${script}"></script></body></html>\n`)
@@ -57,7 +59,7 @@ const spec = await readFile(join(root, 'SPEC.md'), 'utf8')
 await writeFile(join(import.meta.dirname, 'spec.md'), spec
   .replaceAll('](schemas/', '](/schemas/')
   .replaceAll('](examples/', '](/examples/'))
-await copyFile(join(root, 'assets/logo.svg'), join(output, 'logo.svg'))
+await copyFile(join(root, 'assets/logo.png'), join(output, 'logo.png'))
 
 const launcher = join(output, 'play')
 await playerPage(launcher, 'Open a WebVideo', '/play/launch.js')

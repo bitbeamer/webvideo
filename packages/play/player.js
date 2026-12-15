@@ -1247,6 +1247,11 @@ html.wv-transparent, .wv-transparent body, .wv-transparent #wv-workspace, .wv-tr
   #wv-workspace.panel-open { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) minmax(0,1fr) }
   #wv-volume, #wv-chapter-pill { display:none }
 }
+@media (max-width:560px) {
+  #wv-bar { gap:2px }
+  #wv-footer :is(button, select) { padding:0 5px }
+  #wv-prev-btn, #wv-next-btn, #wv-rate-select { display:none }
+}
 ${companionCss}
 `;
 async function mountWebVideoPlayer(root) {

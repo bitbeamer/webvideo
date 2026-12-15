@@ -187,11 +187,14 @@ class WebVideoPlayerElement extends HTMLElement {
       return;
     }
 
+    const theme = this.getAttribute('theme')?.trim().toLowerCase();
+    const bgAttr = this.getAttribute('background')?.trim().toLowerCase();
+    const hostBg = bgAttr === 'transparent' ? 'transparent' : theme === 'light' ? '#e6ecf2' : '#0b0f19';
+    const scheme = bgAttr === 'transparent' ? 'normal' : theme === 'light' ? 'light' : 'dark';
+    const css = `:host{display:block;width:100%;aspect-ratio:${aspect};border-radius:var(--wv-radius,var(--sv-radius,12px));overflow:hidden;background:${hostBg};color-scheme:${scheme}}\niframe{display:block;width:100%;height:100%;border:0;background:${hostBg};color-scheme:${scheme}}`;
+
     if (!this.#frame) {
-      shadow.innerHTML = `<style>
-:host{display:block;width:100%;aspect-ratio:${aspect};border-radius:var(--wv-radius,var(--sv-radius,12px));overflow:hidden;background:#0b0f19}
-iframe{display:block;width:100%;height:100%;border:0}
-</style>`;
+      shadow.innerHTML = `<style>${css}</style>`;
       const iframe = document.createElement('iframe');
       iframe.allow = 'autoplay; fullscreen; clipboard-write';
       iframe.allowFullscreen = true;
@@ -200,9 +203,7 @@ iframe{display:block;width:100%;height:100%;border:0}
       shadow.appendChild(iframe);
     } else {
       const style = shadow.querySelector('style');
-      if (style) {
-        style.textContent = `:host{display:block;width:100%;aspect-ratio:${aspect};border-radius:var(--wv-radius,var(--sv-radius,12px));overflow:hidden;background:#0b0f19}\niframe{display:block;width:100%;height:100%;border:0}`;
-      }
+      if (style) style.textContent = css;
     }
 
     this.#frame.title = title;
