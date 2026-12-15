@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-// dist/webvideo/contracts.js
+// dist/contracts.js
 const defaultViewport = {
 	width: 1280,
 	height: 720
@@ -21,7 +21,7 @@ function isWebVideoManifest(value) {
 	if (!vp || typeof vp.width !== "number" || typeof vp.height !== "number" || vp.width <= 0 || vp.height <= 0) return false;
 	return true;
 }
-// dist/webvideo/html.js
+// dist/html.js
 function escapeHtml(text) {
 	return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
@@ -67,7 +67,7 @@ html.wv-transparent,.wv-transparent body{background:transparent;color-scheme:nor
 </html>
 `;
 }
-// dist/webvideo/urls.js
+// dist/urls.js
 const MANIFEST_FILENAME_RE = /^webvideo(?:\.[A-Za-z0-9-]+)?\.json$/i;
 function isWebVideoManifestFilename(name) {
 	return MANIFEST_FILENAME_RE.test(name);
@@ -106,7 +106,7 @@ function webVideoUrls(target) {
 		manifest: new URL("webvideo.json", base)
 	};
 }
-// dist/webvideo/server.js
+// dist/server.js
 function localWebVideo(path) {
 	const resolved = resolve(path);
 	const isManifest = isWebVideoManifestFilename(basename(resolved));
@@ -420,7 +420,7 @@ async function serveWebVideo(source, port, bindHost, ready, scripts) {
 	process.off("SIGINT", stop);
 	process.off("SIGTERM", stop);
 }
-// scripts/pack-webvideo/play.mjs
+// dist/cli.js
 const usage = "Usage: webvideo-play [directory | webvideo.json | https://host/video/webvideo.json] [--host address] [--port number]";
 async function main() {
 	const { values, positionals } = parseArgs({
@@ -440,7 +440,10 @@ async function main() {
 		},
 		allowPositionals: true
 	});
-	if (values.help) return console.log(usage);
+	if (values.help) {
+		console.log(usage);
+		return;
+	}
 	if (positionals.length > 1) throw new Error(usage);
 	const host = values.host.trim();
 	if (!host) throw new Error("--host requires an address");
@@ -451,8 +454,11 @@ async function main() {
 	const source = remote ? normalizeRemoteWebVideoUrl(target) : localWebVideo(target);
 	if (!source) throw new Error(`No webvideo.json found at ${target}`);
 	const query = remote ? new URL(target).search : "";
-	await serveWebVideo({
-		kind: remote ? "remote" : "local",
+	await serveWebVideo(remote ? {
+		kind: "remote",
+		...source
+	} : {
+		kind: "local",
 		...source
 	}, port, host, (url) => console.log(`Open ${url}${query} to play. Press Ctrl+C to stop.`), () => ({
 		player: readFileSync(new URL("./player.js", import.meta.url), "utf8"),
@@ -460,7 +466,7 @@ async function main() {
 	}));
 }
 main().catch((error) => {
-	console.error(error.message);
+	console.error(error instanceof Error ? error.message : String(error));
 	process.exitCode = 1;
 });
 export {};

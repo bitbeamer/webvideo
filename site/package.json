@@ -1,0 +1,13 @@
+{
+  "name": "webvideo-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node generate.mjs && vitepress dev",
+    "build": "node build.mjs",
+    "preview": "vitepress preview"
+  },
+  "devDependencies": {
+    "vitepress": "1.6.4"
+  }
+}

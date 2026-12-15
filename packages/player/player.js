@@ -1,4 +1,4 @@
-// dist/webvideo/contracts.js
+// dist/contracts.js
 function isWebVideoManifest(value) {
 	if (!value || typeof value !== "object") return false;
 	const candidate = value;
@@ -9,7 +9,7 @@ function isWebVideoManifest(value) {
 	if (!vp || typeof vp.width !== "number" || typeof vp.height !== "number" || vp.width <= 0 || vp.height <= 0) return false;
 	return true;
 }
-// dist/webvideo/motion.js
+// dist/motion.js
 const FULL_STAGE_BOX = {
 	x: 0,
 	y: 0,
@@ -331,7 +331,7 @@ function nextCutTimestamp(intervals, elapsedMs) {
 		ended: true
 	};
 }
-// dist/webvideo/effects.js
+// dist/effects.js
 function hexToRgba(hex, alpha) {
 	const clean = hex.replace("#", "");
 	return `rgba(${parseInt(clean.slice(0, 2), 16) || 0},${parseInt(clean.slice(2, 4), 16) || 0},${parseInt(clean.slice(4, 6), 16) || 0},${clamp(alpha, 0, 1)})`;
@@ -824,7 +824,7 @@ function paintWebVideoEffects(ctx, width, height, effects, elapsedMs, resolveGeo
 		ctx.restore();
 	}
 }
-// dist/webvideo/companion.js
+// dist/companion.js
 function formatTimeMs(ms) {
 	const totalSec = Math.max(0, Math.floor(ms / 1e3));
 	const m = Math.floor(totalSec / 60);
@@ -1108,7 +1108,7 @@ function mountCompanionPanel(host, callbacks) {
 		getActiveChapter
 	};
 }
-// dist/webvideo/urls.js
+// dist/urls.js
 function parsePlaybackQuery(search) {
 	const params = new URLSearchParams(search);
 	const out = {};
@@ -1163,7 +1163,7 @@ function normalizeHexColor(value) {
 	if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed;
 	if (/^[0-9a-fA-F]{6}$/.test(trimmed)) return `#${trimmed}`;
 }
-// dist/webvideo/player.js
+// dist/player.js
 const ICONS = {
 	play: "M6 4l13 8-13 8z",
 	pause: "M8 5v14M16 5v14",
