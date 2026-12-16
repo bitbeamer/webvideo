@@ -85,12 +85,13 @@
         "height": 0.064
       },
       "enter": {
-        "type": "fade",
-        "duration_ms": 180
+        "type": "scale",
+        "duration_ms": 260,
+        "easing": "spring"
       },
       "exit": {
-        "type": "fade",
-        "duration_ms": 280
+        "type": "blur",
+        "duration_ms": 300
       },
       "motion": {
         "interpolation": "smooth",
@@ -126,7 +127,8 @@
             "scale": 0.95
           }
         ]
-      }
+      },
+      "blend": "plus-lighter"
     },
     {
       "id": "totality",
@@ -181,7 +183,9 @@
       "start_ms": 500,
       "end_ms": 5200,
       "duration_ms": 4700,
-      "text": "For a few minutes, the middle of the day can look like twilight."
+      "text": "For a few minutes, the middle of the day can look like twilight.",
+      "fade_in_ms": 20,
+      "fade_out_ms": 40
     },
     {
       "id": "orbit",
@@ -190,7 +194,9 @@
       "start_ms": 5650,
       "end_ms": 12000,
       "duration_ms": 6350,
-      "text": "As the Moon moves between the Sun and Earth, it casts a shadow on our planet."
+      "text": "As the Moon moves between the Sun and Earth, it casts a shadow on our planet.",
+      "fade_in_ms": 20,
+      "fade_out_ms": 40
     },
     {
       "id": "track",
@@ -199,7 +205,9 @@
       "start_ms": 12600,
       "end_ms": 21940,
       "duration_ms": 9340,
-      "text": "The darkest shadow traces a narrow path. Just outside it, a crescent of sunlight remains."
+      "text": "The darkest shadow traces a narrow path. Just outside it, a crescent of sunlight remains.",
+      "fade_in_ms": 20,
+      "fade_out_ms": 40
     },
     {
       "id": "shadow",
@@ -208,7 +216,9 @@
       "start_ms": 22790,
       "end_ms": 31000,
       "duration_ms": 8210,
-      "text": "But here, the Moon covers the entire bright face of the Sun. This is totality."
+      "text": "But here, the Moon covers the entire bright face of the Sun. This is totality.",
+      "fade_in_ms": 20,
+      "fade_out_ms": 40
     },
     {
       "id": "light",
@@ -217,7 +227,9 @@
       "start_ms": 33000,
       "end_ms": 41440,
       "duration_ms": 8440,
-      "text": "That pale halo is the corona. It is the outer atmosphere of the Sun, usually hidden by the glare."
+      "text": "That pale halo is the corona. It is the outer atmosphere of the Sun, usually hidden by the glare.",
+      "fade_in_ms": 20,
+      "fade_out_ms": 40
     },
     {
       "id": "end",
@@ -226,7 +238,9 @@
       "start_ms": 41890,
       "end_ms": 44380,
       "duration_ms": 2490,
-      "text": "Then daylight returns."
+      "text": "Then daylight returns.",
+      "fade_in_ms": 20,
+      "fade_out_ms": 40
     }
   ],
   "soundtrack": {
@@ -317,7 +331,12 @@
         "y": 0
       },
       "transition_ms": 4700,
-      "easing": "ease-in-out"
+      "easing": [
+        0.25,
+        0.1,
+        0.25,
+        1
+      ]
     },
     {
       "id": "approach-earth",
@@ -337,7 +356,12 @@
         "y": 0
       },
       "transition_ms": 2150,
-      "easing": "ease-in-out"
+      "easing": [
+        0.33,
+        0,
+        0.2,
+        1
+      ]
     }
   ],
   "effects": [

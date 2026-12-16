@@ -12,14 +12,68 @@ export interface NormalizedBox {
   height: number;
 }
 
-export type TransitionType = 'fade' | 'scale' | 'slide-up' | 'slide-left';
+export type TransitionType =
+  | 'fade'
+  | 'scale'
+  | 'slide-up'
+  | 'slide-down'
+  | 'slide-left'
+  | 'slide-right'
+  | 'wipe-right'
+  | 'wipe-left'
+  | 'wipe-down'
+  | 'wipe-up'
+  | 'blur';
+
+export type CubicBezierTuple = [number, number, number, number];
+
+export type EasingName = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'spring';
+
+export type Easing = EasingName | CubicBezierTuple;
 
 export interface LayerTransition {
   type: TransitionType;
   duration_ms: number;
+  easing?: Easing;
 }
 
-export type EasingName = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out';
+export type BlendMode =
+  | 'normal'
+  | 'multiply'
+  | 'screen'
+  | 'overlay'
+  | 'darken'
+  | 'lighten'
+  | 'plus-lighter';
+
+export interface VisualFilter {
+  blur?: number;
+  brightness?: number;
+  contrast?: number;
+  saturate?: number;
+  grayscale?: number;
+}
+
+export type VisualMask =
+  | {
+      kind: 'radial';
+      cx?: number;
+      cy?: number;
+      inner?: number;
+      outer?: number;
+      invert?: boolean;
+    }
+  | {
+      kind: 'linear';
+      angle_deg?: number;
+      start?: number;
+      end?: number;
+      invert?: boolean;
+    }
+  | {
+      kind: 'svg';
+      src: string;
+    };
 
 export interface VisualMotionKeyframe {
   at_ms: number;
@@ -31,7 +85,8 @@ export interface VisualMotionKeyframe {
   opacity?: number;
   scale?: number;
   rotation_deg?: number;
-  easing?: EasingName;
+  blur?: number;
+  easing?: Easing;
 }
 
 export interface VisualMotion {
@@ -53,6 +108,11 @@ export interface VisualLayerBase {
   radius?: number;
   shadow?: boolean;
   background?: string;
+  blend?: BlendMode;
+  filter?: VisualFilter;
+  backdrop_blur?: number;
+  mask?: VisualMask;
+  parent?: string;
   enter?: LayerTransition;
   exit?: LayerTransition;
   motion?: VisualMotion;
@@ -114,6 +174,11 @@ export type WebVideoVisual =
   | ImageVisual
   | VideoVisual;
 
+export interface AudioGainKeyframe {
+  at_ms: number;
+  value: number;
+}
+
 export interface WebVideoAudioClip {
   id: string;
   kind?: 'speech' | 'sfx';
@@ -123,6 +188,10 @@ export interface WebVideoAudioClip {
   duration_ms: number;
   trim_start_ms?: number;
   volume?: number;
+  fade_in_ms?: number;
+  fade_out_ms?: number;
+  pan?: number;
+  gain?: AudioGainKeyframe[];
   speaker?: string;
   text?: string;
 }
@@ -174,7 +243,7 @@ export interface WebVideoCameraMove {
   target?: EffectTarget;
   padding?: { x: number; y: number };
   transition_ms?: number;
-  easing?: EasingName;
+  easing?: Easing;
 }
 
 export interface EffectBase {
@@ -458,6 +527,30 @@ export function isWebVideoManifest(value: unknown): value is WebVideoManifest {
   const vp = candidate.viewport as Record<string, unknown> | undefined;
   if (!vp || typeof vp.width !== 'number' || typeof vp.height !== 'number' || vp.width <= 0 || vp.height <= 0) {
     return false;
+  }
+  const byId = new Map<string, { space: string; parent?: string }>();
+  for (const item of candidate.visuals) {
+    if (!item || typeof item !== 'object') return false;
+    const v = item as Record<string, unknown>;
+    if (typeof v.id === 'string') {
+      byId.set(v.id, {
+        space: typeof v.space === 'string' ? v.space : 'stage',
+        parent: typeof v.parent === 'string' ? v.parent : undefined,
+      });
+    }
+  }
+  for (const [id, info] of byId) {
+    if (!info.parent) continue;
+    const visited = new Set<string>([id]);
+    let curId: string | undefined = info.parent;
+    while (curId) {
+      if (visited.has(curId)) return false;
+      visited.add(curId);
+      const parentInfo = byId.get(curId);
+      if (!parentInfo) break;
+      if (parentInfo.space !== info.space) return false;
+      curId = parentInfo.parent;
+    }
   }
   return true;
 }

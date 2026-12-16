@@ -18,13 +18,17 @@ import type {
 import { isWebVideoManifest } from './contracts.js';
 import {
   clamp,
+  evaluateAudioClipGain,
+  evaluateAudioClipPan,
   evaluateCamera,
   evaluateSoundtrackGain,
   evaluateVideoSegmentTime,
   evaluateVisualState,
+  formatMaskCss,
   FULL_STAGE_BOX,
   nextCutTimestamp,
   resolveCutIntervals,
+  validateVisualParentGraph,
   type CutInterval,
 } from './motion.js';
 import { paintWebVideoEffects, type GeometryResolver } from './effects.js';
@@ -130,11 +134,13 @@ html.wv-transparent, .wv-transparent body, .wv-transparent #wv-workspace, .wv-tr
 .wv-menu { position:absolute; right:12px; bottom:52px; width:min(280px,calc(100vw - 24px)); background:var(--wv-surface); color:var(--wv-ink); border:1px solid var(--wv-line); border-radius:12px; padding:10px; box-shadow:0 12px 36px rgba(0,0,0,0.45); z-index:70; display:flex; flex-direction:column; gap:6px }
 .wv-menu[hidden] { display:none }
 .wv-menu label { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:13px; padding:4px 6px }
-.wv-menu label:has(select[hidden]) { display:none }
+.wv-menu label[hidden], .wv-menu label:has(select[hidden]) { display:none }
 .wv-menu input[type=text] { width:100%; padding:6px 8px; border-radius:7px; border:1px solid var(--wv-line); background:var(--wv-canvas); color:inherit; font:12px/1.4 ui-monospace,monospace }
 .wv-menu input[type=range] { width:120px; accent-color:var(--wv-accent) }
 .wv-menu input[type=color] { width:32px; height:26px; border:1px solid var(--wv-line); border-radius:6px; background:transparent; padding:1px; cursor:pointer }
 .wv-menu-primary { width:100%; background:var(--wv-accent)!important; color:var(--wv-accent-ink)!important; font-weight:700!important }
+.wv-menu-brand { display:flex; align-items:center; justify-content:center; gap:6px; margin-top:4px; padding:8px 6px 2px; border-top:1px solid var(--wv-line); color:inherit; text-decoration:none; font:600 12px/1 system-ui,sans-serif; opacity:.72; transition:opacity .12s }
+.wv-menu-brand:hover { opacity:1 }
 #wv-guide { background:var(--wv-surface); color:var(--wv-ink); border:1px solid var(--wv-line); border-radius:14px; padding:18px 20px; width:min(420px,calc(100vw - 32px)); box-shadow:0 20px 50px rgba(0,0,0,0.55) }
 #wv-guide::backdrop { background:rgba(5,9,18,0.65); backdrop-filter:blur(3px) }
 #wv-guide h2 { margin:0 0 12px; font:700 16px/1.3 system-ui,sans-serif; display:flex; align-items:center; justify-content:space-between }
@@ -210,6 +216,7 @@ interface ActiveAudioSource {
   clip: WebVideoAudioClip;
   source: AudioBufferSourceNode;
   gain: GainNode;
+  panner?: StereoPannerNode;
 }
 
 export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
@@ -242,6 +249,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     if (!isWebVideoManifest(data)) {
       throw new Error('Manifest is not a valid WebVideo 1.0 document');
     }
+    validateVisualParentGraph(data.visuals);
     return data;
   }
 
@@ -344,9 +352,10 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       <label><input id="wv-music-mute" type="checkbox"> <span>Mute music</span></label>
     </div>
     <div id="wv-share-menu" class="wv-menu" hidden>
+      <label>Chapter <select id="wv-share-chapter" aria-label="Share chapter" hidden></select></label>
       <label><input id="wv-share-time" type="checkbox"> <span id="wv-share-time-label">Start at 0:00</span></label>
-      <label><input id="wv-share-panel" type="checkbox"> <span id="wv-share-panel-label">Companion</span></label>
-      <label><input id="wv-share-captions" type="checkbox"> <span id="wv-share-captions-label">Captions</span></label>
+      <label><input id="wv-share-panel" type="checkbox"> <span>Open companion</span></label>
+      <label id="wv-share-captions-row"><input id="wv-share-captions" type="checkbox"> <span>Enable captions</span></label>
       <label>Cut <select id="wv-share-cut" aria-label="Share cut" hidden></select></label>
       <input id="wv-share-url" type="text" readonly aria-label="Shareable URL">
       <button id="wv-share-copy" class="wv-menu-primary" type="button">Copy link</button>
@@ -357,6 +366,10 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       <label>Theme <select id="wv-theme-select"><option value="dark">Dark</option><option value="light">Light</option></select></label>
       <label>Accent <input id="wv-accent-input" type="color" value="#60a5fa" aria-label="Accent color"></label>
       <button id="wv-guide-btn" type="button">Keyboard shortcuts (?)</button>
+      <a class="wv-menu-brand" href="https://webvideo.dev/" target="_blank" rel="noopener noreferrer" aria-label="WebVideo">
+        <svg viewBox="0 0 160 100" width="18" height="11" aria-hidden="true"><path fill="#2563EB" d="M2 50 43 9 56 22 28 50 56 78 43 91Z M158 50 117 9 104 22 132 50 104 78 117 91Z"/><path fill="#00A572" d="M64 19 115 50 64 81Z"/></svg>
+        <span>WebVideo</span>
+      </a>
     </div>
   </footer>
   <dialog id="wv-guide" aria-label="Keyboard shortcuts">
@@ -411,12 +424,12 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   const fsStageBtn = root.querySelector('#wv-fs-stage-btn') as HTMLButtonElement;
   const fsBtn = root.querySelector('#wv-fs-btn') as HTMLButtonElement;
   const shareMenu = root.querySelector('#wv-share-menu') as HTMLElement;
+  const shareChapterSelect = root.querySelector('#wv-share-chapter') as HTMLSelectElement;
   const shareTimeCheck = root.querySelector('#wv-share-time') as HTMLInputElement;
   const shareTimeLabel = root.querySelector('#wv-share-time-label') as HTMLElement;
   const sharePanelCheck = root.querySelector('#wv-share-panel') as HTMLInputElement;
-  const sharePanelLabel = root.querySelector('#wv-share-panel-label') as HTMLElement;
+  const shareCaptionsRow = root.querySelector('#wv-share-captions-row') as HTMLElement;
   const shareCaptionsCheck = root.querySelector('#wv-share-captions') as HTMLInputElement;
-  const shareCaptionsLabel = root.querySelector('#wv-share-captions-label') as HTMLElement;
   const shareCutSelect = root.querySelector('#wv-share-cut') as HTMLSelectElement;
   const shareUrlInput = root.querySelector('#wv-share-url') as HTMLInputElement;
   const shareCopyBtn = root.querySelector('#wv-share-copy') as HTMLButtonElement;
@@ -576,6 +589,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       try { active.source.stop(); } catch { /* ignore */ }
       active.source.disconnect();
       active.gain.disconnect();
+      active.panner?.disconnect();
     }
     activeAudioSources.clear();
     if (soundtrackSource) {
@@ -632,10 +646,12 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
           try { existing.source.stop(); } catch { /* ignore */ }
           existing.source.disconnect();
           existing.gain.disconnect();
+          existing.panner?.disconnect();
           activeAudioSources.delete(clip.id);
         }
         continue;
       }
+      const targetClipGain = evaluateAudioClipGain(clip, nowMs);
       if (!existing) {
         const buf = audioBufferCache.get(assetUrl(clip.src));
         if (!buf) continue;
@@ -645,9 +661,18 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
         src.buffer = buf;
         src.playbackRate.value = playbackRate;
         const gain = ctx.createGain();
-        gain.gain.value = clamp(clip.volume ?? 1, 0, 2);
+        gain.gain.value = targetClipGain;
         src.connect(gain);
-        gain.connect(masterGain);
+        const panValue = evaluateAudioClipPan(clip);
+        let panner: StereoPannerNode | undefined;
+        if (panValue !== 0 && typeof ctx.createStereoPanner === 'function') {
+          panner = ctx.createStereoPanner();
+          panner.pan.value = panValue;
+          gain.connect(panner);
+          panner.connect(masterGain);
+        } else {
+          gain.connect(masterGain);
+        }
         const remainingSec = Math.max(0.01, (clip.end_ms - nowMs) / 1000);
         src.start(0, Math.max(0, offsetSec), remainingSec);
         src.onended = () => {
@@ -655,9 +680,10 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
             activeAudioSources.delete(clip.id);
           }
         };
-        activeAudioSources.set(clip.id, { clip, source: src, gain });
+        activeAudioSources.set(clip.id, { clip, source: src, gain, panner });
       } else {
         existing.source.playbackRate.value = playbackRate;
+        existing.gain.gain.setTargetAtTime(targetClipGain, ctx.currentTime, 0.015);
       }
     }
 
@@ -757,6 +783,15 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   if (query.tab) companion.setTab(query.tab as CompanionTab);
 
   // Stage sizing (aspect-ratio preserved)
+  let resizeRafId: number | undefined;
+  function scheduleResize(): void {
+    if (resizeRafId !== undefined) return;
+    resizeRafId = requestAnimationFrame(() => {
+      resizeRafId = undefined;
+      resizeStage();
+    });
+  }
+
   function resizeStage(): void {
     const rect = stageWrap.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
@@ -767,22 +802,35 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       h = rect.height;
       w = h * aspect;
     }
-    stagePxW = Math.max(1, Math.round(w));
-    stagePxH = Math.max(1, Math.round(h));
+    const nextW = Math.max(1, Math.round(w));
+    const nextH = Math.max(1, Math.round(h));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const nextCw = Math.max(1, Math.round(nextW * dpr));
+    const nextCh = Math.max(1, Math.round(nextH * dpr));
+    const initialized = Boolean(stageEl.style.width && stageEl.style.height);
+    const sizeChanged = nextW !== stagePxW || nextH !== stagePxH;
+    const canvasChanged = stageEffectsCanvas.width !== nextCw || stageEffectsCanvas.height !== nextCh;
+    if (initialized && !sizeChanged && !canvasChanged) return;
+
+    stagePxW = nextW;
+    stagePxH = nextH;
     stageEl.style.width = `${stagePxW}px`;
     stageEl.style.height = `${stagePxH}px`;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    stageEffectsCanvas.width = Math.round(stagePxW * dpr);
-    stageEffectsCanvas.height = Math.round(stagePxH * dpr);
-    for (const entry of htmlPool) {
-      if (entry.loaded && entry.assignedVisualId) {
-        requestHtmlMeasurements(entry, entry.assignedVisualId);
+    if (canvasChanged) {
+      stageEffectsCanvas.width = nextCw;
+      stageEffectsCanvas.height = nextCh;
+    }
+    if (sizeChanged) {
+      for (const entry of htmlPool) {
+        if (entry.loaded && entry.assignedVisualId) {
+          requestHtmlMeasurements(entry, entry.assignedVisualId);
+        }
       }
     }
     renderFrame(elapsedMs, false);
   }
 
-  const ro = new ResizeObserver(resizeStage);
+  const ro = new ResizeObserver(scheduleResize);
   ro.observe(stageWrap);
 
   function applyAccent(): void {
@@ -962,6 +1010,8 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
 
     const effectCanvas = document.createElement('canvas');
     effectCanvas.className = 'wv-effect-canvas';
+    effectCanvas.width = 1;
+    effectCanvas.height = 1;
     effectCanvas.style.zIndex = String(z);
     effectCanvas.style.display = 'none';
 
@@ -971,7 +1021,16 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     return { wrapper, effectCanvas };
   }
 
+  const visualsById = new Map<string, WebVideoVisual>();
+  const visualsWithEffects = new Set<string>();
+
   function buildLayers(): void {
+    visualsById.clear();
+    visualsWithEffects.clear();
+    for (const v of manifest.visuals) visualsById.set(v.id, v);
+    for (const eff of manifest.effects ?? []) {
+      if (eff.visual) visualsWithEffects.add(eff.visual);
+    }
     // Clear previous layers (e.g. on locale switch)
     for (const item of htmlPool) {
       item.wrapper.remove();
@@ -1159,11 +1218,12 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       ccBtn.setAttribute('aria-pressed', captionsEnabled ? 'true' : 'false');
     }
 
-    // Cuts selector (rendered inside Companion -> Chapters tab & Share menu)
+    // Chapters & Cuts selectors in Share menu
     const cuts = manifest.cuts ?? [];
     activeCut = query.cut ? cuts.find(c => c.id === query.cut) : undefined;
     activeCutIntervals = resolveCutIntervals(manifest.chapters, activeCut);
     companion.setCuts(cuts, activeCut?.id);
+    shareCaptionsRow.hidden = (manifest.captions ?? []).length === 0;
     shareCutSelect.hidden = cuts.length === 0;
     shareCutSelect.innerHTML = '';
     if (cuts.length > 0) {
@@ -1179,6 +1239,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       }
       shareCutSelect.value = activeCut?.id ?? '';
     }
+    populateShareChapters(activeCut);
 
     // Locales selector
     const locales = manifest.locales ?? [];
@@ -1205,7 +1266,8 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     nowMs: number,
     innerCrop?: HTMLDivElement,
   ): void {
-    const st = evaluateVisualState(visual, nowMs);
+    const stageAspect = manifest.viewport.width / manifest.viewport.height;
+    const st = evaluateVisualState(visual, nowMs, visualsById, stageAspect);
     const leftPx = (st.box.x + st.offsetX) * stagePxW;
     const topPx = (st.box.y + st.offsetY) * stagePxH;
     const widthPx = st.box.width * stagePxW;
@@ -1218,6 +1280,11 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     }
     const z = visual.z ?? 0;
 
+    const styleRec = wrapper.style as unknown as Record<string, string>;
+    const setIfChanged = (rec: Record<string, string>, prop: string, val: string): void => {
+      if (rec[prop] !== val) rec[prop] = val;
+    };
+
     wrapper.style.display = 'block';
     wrapper.style.zIndex = String(z);
     wrapper.style.left = `${leftPx}px`;
@@ -1228,6 +1295,49 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     wrapper.style.borderRadius = `${radiusPx}px`;
     wrapper.style.background = visual.background ?? 'transparent';
     wrapper.classList.toggle('wv-shadow', Boolean(visual.shadow));
+    setIfChanged(styleRec, 'mixBlendMode', visual.blend && visual.blend !== 'normal' ? visual.blend : '');
+
+    // Filter (keyframed/transition blur + static layer filter)
+    const filters: string[] = [];
+    if (st.blur > 0.001) filters.push(`blur(${st.blur.toFixed(2)}px)`);
+    if (visual.filter?.brightness !== undefined && visual.filter.brightness !== 1) {
+      filters.push(`brightness(${visual.filter.brightness})`);
+    }
+    if (visual.filter?.contrast !== undefined && visual.filter.contrast !== 1) {
+      filters.push(`contrast(${visual.filter.contrast})`);
+    }
+    if (visual.filter?.saturate !== undefined && visual.filter.saturate !== 1) {
+      filters.push(`saturate(${visual.filter.saturate})`);
+    }
+    if (visual.filter?.grayscale !== undefined && visual.filter.grayscale > 0) {
+      filters.push(`grayscale(${visual.filter.grayscale})`);
+    }
+    setIfChanged(styleRec, 'filter', filters.length > 0 ? filters.join(' ') : '');
+
+    // Backdrop blur (frosted-glass callouts / HUD layers)
+    const bf = visual.backdrop_blur !== undefined && visual.backdrop_blur > 0 ? `blur(${visual.backdrop_blur}px)` : '';
+    setIfChanged(styleRec, 'backdropFilter', bf);
+    setIfChanged(styleRec, 'webkitBackdropFilter', bf);
+
+    // Wipe transition clip-path
+    const clipCss = st.clipInset
+      ? `inset(${(st.clipInset.top * 100).toFixed(3)}% ${(st.clipInset.right * 100).toFixed(3)}% ${(st.clipInset.bottom * 100).toFixed(3)}% ${(st.clipInset.left * 100).toFixed(3)}%)`
+      : '';
+    setIfChanged(styleRec, 'clipPath', clipCss);
+
+    // Layer mask (radial, linear, or SVG)
+    const maskCss = formatMaskCss(visual.mask, assetUrl);
+    setIfChanged(styleRec, 'maskImage', maskCss);
+    setIfChanged(styleRec, 'webkitMaskImage', maskCss);
+    const maskSize = maskCss ? '100% 100%' : '';
+    const maskRepeat = maskCss ? 'no-repeat' : '';
+    const maskPos = maskCss ? 'center' : '';
+    setIfChanged(styleRec, 'maskSize', maskSize);
+    setIfChanged(styleRec, 'webkitMaskSize', maskSize);
+    setIfChanged(styleRec, 'maskRepeat', maskRepeat);
+    setIfChanged(styleRec, 'webkitMaskRepeat', maskRepeat);
+    setIfChanged(styleRec, 'maskPosition', maskPos);
+    setIfChanged(styleRec, 'webkitMaskPosition', maskPos);
 
     const transforms: string[] = [];
     if (st.scale !== 1) transforms.push(`scale(${st.scale})`);
@@ -1245,20 +1355,24 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       }
     }
 
-    // Match bound effect canvas geometry
-    effectCanvas.style.zIndex = String(z);
-    effectCanvas.style.left = `${leftPx}px`;
-    effectCanvas.style.top = `${topPx}px`;
-    effectCanvas.style.width = `${widthPx}px`;
-    effectCanvas.style.height = `${heightPx}px`;
-    effectCanvas.style.opacity = String(st.opacity);
-    effectCanvas.style.transform = wrapper.style.transform;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const cw = Math.max(1, Math.round(widthPx * dpr));
-    const ch = Math.max(1, Math.round(heightPx * dpr));
-    if (effectCanvas.width !== cw || effectCanvas.height !== ch) {
-      effectCanvas.width = cw;
-      effectCanvas.height = ch;
+    // Match bound effect canvas geometry only for layers that have bound effects
+    if (visualsWithEffects.has(visual.id)) {
+      const effStyleRec = effectCanvas.style as unknown as Record<string, string>;
+      effectCanvas.style.zIndex = String(z);
+      effectCanvas.style.left = `${leftPx}px`;
+      effectCanvas.style.top = `${topPx}px`;
+      effectCanvas.style.width = `${widthPx}px`;
+      effectCanvas.style.height = `${heightPx}px`;
+      effectCanvas.style.opacity = String(st.opacity);
+      effectCanvas.style.transform = wrapper.style.transform;
+      setIfChanged(effStyleRec, 'clipPath', clipCss);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cw = Math.max(1, Math.round(widthPx * dpr));
+      const ch = Math.max(1, Math.round(heightPx * dpr));
+      if (effectCanvas.width !== cw || effectCanvas.height !== ch) {
+        effectCanvas.width = cw;
+        effectCanvas.height = ch;
+      }
     }
   }
 
@@ -1302,18 +1416,20 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       const list = vid ? (byVisual.get(vid) ?? []) : [];
       const hasActive = list.some(e => nowMs >= e.start_ms && nowMs < e.end_ms);
       entry.effectCanvas.style.display = hasActive ? 'block' : 'none';
+      if (!hasActive) continue;
       const ctx = entry.effectCanvas.getContext('2d');
       if (ctx) {
-        paintWebVideoEffects(ctx, entry.effectCanvas.width, entry.effectCanvas.height, hasActive ? list : [], nowMs, resolveGeometry);
+        paintWebVideoEffects(ctx, entry.effectCanvas.width, entry.effectCanvas.height, list, nowMs, resolveGeometry);
       }
     }
     for (const [vid, item] of mediaLayers.entries()) {
       const list = byVisual.get(vid) ?? [];
       const hasActive = list.some(e => nowMs >= e.start_ms && nowMs < e.end_ms) && item.wrapper.style.display !== 'none';
       item.effectCanvas.style.display = hasActive ? 'block' : 'none';
+      if (!hasActive) continue;
       const ctx = item.effectCanvas.getContext('2d');
       if (ctx) {
-        paintWebVideoEffects(ctx, item.effectCanvas.width, item.effectCanvas.height, hasActive ? list : [], nowMs, resolveGeometry);
+        paintWebVideoEffects(ctx, item.effectCanvas.width, item.effectCanvas.height, list, nowMs, resolveGeometry);
       }
     }
   }
@@ -1376,12 +1492,12 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       // Compute position from target box (in visual or stage coords)
       let box: NormalizedBox = inter.target?.box ?? { x: 0.5, y: 0.5, width: 0, height: 0 };
       if (inter.visual) {
-        const vis = manifest.visuals.find(v => v.id === inter.visual);
+        const vis = visualsById.get(inter.visual);
         if (vis) {
-          const vs = evaluateVisualState(vis, nowMs);
+          const vs = evaluateVisualState(vis, nowMs, visualsById, manifest.viewport.width / manifest.viewport.height);
           box = {
-            x: vs.box.x + box.x * vs.box.width,
-            y: vs.box.y + box.y * vs.box.height,
+            x: vs.box.x + vs.offsetX + box.x * vs.box.width,
+            y: vs.box.y + vs.offsetY + box.y * vs.box.height,
             width: box.width * vs.box.width,
             height: box.height * vs.box.height,
           };
@@ -1465,15 +1581,16 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     const visualNowMs = nowMs >= endBoundary ? Math.max(0, endBoundary - 1) : nowMs;
 
     // 1. Stage camera
-    const cam = evaluateCamera(manifest.camera, visualNowMs, move => {
+    const stageAspect = manifest.viewport.width / manifest.viewport.height;
+    const cam = evaluateCamera(manifest.camera, visualNowMs, (move, atMs) => {
       if (move.target?.box) {
         if (move.visual) {
-          const vis = manifest.visuals.find(v => v.id === move.visual);
+          const vis = visualsById.get(move.visual);
           if (vis) {
-            const vs = evaluateVisualState(vis, visualNowMs);
+            const vs = evaluateVisualState(vis, atMs, visualsById, stageAspect);
             return {
-              x: vs.box.x + move.target.box.x * vs.box.width,
-              y: vs.box.y + move.target.box.y * vs.box.height,
+              x: vs.box.x + vs.offsetX + move.target.box.x * vs.box.width,
+              y: vs.box.y + vs.offsetY + move.target.box.y * vs.box.height,
               width: move.target.box.width * vs.box.width,
               height: move.target.box.height * vs.box.height,
             };
@@ -1860,63 +1977,114 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   langSelect.addEventListener('change', () => void switchLocale(langSelect.value));
   panelBtn.addEventListener('click', () => setPanelOpen(!workspace.classList.contains('panel-open')));
 
+  let fullscreenBusy = false;
+  let fullscreenBusyTimer: number | undefined;
+  const clearFullscreenBusy = (): void => {
+    fullscreenBusy = false;
+    if (fullscreenBusyTimer !== undefined) {
+      clearTimeout(fullscreenBusyTimer);
+      fullscreenBusyTimer = undefined;
+    }
+  };
+  const runFullscreenOp = (fn: (() => Promise<void> | void) | undefined): Promise<void> => {
+    if (!fn) return Promise.resolve();
+    try {
+      const res = fn();
+      if (res && typeof (res as Promise<void>).then === 'function') {
+        return (res as Promise<void>).catch(() => {});
+      }
+    } catch { /* ignore */ }
+    return Promise.resolve();
+  };
   const toggleFullscreenTarget = (target: HTMLElement): void => {
-    const doc = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => Promise<void> };
-    const el = target as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> };
+    if (fullscreenBusy) return;
+    const doc = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => Promise<void> | void };
+    const el = target as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
     const active = doc.fullscreenElement ?? doc.webkitFullscreenElement;
+    const exitFn = doc.exitFullscreen ? () => doc.exitFullscreen() : doc.webkitExitFullscreen ? () => doc.webkitExitFullscreen!() : undefined;
+    const enterFn = el.requestFullscreen ? () => el.requestFullscreen() : el.webkitRequestFullscreen ? () => el.webkitRequestFullscreen!() : undefined;
+    fullscreenBusy = true;
+    fullscreenBusyTimer = window.setTimeout(clearFullscreenBusy, 600);
     if (active === target) {
-      (doc.exitFullscreen ? doc.exitFullscreen() : doc.webkitExitFullscreen?.())?.catch(() => {});
+      void runFullscreenOp(exitFn);
     } else if (active) {
-      (doc.exitFullscreen ? doc.exitFullscreen() : doc.webkitExitFullscreen?.())?.then(() => {
-        (el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen?.())?.catch(() => {});
-      }).catch(() => {});
+      // On WebKit/iPadOS, exiting fullscreen first avoids re-entrant fullscreen deadlocks
+      if (typeof doc.exitFullscreen === 'function' && typeof el.requestFullscreen === 'function') {
+        void runFullscreenOp(exitFn).then(() => runFullscreenOp(enterFn));
+      } else {
+        void runFullscreenOp(exitFn);
+      }
     } else {
-      (el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen?.())?.catch(() => {});
+      void runFullscreenOp(enterFn);
     }
   };
   fsBtn.addEventListener('click', () => toggleFullscreenTarget(root));
   fsStageBtn.addEventListener('click', () => toggleFullscreenTarget(stageWrap));
   const syncFullscreenButtons = (): void => {
+    clearFullscreenBusy();
     const doc = document as Document & { webkitFullscreenElement?: Element };
     const active = doc.fullscreenElement ?? doc.webkitFullscreenElement;
     fsBtn.classList.toggle('alt', active === root);
     fsStageBtn.classList.toggle('alt', active === stageWrap);
-    requestAnimationFrame(resizeStage);
+    scheduleResize();
+    window.setTimeout(scheduleResize, 120);
   };
   document.addEventListener('fullscreenchange', syncFullscreenButtons);
   document.addEventListener('webkitfullscreenchange', syncFullscreenButtons);
+
+  function populateShareChapters(cut: WebVideoCut | undefined): void {
+    const allChapters = manifest.chapters ?? [];
+    const allowed = cut ? allChapters.filter(ch => cut.chapters.includes(ch.id)) : allChapters;
+    const prev = shareChapterSelect.value;
+    shareChapterSelect.hidden = allowed.length === 0;
+    shareChapterSelect.innerHTML = '';
+    if (allowed.length === 0) return;
+    const startOpt = document.createElement('option');
+    startOpt.value = '';
+    startOpt.textContent = 'Beginning';
+    shareChapterSelect.appendChild(startOpt);
+    for (const ch of allowed) {
+      const opt = document.createElement('option');
+      opt.value = ch.id;
+      opt.textContent = `${ch.index}. ${ch.title}`;
+      shareChapterSelect.appendChild(opt);
+    }
+    shareChapterSelect.value = allowed.some(ch => ch.id === prev) ? prev : '';
+  }
+
+  function isTimeInCut(timeMs: number, cut: WebVideoCut | undefined): boolean {
+    if (!cut) return true;
+    return resolveCutIntervals(manifest.chapters, cut).some(seg => timeMs >= seg.startMs && timeMs < seg.endMs);
+  }
 
   function updateShareUrl(): void {
     const u = new URL(location.href);
     const sec = Math.floor(elapsedMs / 1000);
     shareTimeLabel.textContent = `Start at ${formatTimeMs(elapsedMs)}`;
-    const panelOpenNow = workspace.classList.contains('panel-open');
-    const tabNow = companion.getTab();
-    sharePanelLabel.textContent = panelOpenNow ? `Companion (Open · ${tabNow})` : 'Companion (Closed)';
-    shareCaptionsLabel.textContent = captionsEnabled ? 'Captions (On)' : 'Captions (Off)';
 
     const chosenCutId = shareCutSelect.hidden ? '' : shareCutSelect.value;
     const chosenCut = chosenCutId ? (manifest.cuts ?? []).find(c => c.id === chosenCutId) : undefined;
-    const chapterInCut = !chosenCut || (lastChapterId ? chosenCut.chapters.includes(lastChapterId) : false);
+    const chosenChapterId = shareChapterSelect.hidden ? '' : shareChapterSelect.value;
+    const chapterInCut = !chosenCut || (chosenChapterId ? chosenCut.chapters.includes(chosenChapterId) : true);
+    const timeInCut = isTimeInCut(elapsedMs, chosenCut);
 
-    if (lastChapterId && chapterInCut) u.searchParams.set('chapter', lastChapterId);
+    if (chosenChapterId && chapterInCut) u.searchParams.set('chapter', chosenChapterId);
     else u.searchParams.delete('chapter');
 
-    const activeCh = companion.getActiveChapter();
-    const atChapterStart = activeCh && Math.abs(elapsedMs - activeCh.start_ms) < 1000;
-    if (shareTimeCheck.checked && sec > 0 && !atChapterStart && chapterInCut) u.searchParams.set('t', String(sec));
+    if (shareTimeCheck.checked && sec > 0 && timeInCut) u.searchParams.set('t', String(sec));
     else u.searchParams.delete('t');
 
     if (sharePanelCheck.checked) {
-      u.searchParams.set('panel', panelOpenNow ? '1' : '0');
-      if (panelOpenNow && tabNow !== 'all') u.searchParams.set('tab', tabNow);
+      u.searchParams.set('panel', '1');
+      const tabNow = companion.getTab();
+      if (tabNow !== 'all') u.searchParams.set('tab', tabNow);
       else u.searchParams.delete('tab');
     } else {
       u.searchParams.delete('panel');
       u.searchParams.delete('tab');
     }
 
-    if (shareCaptionsCheck.checked) u.searchParams.set('captions', captionsEnabled ? '1' : '0');
+    if (!shareCaptionsRow.hidden && shareCaptionsCheck.checked) u.searchParams.set('captions', '1');
     else u.searchParams.delete('captions');
 
     if (chosenCut) u.searchParams.set('cut', chosenCut.id);
@@ -1932,15 +2100,32 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     shareMenu.hidden = nextHidden;
     shareBtn.setAttribute('aria-expanded', nextHidden ? 'false' : 'true');
     if (!shareMenu.hidden) {
-      shareTimeCheck.checked = elapsedMs >= 1000;
       shareCutSelect.value = activeCut?.id ?? '';
+      populateShareChapters(activeCut);
+      shareChapterSelect.value = lastChapterId && (!activeCut || activeCut.chapters.includes(lastChapterId)) ? lastChapterId : '';
+      shareTimeCheck.checked = elapsedMs >= 1000 && isTimeInCut(elapsedMs, activeCut);
+      sharePanelCheck.checked = workspace.classList.contains('panel-open');
+      shareCaptionsCheck.checked = captionsEnabled;
       updateShareUrl();
     }
+  });
+  shareChapterSelect.addEventListener('change', () => {
+    if (shareChapterSelect.value !== (lastChapterId ?? '')) {
+      shareTimeCheck.checked = false;
+    }
+    updateShareUrl();
   });
   shareTimeCheck.addEventListener('change', updateShareUrl);
   sharePanelCheck.addEventListener('change', updateShareUrl);
   shareCaptionsCheck.addEventListener('change', updateShareUrl);
-  shareCutSelect.addEventListener('change', updateShareUrl);
+  shareCutSelect.addEventListener('change', () => {
+    const chosenCut = shareCutSelect.value ? (manifest.cuts ?? []).find(c => c.id === shareCutSelect.value) : undefined;
+    populateShareChapters(chosenCut);
+    if (!isTimeInCut(elapsedMs, chosenCut) || shareCutSelect.value !== (activeCut?.id ?? '')) {
+      shareTimeCheck.checked = false;
+    }
+    updateShareUrl();
+  });
   shareUrlInput.addEventListener('click', () => shareUrlInput.select());
   shareCopyBtn.addEventListener('click', () => {
     void copyText(shareUrlInput.value).then(ok => {
