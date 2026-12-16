@@ -13,7 +13,7 @@ const DEFAULT_DESCRIPTION = 'An open, browser-native JSON format and player for 
 export default defineConfig({
   lang: 'en',
   title: 'WebVideo',
-  srcExclude: ['README.md'],
+  srcExclude: ['**/README.md', 'public/**'],
   description: DEFAULT_DESCRIPTION,
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/logo-light.svg', media: '(prefers-color-scheme: light)' }],
