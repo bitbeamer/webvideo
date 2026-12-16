@@ -38,6 +38,12 @@
   .dot.locked {
     background: #10b981; box-shadow: 0 0 12px #10b981;
   }
+  .dot.blast {
+    background: #fb7185; box-shadow: 0 0 14px #fb7185;
+  }
+  .dot.ascent {
+    background: #38bdf8; box-shadow: 0 0 14px #38bdf8;
+  }
   .bottom-row {
     display: flex; justify-content: space-between; align-items: flex-end;
     font-size: 11px; letter-spacing: 1.6px; color: rgba(148, 163, 184, 0.78);
@@ -50,10 +56,35 @@
     height: 100%; width: 0%;
     background: linear-gradient(90deg, #f59e0b, #60a5fa, #10b981);
   }
+  .prompt-banner {
+    position: fixed; left: 0; right: 0; top: 55%;
+    transform: translateY(-50%);
+    text-align: center; pointer-events: none;
+    opacity: 0;
+  }
+  .prompt-banner span {
+    display: inline-block;
+    padding: 12px 32px; border-radius: 18px;
+    background: rgba(3, 7, 18, 0.82);
+    border: 1.5px solid rgba(96, 165, 250, 0.5);
+    box-shadow: 0 16px 42px rgba(0, 0, 0, 0.65);
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: clamp(26px, 3.6vw, 46px);
+    font-weight: 800; letter-spacing: 0.4px;
+    color: #f8fafc;
+    text-shadow: 0 0 24px rgba(96, 165, 250, 0.55);
+  }
+  .flash-overlay {
+    position: fixed; inset: 0; pointer-events: none;
+    background: radial-gradient(circle at 50% 48%, rgba(255, 252, 235, 1), rgba(251, 146, 60, 0.7) 45%, rgba(239, 68, 68, 0) 80%);
+    opacity: 0; mix-blend-mode: screen;
+  }
 </style>
 </head>
 <body>
 <canvas id="stage"></canvas>
+<div class="flash-overlay" id="flash-overlay"></div>
+<div class="prompt-banner" id="prompt-banner"><span>Do you like the video so far?</span></div>
 <div class="hud">
   <div class="top-row">
     <div class="pill"><span class="dot" id="status-dot"></span><span id="status-text">SWARM LAUNCH // 2,400 UNITS</span></div>
@@ -71,7 +102,7 @@
 <script type="module">
 import * as THREE from './three.module.min.js';
 
-const DURATION_MS = 20000;
+const DURATION_MS = 30000;
 const DRONE_COUNT = 2400;
 
 // Deterministic PRNG (Mulberry32) so every frame & reload is 100% identical
@@ -186,6 +217,65 @@ function buildFormationTargets() {
   return all.slice(0, DRONE_COUNT);
 }
 
+// Crisp geometric 3D Thumbs-Up formation for the "Yes, I like it" aurora finale
+function buildThumbsUpTargets() {
+  const W = 1000;
+  const H = 800;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d');
+
+  // --- Cuff / wrist block on the left (luminous blue #60a5fa) ---
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.roundRect(225, 370, 125, 295, 26);
+  ctx.fill();
+  const cuffPts = sampleGrid(ctx, W, H, 340, 0, [0.38, 0.72, 1.0]);
+
+  // --- Raised thumb + palm + 4 fingers on the right (radiant emerald-cyan & warm gold) ---
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#ffffff';
+  // Palm + upright thumb silhouette
+  ctx.beginPath();
+  ctx.moveTo(385, 385);
+  ctx.quadraticCurveTo(445, 345, 485, 225);
+  ctx.quadraticCurveTo(510, 130, 565, 130);
+  ctx.quadraticCurveTo(620, 130, 612, 225);
+  ctx.quadraticCurveTo(602, 295, 588, 345);
+  ctx.lineTo(728, 345);
+  ctx.quadraticCurveTo(785, 345, 785, 395);
+  ctx.quadraticCurveTo(785, 430, 765, 444);
+  ctx.quadraticCurveTo(788, 464, 780, 502);
+  ctx.quadraticCurveTo(772, 534, 750, 548);
+  ctx.quadraticCurveTo(768, 570, 756, 604);
+  ctx.quadraticCurveTo(745, 636, 718, 646);
+  ctx.quadraticCurveTo(726, 672, 695, 686);
+  ctx.lineTo(445, 686);
+  ctx.quadraticCurveTo(385, 686, 385, 628);
+  ctx.closePath();
+  ctx.fill();
+
+  // Crisp negative-space grooves between fingers so the silhouette reads unmistakably
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.fillStyle = '#000000';
+  ctx.beginPath();
+  ctx.roundRect(650, 428, 140, 14, 7);
+  ctx.roundRect(645, 514, 140, 14, 7);
+  ctx.roundRect(635, 598, 135, 14, 7);
+  ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+
+  const handPts = sampleGrid(ctx, W, H, 1500 - cuffPts.length, 1, [0.10, 0.92, 0.65]);
+  const all = [...cuffPts, ...handPts];
+  while (all.length < DRONE_COUNT) {
+    const src = all[all.length % Math.max(1, cuffPts.length + handPts.length)];
+    all.push({ ...src });
+  }
+  return all.slice(0, DRONE_COUNT);
+}
+
 // Evenly spaced grid sampling (no random gaps/clumps in letterforms!)
 function sampleGrid(ctx, W, H, targetCount, group, rgb) {
   const img = ctx.getImageData(0, 0, W, H).data;
@@ -260,6 +350,34 @@ grid.material.transparent = true;
 grid.material.opacity = 0.55;
 scene.add(grid);
 
+// Three tilted 3D shockwave rings (thermonuclear Nope detonation + golden celebration pulse)
+const shockColors = [0xffffff, 0xfb923c, 0xf43f5e];
+const shockRings = shockColors.map((hex, idx) => {
+  const mat = new THREE.MeshBasicMaterial({
+    color: hex,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  const mesh = new THREE.Mesh(new THREE.RingGeometry(0.78 + idx * 0.04, 1.0, 72), mat);
+  mesh.position.set(0, 7.2, 0.9);
+  mesh.visible = false;
+  scene.add(mesh);
+  return { mesh, mat };
+});
+
+// 6 Stadium Fireworks shells (for the "Yes, I like it" celebration, 900 drones = 150 per shell)
+const FIREWORK_SHELLS = [
+  { tBurst: 1.25, cx: -16, cy: 14.5, cz: -5, rgb: [1.0, 0.85, 0.25] }, // Solar Gold
+  { tBurst: 1.65, cx:  16, cy: 15.0, cz: -4, rgb: [0.98, 0.30, 0.78] }, // Neon Magenta
+  { tBurst: 2.05, cx: -12, cy:  4.0, cz: -7, rgb: [0.18, 0.90, 1.0] },  // Electric Cyan
+  { tBurst: 2.45, cx:  13, cy:  4.5, cz: -6, rgb: [0.15, 0.98, 0.62] }, // Radiant Emerald
+  { tBurst: 2.85, cx:  -2, cy: 18.0, cz: -8, rgb: [1.0, 0.45, 0.30] },  // Hot Coral
+  { tBurst: 3.25, cx:   4, cy: 16.5, cz: -5, rgb: [0.72, 0.45, 1.0] }   // Electric Violet
+];
+
 // Build drone data after fonts are ready
 let targets = [];
 let drones = [];
@@ -267,13 +385,15 @@ let geometry, material, points;
 
 function initDrones() {
   targets = buildFormationTargets();
+  const thumbTargets = buildThumbsUpTargets();
 
   const positions = new Float32Array(DRONE_COUNT * 3);
   const colors = new Float32Array(DRONE_COUNT * 3);
   const sizes = new Float32Array(DRONE_COUNT);
 
-  const side = Math.ceil(Math.sqrt(DRONE_COUNT)); // 40x40 grid
+  const side = Math.ceil(Math.sqrt(DRONE_COUNT)); // 49x49 grid
   drones = targets.map((t, i) => {
+    const th = thumbTargets[i];
     const gx = ((i % side) - side / 2) * 1.15;
     const gz = (Math.floor(i / side) - side / 2) * 1.15;
     const distFromCenter = Math.hypot(gx, gz) / (side * 0.65);
@@ -283,11 +403,36 @@ function initDrones() {
     const orbitY = -4 + rand() * 20;
     const phase = rand() * Math.PI * 2;
     const delay = distFromCenter * 0.35 + rand() * 0.15;
+    // Deterministic 3D supernova explosion vector (some rocket past camera!)
+    const bTheta = rand() * Math.PI * 2;
+    const bPhi = Math.acos(2 * rand() - 1);
+    const bSpeed = 16 + Math.pow(rand(), 0.65) * 44;
+    const bx = Math.sin(bPhi) * Math.cos(bTheta) * bSpeed;
+    const by = Math.cos(bPhi) * bSpeed * 0.85 + 7.0;
+    const bz = Math.sin(bPhi) * Math.sin(bTheta) * bSpeed + (i % 7 === 0 ? 18 : 0);
+    // Secondary cluster detonation group (0 = main, 1 = 2.40s burst, 2 = 2.95s burst)
+    const secGroup = i % 10 === 0 ? 1 : i % 10 === 5 ? 2 : 0;
+    // Firework shell assignment for Yes ending (drones 1500..2399 = 6 shells x 150 drones)
+    const isFirework = i >= 1500;
+    const fwShell = isFirework ? Math.floor((i - 1500) / 150) % FIREWORK_SHELLS.length : -1;
+    const fwTheta = rand() * Math.PI * 2;
+    const fwPhi = Math.acos(2 * rand() - 1);
+    const fwSpd = 5.5 + rand() * 8.5;
+    const fwx = Math.sin(fwPhi) * Math.cos(fwTheta) * fwSpd;
+    const fwy = Math.cos(fwPhi) * fwSpd;
+    const fwz = Math.sin(fwPhi) * Math.sin(fwTheta) * fwSpd;
+    // Volumetric 3D thickness for the rotating Thumbs-Up
+    const thumbDepth = (i % 2 === 0 ? 1 : -1) * (0.45 + rand() * 1.05);
+    const lane = i % 4;
     return {
       gx, gy: -11.3, gz,
       ring, baseAngle, orbitRadius, orbitY,
       phase, delay,
+      bx, by, bz, secGroup, lane,
+      isFirework, fwShell, fwx, fwy, fwz,
       tx: t.x, ty: t.y, tz: t.z,
+      ux: th.x * 0.74, uy: th.y + 0.5, uz: thumbDepth,
+      ur: th.r, ug: th.g, ub: th.b,
       group: t.group,
       tr: t.r, tg: t.g, tb: t.b
     };
@@ -342,15 +487,292 @@ const altReadout = document.getElementById('alt-readout');
 const phaseLabel = document.getElementById('phase-label');
 const phaseFill = document.getElementById('phase-fill');
 const clockReadout = document.getElementById('clock-readout');
+const promptBanner = document.getElementById('prompt-banner');
+const flashOverlay = document.getElementById('flash-overlay');
+
+function setCameraFov(fov) {
+  if (Math.abs(camera.fov - fov) > 0.05) {
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+  }
+}
 
 function renderAt(elapsedMs) {
   if (!geometry) return;
   const ms = Math.max(0, Math.min(DURATION_MS, elapsedMs));
-  const t = ms / 1000; // 0..20 seconds
+  const t = ms / 1000; // 0..30s (0..20s show, 20..25s Nope Meltdown, 25..30s Yes Mega Celebration)
 
   const posArr = geometry.attributes.position.array;
   const colArr = geometry.attributes.aColor.array;
   const sizeArr = geometry.attributes.aSize.array;
+
+  statusDot.classList.remove('locked', 'blast', 'ascent');
+  flashOverlay.style.opacity = '0';
+  for (const sr of shockRings) sr.mesh.visible = false;
+  setCameraFov(48);
+
+  // Show large "Do you like this video?" banner right above the choice buttons at 19.45s..19.95s
+  const showPrompt = t >= 19.45 && t < 19.95;
+  promptBanner.style.opacity = showPrompt ? String(smoothstep(19.45, 19.6, t)) : '0';
+
+  if (t >= 20.0 && t < 25.0) {
+    // === ENDING A ("Nope"): GLITCH MELTDOWN -> SINGULARITY -> TRIPLE-SHOCKWAVE THERMONUCLEAR BLAST ===
+    const lt = t - 20.0; // 0..5s
+    const glitchEnd = 0.90;
+    const blastT = 1.70;
+    const coreX = 0, coreY = 7.2, coreZ = 0.9;
+
+    // Screen flash & 3 tilted 3D shockwave rings on detonation at 1.70s!
+    if (lt >= blastT) {
+      const dt = lt - blastT;
+      flashOverlay.style.opacity = String(Math.max(0, 0.92 * Math.exp(-dt * 5.8)));
+      shockRings.forEach((sr, idx) => {
+        const rdt = dt - idx * 0.14;
+        if (rdt > 0) {
+          sr.mesh.visible = true;
+          const sc = 0.5 + Math.pow(rdt / 1.9, 0.68) * (46 + idx * 8);
+          sr.mesh.scale.set(sc, sc, 1);
+          sr.mesh.rotation.set(idx * 0.55 + rdt * 0.4, idx * 0.85, idx * 0.4);
+          sr.mat.opacity = Math.max(0, (0.95 - idx * 0.15) * Math.exp(-rdt * 1.85));
+        }
+      });
+    }
+
+    for (let i = 0; i < DRONE_COUNT; i++) {
+      const d = drones[i];
+      let x, y, z, r, g, b, sz;
+
+      if (lt < glitchEnd) {
+        // Violent red-alert glitch & jagged fault-line fracture
+        const gp = lt / glitchEnd;
+        const fault = d.tx > 0 ? 1 : -1;
+        const jitter = (0.35 + gp * 1.4) * Math.sin(lt * 58 + d.phase * 5);
+        x = d.tx + fault * gp * 2.2 + jitter;
+        y = d.ty + Math.cos(lt * 71 + d.phase * 7) * (0.25 + gp * 1.1);
+        z = d.tz + Math.sin(lt * 43 + d.phase) * gp * 2.5;
+
+        const strobe = Math.sin(lt * 42 + d.phase) > 0.1 ? 1 : 0.2;
+        r = 1.0 * strobe;
+        g = (0.08 + 0.55 * (1 - gp)) * strobe;
+        b = (0.12 + 0.45 * (1 - gp)) * strobe;
+        sz = (d.group === 2 ? 1.15 : 1.55) * (0.85 + 0.55 * strobe);
+      } else if (lt < blastT) {
+        // Gravitational black-hole singularity implosion!
+        const p = Math.pow((lt - glitchEnd) / (blastT - glitchEnd), 2.0);
+        const swirl = p * 5.2 * d.ring;
+        const dx = d.tx - coreX;
+        const dy = d.ty - coreY;
+        const dz = d.tz - coreZ;
+        const cosS = Math.cos(swirl), sinS = Math.sin(swirl);
+        x = coreX + (dx * cosS - dz * sinS) * (1 - p * 0.94);
+        y = coreY + dy * (1 - p * 0.94) + Math.sin(swirl * 2) * (1 - p) * 1.5;
+        z = coreZ + (dx * sinS + dz * cosS) * (1 - p * 0.94);
+
+        r = 1.0;
+        g = 0.25 + p * 0.75;
+        b = 0.15 + p * 0.85;
+        sz = 1.4 + p * 1.9;
+      } else {
+        // Thermonuclear blast + secondary cluster detonations + floor-bouncing embers!
+        const dt = lt - blastT;
+        const drag = (1 - Math.exp(-dt * 0.95)) / 0.95;
+        x = coreX + d.bx * drag;
+        y = coreY + d.by * drag - 0.5 * 7.8 * dt * dt;
+        z = coreZ + d.bz * drag;
+
+        // Secondary mid-air cluster explosions at 2.40s and 2.95s
+        if (d.secGroup > 0) {
+          const st = d.secGroup === 1 ? 2.40 : 2.95;
+          if (lt > st) {
+            const sdt = lt - st;
+            const sd = (1 - Math.exp(-sdt * 1.8)) / 1.8;
+            x += Math.cos(d.phase * 5) * 14 * sd;
+            y += Math.sin(d.phase * 7) * 12 * sd;
+            z += Math.sin(d.phase * 3) * 14 * sd;
+          }
+        }
+
+        // Bounce incandescent sparks off the launchpad floor (y = -11.3)!
+        if (y < -11.3) {
+          y = -11.3 + Math.abs(y + 11.3) * 0.42;
+        }
+
+        const flash = Math.exp(-dt * 4.5);
+        const heat = Math.exp(-dt * 0.72);
+        const emberFade = Math.max(0, 1 - smoothstep(2.0, 3.25, dt));
+        const twinkle = 0.6 + 0.4 * Math.sin(dt * 24.0 + d.phase);
+        r = Math.min(1, (1.0 * heat + 0.45) * emberFade * twinkle + flash);
+        g = Math.min(1, (0.48 * heat * heat + flash * 0.9) * emberFade * twinkle + flash * 0.95);
+        b = Math.min(1, (0.14 * heat + flash * 0.95) * emberFade * twinkle + flash * 0.8);
+        sz = (2.8 * flash + 1.65 * emberFade) * (0.7 + 0.35 * twinkle);
+      }
+
+      posArr[i * 3] = x;
+      posArr[i * 3 + 1] = y;
+      posArr[i * 3 + 2] = z;
+      colArr[i * 3] = r;
+      colArr[i * 3 + 1] = g;
+      colArr[i * 3 + 2] = b;
+      sizeArr[i] = sz;
+    }
+
+    geometry.attributes.position.needsUpdate = true;
+    geometry.attributes.aColor.needsUpdate = true;
+    geometry.attributes.aSize.needsUpdate = true;
+
+    let camX = 0, camY = 6.2, camZ = 34.1;
+    if (lt < glitchEnd) {
+      const sh = 0.45 * (lt / glitchEnd);
+      camX = Math.sin(lt * 75) * sh;
+      camY = 6.2 + Math.cos(lt * 63) * sh;
+    } else if (lt < blastT) {
+      const p = (lt - glitchEnd) / (blastT - glitchEnd);
+      camZ = 34.1 - p * 12.5;
+      setCameraFov(48 + p * 14);
+    } else {
+      const dt = lt - blastT;
+      const shake = Math.exp(-dt * 3.2) * 2.4;
+      camX = Math.sin(dt * 62) * shake;
+      camY = 6.2 + Math.cos(dt * 53) * shake * 0.85;
+      camZ = 21.6 + smoothstep(0, 2.6, dt) * 21.0;
+      setCameraFov(62 - smoothstep(0, 1.8, dt) * 14);
+    }
+    camera.position.set(camX, camY, camZ);
+    camera.lookAt(0, 6.4, 0);
+    grid.material.opacity = lt >= blastT ? 0.45 * Math.exp(-(lt - blastT) * 0.9) : 0.3;
+    renderer.render(scene, camera);
+
+    statusDot.classList.add('blast');
+    statusText.textContent = lt < glitchEnd ? 'CRITICAL FAILURE // SELF-DESTRUCT' : lt < blastT ? 'SINGULARITY COLLAPSE // BRACE' : 'THERMONUCLEAR DETONATION';
+    phaseLabel.textContent = 'ENDING · NOPE MELTDOWN';
+    phaseFill.style.width = `${Math.round((lt / 5) * 100)}%`;
+    altReadout.textContent = lt < blastT ? 'CORE 999% · CRITICAL' : 'SHOCKWAVE · TOTAL LOSS';
+    clockReadout.textContent = `BLAST +${lt.toFixed(2)}s / 5.00s`;
+    return;
+  }
+
+  if (t >= 25.0) {
+    // === ENDING B ("Yes, I like it"): VOLUMETRIC 3D ROTATING THUMBS-UP + 6 STADIUM FIREWORKS! ===
+    const lt = t - 25.0; // 0..5s
+    const rotY = (lt - 1.2) * 0.95 * smoothstep(0.9, 1.5, lt);
+    const cosR = Math.cos(rotY), sinR = Math.sin(rotY);
+
+    // Celebratory golden pulse ring behind the 3D Thumbs-Up at 1.2s
+    if (lt >= 1.15 && lt < 3.4) {
+      const rdt = lt - 1.15;
+      shockRings[0].mesh.visible = true;
+      const sc = 1.5 + Math.pow(rdt / 1.8, 0.7) * 24;
+      shockRings[0].mesh.scale.set(sc, sc, 1);
+      shockRings[0].mesh.rotation.set(0, rotY * 0.5, 0);
+      shockRings[0].mat.opacity = Math.max(0, 0.65 * Math.exp(-rdt * 1.6));
+    }
+
+    for (let i = 0; i < DRONE_COUNT; i++) {
+      const d = drones[i];
+      let x, y, z, r, g, b, sz;
+
+      if (!d.isFirework) {
+        // 1,500 drones: Volumetric 3D Rotating 👍 Thumbs Up!
+        const mp = clamp01(lt / 1.22);
+        const mEase = mp < 1 ? easeOutBack(mp) : 1;
+        const arc = Math.sin(mp * Math.PI);
+        const spin = mp * 4.2 * d.ring;
+
+        // Rotate target 3D thumbs-up around Y axis
+        const rx = d.ux * cosR - d.uz * sinR;
+        const ry = d.uy;
+        const rz = d.ux * sinR + d.uz * cosR;
+
+        x = d.tx + (rx - d.tx) * mEase + Math.cos(spin + d.phase) * arc * 6.5;
+        y = d.ty + (ry - d.ty) * mEase + arc * 4.5;
+        z = d.tz + (rz - d.tz) * mEase + Math.sin(spin + d.phase) * arc * 6.5;
+
+        // Warp-speed golden starburst rush forward at 3.85..5.0s!
+        const wp = clamp01((lt - 3.85) / 1.15);
+        const wEase = Math.pow(wp, 2.2);
+        x += (rx * 1.8 + Math.cos(d.phase) * 14) * wEase;
+        y += (ry * 0.8 + Math.sin(d.phase) * 10) * wEase;
+        z += wEase * 44.0;
+
+        // Luminous emerald/blue + golden shimmer wave
+        const shimmer = 0.5 + 0.5 * Math.sin(lt * 8.0 + d.uy * 0.6);
+        const fade = 1 - smoothstep(0.75, 1.0, wp);
+        r = Math.min(1, d.ur + shimmer * 0.28 + wEase * 0.8) * fade;
+        g = Math.min(1, d.ug + shimmer * 0.22 + wEase * 0.6) * fade;
+        b = Math.min(1, d.ub + shimmer * 0.15) * fade;
+        sz = (1.55 + shimmer * 0.4 + wEase * 1.4) * (0.4 + 0.6 * fade);
+      } else {
+        // 900 drones: 6 Staggered Stadium Fireworks Shells bursting around the 3D Thumbs-Up!
+        const sh = FIREWORK_SHELLS[d.fwShell];
+        const launchT = sh.tBurst - 0.55;
+
+        if (lt < launchT) {
+          // Swirl into launch cannon
+          const p = clamp01(lt / Math.max(0.2, launchT));
+          x = d.tx + (sh.cx - d.tx) * p;
+          y = d.ty + (-11.0 - d.ty) * p;
+          z = d.tz + (sh.cz - d.tz) * p;
+          r = 0.4; g = 0.85; b = 1.0;
+          sz = 0.9 * (1 - p * 0.4);
+        } else if (lt < sh.tBurst) {
+          // Blazing rising firework shell streak!
+          const p = (lt - launchT) / 0.55;
+          const trail = (i % 15) * 0.035;
+          const tp = Math.max(0, p - trail);
+          x = sh.cx + Math.sin(tp * 8 + d.phase) * 0.25;
+          y = -11.0 + (sh.cy + 11.0) * (1 - Math.pow(1 - tp, 2.2));
+          z = sh.cz;
+          r = 1.0; g = 0.92; b = 0.65;
+          sz = (1 - trail * 2.5) * 2.0;
+        } else {
+          // Crisp spherical firework bouquet burst with gravity droop & glittering strobe!
+          const dt = lt - sh.tBurst;
+          const drag = (1 - Math.exp(-dt * 1.55)) / 1.55;
+          x = sh.cx + d.fwx * drag;
+          y = sh.cy + d.fwy * drag - 0.5 * 5.2 * dt * dt;
+          z = sh.cz + d.fwz * drag;
+
+          const flash = Math.exp(-dt * 6.5);
+          const fade = Math.max(0, 1 - smoothstep(0.95, 2.1, dt));
+          const glitter = 0.55 + 0.45 * Math.sin(dt * 30.0 + d.phase * 3);
+          r = Math.min(1, sh.rgb[0] * glitter + flash * 0.8) * fade;
+          g = Math.min(1, sh.rgb[1] * glitter + flash * 0.8) * fade;
+          b = Math.min(1, sh.rgb[2] * glitter + flash * 0.8) * fade;
+          sz = (2.3 * flash + 1.55 * glitter) * fade;
+        }
+      }
+
+      posArr[i * 3] = x;
+      posArr[i * 3 + 1] = y;
+      posArr[i * 3 + 2] = z;
+      colArr[i * 3] = r;
+      colArr[i * 3 + 1] = g;
+      colArr[i * 3 + 2] = b;
+      sizeArr[i] = sz;
+    }
+
+    geometry.attributes.position.needsUpdate = true;
+    geometry.attributes.aColor.needsUpdate = true;
+    geometry.attributes.aSize.needsUpdate = true;
+
+    // Dramatic banking celebration camera swoop
+    const swoop = Math.sin(lt * 0.9) * 7.5;
+    camera.position.set(swoop, 5.5 + Math.sin(lt * 0.7) * 2.0, 35.5 - smoothstep(0, 1.4, lt) * 3.5);
+    camera.lookAt(0, 7.2, 0);
+    setCameraFov(48 + smoothstep(3.8, 4.9, lt) * 14);
+    grid.material.opacity = 0.25;
+    renderer.render(scene, camera);
+
+    statusDot.classList.add('ascent');
+    statusText.textContent = lt < 1.2 ? 'HYPERSPACE CELEBRATION // ENGAGED' : lt < 3.85 ? 'THANK YOU! // 3D THUMBS UP + FIREWORKS' : 'STARBURST FINALE // COMPLETE';
+    phaseLabel.textContent = 'ENDING · YES MEGA CELEBRATION';
+    phaseFill.style.width = `${Math.round((lt / 5) * 100)}%`;
+    altReadout.textContent = 'FIREWORKS · 6 SHELLS ACTIVE';
+    clockReadout.textContent = `PARTY +${lt.toFixed(2)}s / 5.00s`;
+    return;
+  }
+
+  // === MAIN SHOW (0.0s .. 20.0s) ===
 
   // Global phase weights
   const pVortex = smoothstep(4.2, 8.8, t);

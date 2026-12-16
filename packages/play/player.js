@@ -1823,7 +1823,7 @@ function createWebVideoStage(options) {
 			return;
 		}
 		if (playing && host.onPauseRequest) {
-			for (const inter of interactions) if (inter.pause === "start" && nowMs >= inter.start_ms && nowMs <= inter.start_ms + 250 && !triggeredPauses.has(`${inter.id}:start`)) {
+			for (const inter of interactions) if (inter.pause === "start" && nowMs >= inter.start_ms && nowMs <= Math.min(inter.end_ms, inter.start_ms + 250) && !triggeredPauses.has(`${inter.id}:start`)) {
 				triggeredPauses.add(`${inter.id}:start`);
 				host.onPauseRequest();
 			} else if (inter.pause === "end" && nowMs >= inter.end_ms - 120 && nowMs <= inter.end_ms + 250 && !triggeredPauses.has(`${inter.id}:end`)) {
