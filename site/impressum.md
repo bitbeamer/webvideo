@@ -1,3 +1,8 @@
+---
+title: Imprint
+description: Legal imprint and contact information for webvideo.dev pursuant to Section 5 of the German Digital Services Act (DDG).
+---
+
 # Imprint
 
 Information pursuant to [Section 5 of the German Digital Services Act (DDG)](https://www.gesetze-im-internet.de/ddg/__5.html).

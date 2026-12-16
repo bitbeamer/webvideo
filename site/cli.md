@@ -1,3 +1,8 @@
+---
+title: Command Line
+description: Preview local or remote WebVideo directories from the terminal using npx @webvideo/play with Node.js 22+.
+---
+
 # Command line
 
 With Node.js 22 or later, run the launcher through `npx`. Choose a local video directory or a remote URL.

@@ -7,12 +7,12 @@ const output = join(import.meta.dirname, 'public')
 const json = async file => JSON.parse(await readFile(file, 'utf8'))
 const Ajv = createRequire(join(root, 'package.json'))('ajv')
 
-async function playerPage(folder, title, script, manifest, viewport = { width: 1280, height: 720 }) {
+async function playerPage(folder, title, script, manifest, viewport = { width: 1280, height: 720 }, noindex = false) {
   await mkdir(folder, { recursive: true })
   const aspect = `${viewport.width} / ${viewport.height}`
   await writeFile(join(folder, 'index.html'), `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1">${noindex ? '\n<meta name="robots" content="noindex">' : ''}
 <title>${title}</title><link rel="icon" type="image/svg+xml" href="/logo-dark.svg">
 <script>const p=new URLSearchParams(location.search);if(p.get('theme')==='light')document.documentElement.dataset.theme='light';if(p.get('background')==='transparent')document.documentElement.classList.add('wv-transparent');</script>
 <style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0b0f19;color:#f8fafc;color-scheme:dark}html[data-theme=light],html[data-theme=light] body{background:#e6ecf2;color:#152234;color-scheme:light}html.wv-transparent,.wv-transparent body{background:transparent;color-scheme:normal}#webvideo-root{width:100%;height:100%;display:grid;grid-template-rows:minmax(0,1fr) auto}</style>
@@ -52,15 +52,18 @@ for (const name of ['player.js', 'embed.js']) {
 }
 await cp(join(root, 'schemas'), join(output, 'schemas'), { recursive: true })
 const spec = await readFile(join(root, 'SPEC.md'), 'utf8')
-await writeFile(join(import.meta.dirname, 'spec.md'), spec
+const specFrontmatter = `---\ntitle: Format Specification\ndescription: Complete WebVideo 1.0 JSON manifest specification covering visuals, Web Audio, captions, camera moves, vector effects, chapters, cuts, and the HTML bridge protocol.\n---\n\n`
+await writeFile(join(import.meta.dirname, 'spec.md'), specFrontmatter + spec
   .replaceAll('](schemas/', '](/schemas/')
   .replaceAll('](examples/', '](/examples/'))
 const logo = await readFile(join(root, 'assets/logo.svg'), 'utf8')
 await writeFile(join(output, 'logo-light.svg'), logo)
 await writeFile(join(output, 'logo-dark.svg'), logo.replace('#2563EB', '#60a5fa'))
+await copyFile(join(root, 'assets/preview.jpg'), join(output, 'og-preview.jpg'))
+await writeFile(join(output, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: /play/\n\nSitemap: https://webvideo.dev/sitemap.xml\n`)
 
 const launcher = join(output, 'play')
-await playerPage(launcher, 'Open a WebVideo', '/play/launch.js')
+await playerPage(launcher, 'Open a WebVideo', '/play/launch.js', undefined, undefined, true)
 for (const name of ['launch.js', 'shell.css']) {
   await copyFile(join(import.meta.dirname, name), join(launcher, name))
 }

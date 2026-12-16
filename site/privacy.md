@@ -1,3 +1,8 @@
+---
+title: Privacy Notice
+description: Privacy notice for webvideo.dev covering hosting logs, browser storage preferences, and zero third-party tracking.
+---
+
 # Privacy notice
 
 Christian Pietsch, Kirchenstr. 22A, 22869 Schenefeld, Germany, is responsible for processing personal data for webvideo.dev. For privacy requests, email [hello@webvideo.dev](mailto:hello@webvideo.dev).
