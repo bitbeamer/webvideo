@@ -3125,6 +3125,9 @@ const playerCss = `
 html, body { margin:0; width:100%; height:100%; overflow:hidden; background:var(--wv-canvas); color:var(--wv-ink); font-family:system-ui,-apple-system,sans-serif }
 html.wv-transparent, .wv-transparent body, .wv-transparent #wv-workspace, .wv-transparent #wv-stage-wrap { background:transparent }
 #webvideo-root { position:relative; width:100%; height:100%; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto }
+#webvideo-root.wv-stage-fullscreen { grid-template-rows:minmax(0,1fr) }
+#webvideo-root.wv-stage-fullscreen #wv-workspace { grid-template-columns:minmax(0,1fr)!important; grid-template-rows:minmax(0,1fr)!important }
+#webvideo-root.wv-stage-fullscreen #wv-footer, #webvideo-root.wv-stage-fullscreen #wv-divider, #webvideo-root.wv-stage-fullscreen #wv-companion-host { display:none!important }
 #webvideo-root.wv-cinema #wv-footer { position:absolute; left:0; right:0; bottom:0; transition:opacity .25s ease, transform .25s ease }
 #webvideo-root.wv-cinema.wv-idle #wv-footer { opacity:0; transform:translateY(8px); pointer-events:none }
 #wv-workspace { position:relative; display:grid; grid-template-columns:minmax(0,1fr); min-height:0; min-width:0; overflow:hidden }
@@ -4175,6 +4178,7 @@ async function mountWebVideoPlayer(root) {
 	panelBtn.addEventListener("click", () => setPanelOpen(!workspace.classList.contains("panel-open")));
 	let fullscreenBusy = false;
 	let fullscreenBusyTimer;
+	let stageOnlyFullscreen = false;
 	const clearFullscreenBusy = () => {
 		fullscreenBusy = false;
 		if (fullscreenBusyTimer !== void 0) {
@@ -4182,42 +4186,62 @@ async function mountWebVideoPlayer(root) {
 			fullscreenBusyTimer = void 0;
 		}
 	};
-	const runFullscreenOp = (fn) => {
-		if (!fn) return Promise.resolve();
+	const getFullscreenElement = () => {
+		const doc = document;
+		return doc.fullscreenElement ?? doc.webkitFullscreenElement;
+	};
+	const syncFullscreenButtons = () => {
+		clearFullscreenBusy();
+		const active = Boolean(getFullscreenElement());
+		if (!active) stageOnlyFullscreen = false;
+		root.classList.toggle("wv-stage-fullscreen", active && stageOnlyFullscreen);
+		fsBtn.classList.toggle("alt", active && !stageOnlyFullscreen);
+		fsStageBtn.classList.toggle("alt", active && stageOnlyFullscreen);
+		scheduleResize();
+		window.setTimeout(scheduleResize, 120);
+	};
+	const runFullscreenOp = (fn, onFail) => {
+		if (!fn) {
+			onFail?.();
+			return;
+		}
 		try {
 			const res = fn();
-			if (res && typeof res.then === "function") return res.catch(() => {});
-		} catch {}
-		return Promise.resolve();
+			if (res && typeof res.then === "function") res.catch(() => {
+				onFail?.();
+			});
+		} catch {
+			onFail?.();
+		}
 	};
-	const toggleFullscreenTarget = (target) => {
+	const toggleFullscreenMode = (stageOnly) => {
 		if (fullscreenBusy) return;
 		const doc = document;
-		const el = target;
-		const active = doc.fullscreenElement ?? doc.webkitFullscreenElement;
+		const el = root;
+		const active = Boolean(getFullscreenElement());
+		if (active && stageOnly !== stageOnlyFullscreen) {
+			stageOnlyFullscreen = stageOnly;
+			if (stageOnly) closeMenus();
+			syncFullscreenButtons();
+			return;
+		}
 		const exitFn = doc.exitFullscreen ? () => doc.exitFullscreen() : doc.webkitExitFullscreen ? () => doc.webkitExitFullscreen() : void 0;
 		const enterFn = el.requestFullscreen ? () => el.requestFullscreen() : el.webkitRequestFullscreen ? () => el.webkitRequestFullscreen() : void 0;
 		fullscreenBusy = true;
 		fullscreenBusyTimer = window.setTimeout(clearFullscreenBusy, 600);
-		if (active === target) runFullscreenOp(exitFn);
-		else if (active) {
-			if (typeof doc.exitFullscreen === "function" && typeof el.requestFullscreen === "function") runFullscreenOp(exitFn).then(() => runFullscreenOp(enterFn));
-			else runFullscreenOp(exitFn);
-		} else runFullscreenOp(enterFn);
+		if (active) runFullscreenOp(exitFn, syncFullscreenButtons);
+		else {
+			stageOnlyFullscreen = stageOnly;
+			if (stageOnly) closeMenus();
+			runFullscreenOp(enterFn, syncFullscreenButtons);
+		}
 	};
-	fsBtn.addEventListener("click", () => toggleFullscreenTarget(root));
-	fsStageBtn.addEventListener("click", () => toggleFullscreenTarget(stageWrap));
-	const syncFullscreenButtons = () => {
-		clearFullscreenBusy();
-		const doc = document;
-		const active = doc.fullscreenElement ?? doc.webkitFullscreenElement;
-		fsBtn.classList.toggle("alt", active === root);
-		fsStageBtn.classList.toggle("alt", active === stageWrap);
-		scheduleResize();
-		window.setTimeout(scheduleResize, 120);
-	};
+	fsBtn.addEventListener("click", () => toggleFullscreenMode(false));
+	fsStageBtn.addEventListener("click", () => toggleFullscreenMode(true));
 	document.addEventListener("fullscreenchange", syncFullscreenButtons);
 	document.addEventListener("webkitfullscreenchange", syncFullscreenButtons);
+	document.addEventListener("fullscreenerror", syncFullscreenButtons);
+	document.addEventListener("webkitfullscreenerror", syncFullscreenButtons);
 	function populateShareChapters(cut) {
 		const allChapters = manifest.chapters ?? [];
 		const allowed = cut ? allChapters.filter((ch) => cut.chapters.includes(ch.id)) : allChapters;

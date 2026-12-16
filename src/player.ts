@@ -44,6 +44,9 @@ const playerCss = `
 html, body { margin:0; width:100%; height:100%; overflow:hidden; background:var(--wv-canvas); color:var(--wv-ink); font-family:system-ui,-apple-system,sans-serif }
 html.wv-transparent, .wv-transparent body, .wv-transparent #wv-workspace, .wv-transparent #wv-stage-wrap { background:transparent }
 #webvideo-root { position:relative; width:100%; height:100%; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto }
+#webvideo-root.wv-stage-fullscreen { grid-template-rows:minmax(0,1fr) }
+#webvideo-root.wv-stage-fullscreen #wv-workspace { grid-template-columns:minmax(0,1fr)!important; grid-template-rows:minmax(0,1fr)!important }
+#webvideo-root.wv-stage-fullscreen #wv-footer, #webvideo-root.wv-stage-fullscreen #wv-divider, #webvideo-root.wv-stage-fullscreen #wv-companion-host { display:none!important }
 #webvideo-root.wv-cinema #wv-footer { position:absolute; left:0; right:0; bottom:0; transition:opacity .25s ease, transform .25s ease }
 #webvideo-root.wv-cinema.wv-idle #wv-footer { opacity:0; transform:translateY(8px); pointer-events:none }
 #wv-workspace { position:relative; display:grid; grid-template-columns:minmax(0,1fr); min-height:0; min-width:0; overflow:hidden }
@@ -1142,6 +1145,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
 
   let fullscreenBusy = false;
   let fullscreenBusyTimer: number | undefined;
+  let stageOnlyFullscreen = false;
   const clearFullscreenBusy = (): void => {
     fullscreenBusy = false;
     if (fullscreenBusyTimer !== undefined) {
@@ -1149,51 +1153,65 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       fullscreenBusyTimer = undefined;
     }
   };
-  const runFullscreenOp = (fn: (() => Promise<void> | void) | undefined): Promise<void> => {
-    if (!fn) return Promise.resolve();
+  const getFullscreenElement = (): Element | null | undefined => {
+    const doc = document as Document & { webkitFullscreenElement?: Element | null };
+    return doc.fullscreenElement ?? doc.webkitFullscreenElement;
+  };
+  const syncFullscreenButtons = (): void => {
+    clearFullscreenBusy();
+    const active = Boolean(getFullscreenElement());
+    if (!active) stageOnlyFullscreen = false;
+    root.classList.toggle('wv-stage-fullscreen', active && stageOnlyFullscreen);
+    fsBtn.classList.toggle('alt', active && !stageOnlyFullscreen);
+    fsStageBtn.classList.toggle('alt', active && stageOnlyFullscreen);
+    scheduleResize();
+    window.setTimeout(scheduleResize, 120);
+  };
+  const runFullscreenOp = (fn: (() => Promise<void> | void) | undefined, onFail?: () => void): void => {
+    if (!fn) {
+      onFail?.();
+      return;
+    }
     try {
       const res = fn();
       if (res && typeof (res as Promise<void>).then === 'function') {
-        return (res as Promise<void>).catch(() => {});
+        void (res as Promise<void>).catch(() => { onFail?.(); });
       }
-    } catch { /* ignore */ }
-    return Promise.resolve();
+    } catch {
+      onFail?.();
+    }
   };
-  const toggleFullscreenTarget = (target: HTMLElement): void => {
+  const toggleFullscreenMode = (stageOnly: boolean): void => {
     if (fullscreenBusy) return;
-    const doc = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => Promise<void> | void };
-    const el = target as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
-    const active = doc.fullscreenElement ?? doc.webkitFullscreenElement;
+    const doc = document as Document & { webkitExitFullscreen?: () => Promise<void> | void };
+    const el = root as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
+    const active = Boolean(getFullscreenElement());
+    if (active && stageOnly !== stageOnlyFullscreen) {
+      // Switch between full and stage-only layouts in place without tearing down
+      // and re-entering fullscreen (which corrupts WebKit's fullscreen controller).
+      stageOnlyFullscreen = stageOnly;
+      if (stageOnly) closeMenus();
+      syncFullscreenButtons();
+      return;
+    }
     const exitFn = doc.exitFullscreen ? () => doc.exitFullscreen() : doc.webkitExitFullscreen ? () => doc.webkitExitFullscreen!() : undefined;
     const enterFn = el.requestFullscreen ? () => el.requestFullscreen() : el.webkitRequestFullscreen ? () => el.webkitRequestFullscreen!() : undefined;
     fullscreenBusy = true;
     fullscreenBusyTimer = window.setTimeout(clearFullscreenBusy, 600);
-    if (active === target) {
-      void runFullscreenOp(exitFn);
-    } else if (active) {
-      // On WebKit/iPadOS, exiting fullscreen first avoids re-entrant fullscreen deadlocks
-      if (typeof doc.exitFullscreen === 'function' && typeof el.requestFullscreen === 'function') {
-        void runFullscreenOp(exitFn).then(() => runFullscreenOp(enterFn));
-      } else {
-        void runFullscreenOp(exitFn);
-      }
+    if (active) {
+      runFullscreenOp(exitFn, syncFullscreenButtons);
     } else {
-      void runFullscreenOp(enterFn);
+      stageOnlyFullscreen = stageOnly;
+      if (stageOnly) closeMenus();
+      runFullscreenOp(enterFn, syncFullscreenButtons);
     }
   };
-  fsBtn.addEventListener('click', () => toggleFullscreenTarget(root));
-  fsStageBtn.addEventListener('click', () => toggleFullscreenTarget(stageWrap));
-  const syncFullscreenButtons = (): void => {
-    clearFullscreenBusy();
-    const doc = document as Document & { webkitFullscreenElement?: Element };
-    const active = doc.fullscreenElement ?? doc.webkitFullscreenElement;
-    fsBtn.classList.toggle('alt', active === root);
-    fsStageBtn.classList.toggle('alt', active === stageWrap);
-    scheduleResize();
-    window.setTimeout(scheduleResize, 120);
-  };
+  fsBtn.addEventListener('click', () => toggleFullscreenMode(false));
+  fsStageBtn.addEventListener('click', () => toggleFullscreenMode(true));
   document.addEventListener('fullscreenchange', syncFullscreenButtons);
   document.addEventListener('webkitfullscreenchange', syncFullscreenButtons);
+  document.addEventListener('fullscreenerror', syncFullscreenButtons);
+  document.addEventListener('webkitfullscreenerror', syncFullscreenButtons);
 
   function populateShareChapters(cut: WebVideoCut | undefined): void {
     const allChapters = manifest.chapters ?? [];
