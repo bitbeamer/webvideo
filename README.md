@@ -84,12 +84,12 @@ my-video/
 
 ### B. Examples (`examples/`)
 
-Self-contained, schema-validated WebVideo 1.0 bundles that you can inspect or run directly:
+All seven reference and showcase WebVideo 1.0 bundles live directly under `examples/<slug>/` with their committed `webvideo.json` manifests and assets:
 
-- **[`examples/basic/`](examples/basic/)** — Minimal two-chapter SVG + audio + deep-link snippet bundle referenced by `SPEC.md` and unit tests.
-- **[`examples/totality/`](examples/totality/)** — Narrated solar eclipse film combining a deterministic HTML/Canvas view (procedural solar plasma and corona gas), a Catmull-Rom `svg` umbra marker, camera glides, word-timed highlights, laser/spotlight/underline effects, static chapter thumbnails, cuts, and stage interactions.
+- **[`examples/dive/`](examples/dive/)** (*Beneath the Surface*) and **[`examples/totality/`](examples/totality/)** (*Totality*) — Full-featured interactive productions combining all four primitives, procedural HTML/Canvas views, camera moves, vector effects, Web Audio ducking, cuts, thumbnails, and stage interactions.
+- **[`examples/after-hours/`](examples/after-hours/)**, **[`examples/above-the-ridge/`](examples/above-the-ridge/)**, **[`examples/interactive-tour/`](examples/interactive-tour/)**, **[`examples/localization/`](examples/localization/)**, and **[`examples/basic/`](examples/basic/)** — Focused reference bundles covering motion posters, multi-curve Catmull-Rom paths, `frames[]` + `cursor` tours with auto-pause interactions, `en`/`de` `locales[]`, and minimal SVG timelines.
 
-See **[`examples/README.md`](examples/README.md)** for feature coverage and local playback instructions, or browse the live interactive showcase at **[webvideo.dev/examples.html](https://webvideo.dev/examples.html)**.
+See **[`examples/README.md`](examples/README.md)** for the full breakdown and local playback commands, or try them live at **[webvideo.dev/examples.html](https://webvideo.dev/examples.html)**.
 
 ### C. Reference Player & Launcher Implementation (`src/`, `packages/`)
 

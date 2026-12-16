@@ -1,0 +1,214 @@
+{
+  "version": 1,
+  "title": "After Hours",
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "duration_ms": 12000,
+  "visuals": [
+    {
+      "id": "backdrop",
+      "kind": "video",
+      "src": "assets/frequency.mp4",
+      "muted": true,
+      "fit": "cover",
+      "start_ms": 0,
+      "end_ms": 12000,
+      "z": 0
+    },
+    {
+      "id": "illustration",
+      "kind": "image",
+      "src": "assets/groove.png",
+      "box": {
+        "x": 0.57,
+        "y": 0.14,
+        "width": 0.405,
+        "height": 0.72
+      },
+      "start_ms": 0,
+      "end_ms": 12000,
+      "z": 1,
+      "motion": {
+        "interpolation": "smooth",
+        "keyframes": [
+          {
+            "at_ms": 0,
+            "rotation_deg": 0
+          },
+          {
+            "at_ms": 4000,
+            "x": 0.52,
+            "y": 0.07,
+            "scale": 0.94,
+            "rotation_deg": 360
+          },
+          {
+            "at_ms": 8000,
+            "x": 0.55,
+            "y": 0.21,
+            "scale": 1.08,
+            "rotation_deg": 720
+          },
+          {
+            "at_ms": 12000,
+            "x": 0.57,
+            "y": 0.14,
+            "scale": 1,
+            "rotation_deg": 1080
+          }
+        ]
+      }
+    },
+    {
+      "id": "burst",
+      "kind": "svg",
+      "src": "assets/burst.svg",
+      "box": {
+        "x": 0.52,
+        "y": 0.64,
+        "width": 0.135,
+        "height": 0.24
+      },
+      "start_ms": 0,
+      "end_ms": 12000,
+      "z": 2,
+      "motion": {
+        "interpolation": "smooth",
+        "keyframes": [
+          {
+            "at_ms": 0,
+            "rotation_deg": 0
+          },
+          {
+            "at_ms": 4000,
+            "x": 0.82,
+            "y": 0.67,
+            "rotation_deg": -105
+          },
+          {
+            "at_ms": 8000,
+            "x": 0.78,
+            "y": 0.06,
+            "rotation_deg": -210
+          },
+          {
+            "at_ms": 12000,
+            "x": 0.5,
+            "y": 0.18,
+            "rotation_deg": -315
+          }
+        ]
+      }
+    },
+    {
+      "id": "poster-1",
+      "kind": "svg",
+      "src": "assets/poster-1.svg",
+      "start_ms": 0,
+      "end_ms": 4000,
+      "z": 3,
+      "exit": {
+        "type": "fade",
+        "duration_ms": 200
+      }
+    },
+    {
+      "id": "poster-2",
+      "kind": "svg",
+      "src": "assets/poster-2.svg",
+      "start_ms": 4000,
+      "end_ms": 8000,
+      "z": 3,
+      "enter": {
+        "type": "slide-up",
+        "duration_ms": 300
+      },
+      "exit": {
+        "type": "fade",
+        "duration_ms": 200
+      }
+    },
+    {
+      "id": "poster-3",
+      "kind": "svg",
+      "src": "assets/poster-3.svg",
+      "start_ms": 8000,
+      "end_ms": 12000,
+      "z": 3,
+      "enter": {
+        "type": "slide-up",
+        "duration_ms": 300
+      },
+      "exit": {
+        "type": "fade",
+        "duration_ms": 200
+      }
+    }
+  ],
+  "chapters": [
+    {
+      "id": "illustration",
+      "index": 1,
+      "title": "AFTER HOURS",
+      "start_ms": 0,
+      "end_ms": 4000,
+      "transcript": [],
+      "links": [],
+      "snippets": []
+    },
+    {
+      "id": "burst",
+      "index": 2,
+      "title": "NOVA CLUB",
+      "start_ms": 4000,
+      "end_ms": 8000,
+      "transcript": [],
+      "links": [],
+      "snippets": []
+    },
+    {
+      "id": "poster-3",
+      "index": 3,
+      "title": "ECHO WAVE",
+      "start_ms": 8000,
+      "end_ms": 12000,
+      "transcript": [],
+      "links": [],
+      "snippets": []
+    }
+  ],
+  "files": [
+    {
+      "path": "assets/burst.svg",
+      "bytes": 994,
+      "sha256": "8accc560fb8a53f061204765051d93ee71044846c069fcc552d450536cf8aebb"
+    },
+    {
+      "path": "assets/frequency.mp4",
+      "bytes": 1778295,
+      "sha256": "2d689908896aaea704a5541e8794102b4f8f037444602a1305bec7a424b98d4b"
+    },
+    {
+      "path": "assets/groove.png",
+      "bytes": 694270,
+      "sha256": "fe9100ffa285317e3e21807493704158adb72a3d8dfb56192896c686d107a24f"
+    },
+    {
+      "path": "assets/poster-1.svg",
+      "bytes": 714,
+      "sha256": "6d96c2bec60283f4ca96fd73e7b0782f6d24a49afed886c30234d5bf2d7e6f48"
+    },
+    {
+      "path": "assets/poster-2.svg",
+      "bytes": 706,
+      "sha256": "775f35a05df5c223a446bb0c6c7d7232b0463a2b79def05bcda25d068a8a25bd"
+    },
+    {
+      "path": "assets/poster-3.svg",
+      "bytes": 708,
+      "sha256": "06bdc1077fe9eb31b2c80079e50f8e79e5a60d8c808d687eb98e447c0dfdd24c"
+    }
+  ]
+}

@@ -1,0 +1,273 @@
+{
+  "version": 1,
+  "title": "Interactive Dashboard Tour",
+  "description": "Timed image frames with a bound cursor effect, named cuts (Overview vs Full), and stage hotspot, choice, and CTA interactions.",
+  "lang": "en",
+  "background": "#0b0f19",
+  "accent": "#38bdf8",
+  "generated_at": "2026-12-15T00:00:00Z",
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "duration_ms": 12000,
+  "visuals": [
+    {
+      "id": "dashboard-frames",
+      "kind": "image",
+      "title": "Dashboard State Sequence",
+      "start_ms": 0,
+      "end_ms": 12000,
+      "frames": [
+        {
+          "at_ms": 0,
+          "src": "assets/frame-1.png"
+        },
+        {
+          "at_ms": 3000,
+          "src": "assets/frame-2.png"
+        },
+        {
+          "at_ms": 6000,
+          "src": "assets/frame-3.png"
+        },
+        {
+          "at_ms": 9000,
+          "src": "assets/frame-4.png"
+        }
+      ]
+    }
+  ],
+  "audio": [
+    {
+      "id": "click-1",
+      "kind": "sfx",
+      "src": "assets/click.wav",
+      "start_ms": 2800,
+      "end_ms": 2940,
+      "duration_ms": 140,
+      "volume": 0.4
+    },
+    {
+      "id": "click-2",
+      "kind": "sfx",
+      "src": "assets/click.wav",
+      "start_ms": 5800,
+      "end_ms": 5940,
+      "duration_ms": 140,
+      "volume": 0.4
+    }
+  ],
+  "effects": [
+    {
+      "id": "tour-cursor",
+      "kind": "cursor",
+      "visual": "dashboard-frames",
+      "start_ms": 0,
+      "end_ms": 12000,
+      "color": "#38bdf8",
+      "samples": [
+        {
+          "at_ms": 0,
+          "x": 0.12,
+          "y": 0.27
+        },
+        {
+          "at_ms": 2800,
+          "x": 0.12,
+          "y": 0.42
+        },
+        {
+          "at_ms": 5800,
+          "x": 0.12,
+          "y": 0.58
+        },
+        {
+          "at_ms": 8800,
+          "x": 0.56,
+          "y": 0.78
+        },
+        {
+          "at_ms": 11800,
+          "x": 0.78,
+          "y": 0.42
+        }
+      ],
+      "clicks": [
+        {
+          "at_ms": 2800,
+          "x": 0.12,
+          "y": 0.42,
+          "duration_ms": 480
+        },
+        {
+          "at_ms": 5800,
+          "x": 0.12,
+          "y": 0.58,
+          "duration_ms": 480
+        },
+        {
+          "at_ms": 8800,
+          "x": 0.56,
+          "y": 0.78,
+          "duration_ms": 480
+        }
+      ]
+    }
+  ],
+  "chapters": [
+    {
+      "id": "overview",
+      "index": 1,
+      "title": "Cluster Summary",
+      "start_ms": 0,
+      "end_ms": 3000,
+      "transcript": [],
+      "snippets": [],
+      "links": []
+    },
+    {
+      "id": "latency",
+      "index": 2,
+      "title": "Latency Percentiles",
+      "start_ms": 3000,
+      "end_ms": 6000,
+      "transcript": [],
+      "snippets": [],
+      "links": []
+    },
+    {
+      "id": "throughput",
+      "index": 3,
+      "title": "Throughput Bars",
+      "start_ms": 6000,
+      "end_ms": 9000,
+      "transcript": [],
+      "snippets": [],
+      "links": []
+    },
+    {
+      "id": "alerts",
+      "index": 4,
+      "title": "Alert Routing",
+      "start_ms": 9000,
+      "end_ms": 12000,
+      "transcript": [],
+      "snippets": [],
+      "links": []
+    }
+  ],
+  "cuts": [
+    {
+      "id": "overview",
+      "label": "Overview (6s)",
+      "chapters": [
+        "overview",
+        "alerts"
+      ]
+    },
+    {
+      "id": "metrics",
+      "label": "Metrics Only",
+      "chapters": [
+        "latency",
+        "throughput"
+      ]
+    }
+  ],
+  "interactions": [
+    {
+      "id": "hs-continue",
+      "start_ms": 2400,
+      "end_ms": 3400,
+      "visual": "dashboard-frames",
+      "pause": "start",
+      "kind": "hotspot",
+      "label": "Inspect latency",
+      "target": {
+        "box": {
+          "x": 0.72,
+          "y": 0.34,
+          "width": 0.14,
+          "height": 0.14
+        }
+      },
+      "action": {
+        "type": "seek",
+        "chapter": "latency"
+      }
+    },
+    {
+      "id": "choice-branch",
+      "start_ms": 8200,
+      "end_ms": 9200,
+      "pause": "end",
+      "kind": "choice",
+      "label": "Choose your next section",
+      "target": {
+        "box": {
+          "x": 0.5,
+          "y": 0.5,
+          "width": 0.01,
+          "height": 0.01
+        }
+      },
+      "choices": [
+        {
+          "label": "Continue to Alert Routing",
+          "chapter": "alerts"
+        },
+        {
+          "label": "Revisit Cluster Summary",
+          "chapter": "overview"
+        }
+      ]
+    },
+    {
+      "id": "cta-spec",
+      "start_ms": 9500,
+      "end_ms": 12000,
+      "kind": "cta",
+      "label": "Read WebVideo 1.0 Spec ↗",
+      "target": {
+        "box": {
+          "x": 0.5,
+          "y": 0.84,
+          "width": 0.01,
+          "height": 0.01
+        }
+      },
+      "action": {
+        "type": "link",
+        "url": "https://webvideo.dev/spec.html"
+      }
+    }
+  ],
+  "files": [
+    {
+      "path": "assets/click.wav",
+      "bytes": 4524,
+      "sha256": "5ae74e8b1fe23c00613fa3f0cfdf8f25698d6381b532f7bd2a180c48ec2273e3"
+    },
+    {
+      "path": "assets/frame-1.png",
+      "bytes": 1770,
+      "sha256": "efd624dd1bac43ee1949c1b483f27af207bc6cbafd9673b59f2dba5e2ffee64f"
+    },
+    {
+      "path": "assets/frame-2.png",
+      "bytes": 1787,
+      "sha256": "63e57da65ad7d7467985e7d2272c6dd38646fb07c27d3f808722d657ccdf3b1b"
+    },
+    {
+      "path": "assets/frame-3.png",
+      "bytes": 1718,
+      "sha256": "4cab6cc22dd8c09d0b2578444ff4386636adfdc5319850b6cea8c0b5ac8f721f"
+    },
+    {
+      "path": "assets/frame-4.png",
+      "bytes": 1649,
+      "sha256": "dd824603d9d0f9039cce59418bb15e1c511e4c0d0f891a2f011a58a236811b34"
+    }
+  ]
+}

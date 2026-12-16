@@ -29,11 +29,21 @@ test('SPEC.md shows the first basic visual and links to a chapter with code', as
   assert.ok(example.chapters.find(chapter => chapter.id === id)?.snippets.length);
 });
 
-test('schemas/webvideo.v1.json validates WebVideo 1.0 manifests and rejects unknown fields', async () => {
+test('schemas/webvideo.v1.json validates all examples/* manifests and rejects unknown fields', async () => {
   const validate = await compileWebVideoSchema();
   const basic = JSON.parse(await readFile('examples/basic/webvideo.json', 'utf8'));
-  assert.equal(validate(basic), true, JSON.stringify(validate.errors));
-  assert.equal(isWebVideoManifest(basic), true);
+
+  const dirs = (await readdir('examples', { withFileTypes: true })).filter(d => d.isDirectory());
+  assert.ok(dirs.length >= 7);
+  for (const dir of dirs) {
+    const files = (await readdir(join('examples', dir.name))).filter(f => /^webvideo(?:\.[a-z0-9-]+)?\.json$/i.test(f));
+    assert.ok(files.length >= 1, `Missing webvideo.json in examples/${dir.name}`);
+    for (const file of files) {
+      const manifest = JSON.parse(await readFile(join('examples', dir.name, file), 'utf8'));
+      assert.equal(validate(manifest), true, `${dir.name}/${file}: ${JSON.stringify(validate.errors)}`);
+      assert.equal(isWebVideoManifest(manifest), true, `${dir.name}/${file} failed isWebVideoManifest`);
+    }
+  }
 
   for (const invalid of [
     { ...basic, format: 'web' },

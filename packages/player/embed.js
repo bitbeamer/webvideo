@@ -77,6 +77,7 @@ var WebVideoPlayerElement = class extends HTMLElement {
 	#ready = false;
 	#requestedUrl = "";
 	#targetOrigin = "*";
+	#pendingCommands = [];
 	#state = {
 		status: "loading",
 		elapsedMs: 0,
@@ -95,7 +96,17 @@ var WebVideoPlayerElement = class extends HTMLElement {
 			if (!msg || typeof msg !== "object" || typeof msg.type !== "string") return;
 			if (!FORWARDED_EVENTS.has(msg.type)) return;
 			const detail = msg.detail && typeof msg.detail === "object" ? msg.detail : {};
-			if (msg.type === "webvideo:ready") this.#ready = true;
+			if (msg.type === "webvideo:ready") {
+				this.#ready = true;
+				if (this.#pendingCommands.length > 0) {
+					const queued = this.#pendingCommands.splice(0);
+					for (const item of queued) this.#frame?.contentWindow?.postMessage({
+						type: "webvideo:cmd",
+						command: item.command,
+						...item.payload
+					}, this.#targetOrigin);
+				}
+			}
 			if (msg.type === "webvideo:state" || msg.type === "webvideo:ready") this.#state = {
 				...this.#state,
 				...detail
@@ -122,6 +133,13 @@ var WebVideoPlayerElement = class extends HTMLElement {
 		this.#render(name);
 	}
 	#send(command, payload) {
+		if (!this.#ready) {
+			this.#pendingCommands.push({
+				command,
+				payload
+			});
+			return;
+		}
 		this.#frame?.contentWindow?.postMessage({
 			type: `webvideo:cmd`,
 			command,
@@ -247,6 +265,7 @@ var WebVideoPlayerElement = class extends HTMLElement {
 		if (this.#ready && (changed === "theme" || changed === "accent")) this.#send("setAppearance", { [changed]: new URL(srcUrl).searchParams.get(changed) });
 		else {
 			this.#ready = false;
+			this.#pendingCommands.length = 0;
 			this.#frame.src = srcUrl;
 		}
 	}

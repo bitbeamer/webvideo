@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720"><defs><linearGradient id="veil"><stop stop-color="#021124" stop-opacity=".93"/><stop offset="1" stop-color="#021124" stop-opacity="0"/></linearGradient></defs>
+    <rect width="900" height="720" fill="url(#veil)"/>
+    <text x="84" y="146" font-size="21" font-family="monospace" letter-spacing="3.5" fill="#85f5d2">WEBVIDEO.JSON</text>
+    <g font-family="Georgia,serif" font-size="112" letter-spacing="-5" fill="#fff9ed">
+      <text x="76" y="300" >One</text>
+      <text x="76" y="406" font-style="italic" fill="#ffae6c">timeline</text>
+    </g>
+    <path d="M86 475H168" stroke="#85f5d2" stroke-width="4"/></svg>

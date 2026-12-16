@@ -1,0 +1,212 @@
+{
+  "version": 1,
+  "title": "Above the Ridge",
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "duration_ms": 12000,
+  "visuals": [
+    {
+      "id": "backdrop",
+      "kind": "video",
+      "src": "assets/highlands.mp4",
+      "muted": true,
+      "fit": "cover",
+      "start_ms": 0,
+      "end_ms": 12000,
+      "z": 0
+    },
+    {
+      "id": "illustration",
+      "kind": "image",
+      "src": "assets/balloon.png",
+      "box": {
+        "x": 0.5,
+        "y": 0.48,
+        "width": 0.18,
+        "height": 0.427
+      },
+      "start_ms": 0,
+      "end_ms": 12000,
+      "z": 1,
+      "motion": {
+        "interpolation": "smooth",
+        "keyframes": [
+          {
+            "at_ms": 0,
+            "rotation_deg": -4
+          },
+          {
+            "at_ms": 3600,
+            "x": 0.64,
+            "y": 0.28,
+            "scale": 1.18,
+            "rotation_deg": 3
+          },
+          {
+            "at_ms": 7600,
+            "x": 0.76,
+            "y": 0.115,
+            "scale": 0.93,
+            "rotation_deg": -3
+          },
+          {
+            "at_ms": 12000,
+            "x": 0.61,
+            "y": 0.03,
+            "scale": 0.63,
+            "rotation_deg": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "flock",
+      "kind": "svg",
+      "src": "assets/flock.svg",
+      "box": {
+        "x": 0.87,
+        "y": 0.06,
+        "width": 0.13,
+        "height": 0.231
+      },
+      "start_ms": 0,
+      "end_ms": 12000,
+      "z": 2,
+      "motion": {
+        "interpolation": "smooth",
+        "keyframes": [
+          {
+            "at_ms": 0
+          },
+          {
+            "at_ms": 3100,
+            "x": 0.65,
+            "y": 0.04
+          },
+          {
+            "at_ms": 6800,
+            "x": 0.48,
+            "y": 0.24,
+            "scale": 0.72
+          },
+          {
+            "at_ms": 12000,
+            "x": 0.88,
+            "y": 0.36,
+            "scale": 0.52
+          }
+        ]
+      }
+    },
+    {
+      "id": "poster-1",
+      "kind": "svg",
+      "src": "assets/poster-1.svg",
+      "start_ms": 0,
+      "end_ms": 4000,
+      "z": 3,
+      "exit": {
+        "type": "fade",
+        "duration_ms": 200
+      }
+    },
+    {
+      "id": "poster-2",
+      "kind": "svg",
+      "src": "assets/poster-2.svg",
+      "start_ms": 4000,
+      "end_ms": 8000,
+      "z": 3,
+      "enter": {
+        "type": "slide-up",
+        "duration_ms": 300
+      },
+      "exit": {
+        "type": "fade",
+        "duration_ms": 200
+      }
+    },
+    {
+      "id": "poster-3",
+      "kind": "svg",
+      "src": "assets/poster-3.svg",
+      "start_ms": 8000,
+      "end_ms": 12000,
+      "z": 3,
+      "enter": {
+        "type": "slide-up",
+        "duration_ms": 300
+      },
+      "exit": {
+        "type": "fade",
+        "duration_ms": 200
+      }
+    }
+  ],
+  "chapters": [
+    {
+      "id": "illustration",
+      "index": 1,
+      "title": "FIRST LIGHT",
+      "start_ms": 0,
+      "end_ms": 4000,
+      "transcript": [],
+      "links": [],
+      "snippets": []
+    },
+    {
+      "id": "flock",
+      "index": 2,
+      "title": "ABOVE THE PINES",
+      "start_ms": 4000,
+      "end_ms": 8000,
+      "transcript": [],
+      "links": [],
+      "snippets": []
+    },
+    {
+      "id": "poster-3",
+      "index": 3,
+      "title": "OVER THE RIDGE",
+      "start_ms": 8000,
+      "end_ms": 12000,
+      "transcript": [],
+      "links": [],
+      "snippets": []
+    }
+  ],
+  "files": [
+    {
+      "path": "assets/balloon.png",
+      "bytes": 121577,
+      "sha256": "2e63d72d586a76d4c244fa5bd4fa52d78a83da47af15b41756d686c84973dee2"
+    },
+    {
+      "path": "assets/flock.svg",
+      "bytes": 608,
+      "sha256": "fe7425e9e99e070c05c57669a4eefbff941072daa448e709084788d3d28ac485"
+    },
+    {
+      "path": "assets/highlands.mp4",
+      "bytes": 486154,
+      "sha256": "e2bafaa8e8a05a49ecc4a9a53abdce6c9be5993ecda984cdd7f3e0eb0eb4ad5d"
+    },
+    {
+      "path": "assets/poster-1.svg",
+      "bytes": 707,
+      "sha256": "370e8dbe604fffc918a452df0581cd26c5cd102e154cb12c53b11f4475e18ed2"
+    },
+    {
+      "path": "assets/poster-2.svg",
+      "bytes": 719,
+      "sha256": "29f15eeab87621ba502a3304d30798cd99c3b2d6e83a0e6c19da458177f06d04"
+    },
+    {
+      "path": "assets/poster-3.svg",
+      "bytes": 718,
+      "sha256": "422bbcbf0b1725aa4d831edb959dd0911c6719c760e0fdf6c335f6d56488fcdf"
+    }
+  ]
+}
