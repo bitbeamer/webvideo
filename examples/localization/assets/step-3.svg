@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" role="img" aria-label="03">
+  <defs>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><circle cx="16" cy="16" r="1.5" fill="#45576a"/></pattern>
+    <linearGradient id="wash" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#d8ff69" stop-opacity=".36"/><stop offset="1" stop-color="#d8ff69" stop-opacity=".04"/></linearGradient>
+  </defs>
+  <rect width="1280" height="720" fill="#101820"/>
+  <rect width="1280" height="720" fill="url(#grid)"/>
+  <g fill="#eaf0f6" font-family="system-ui,sans-serif">
+    <text x="54" y="76" font-size="34" font-weight="600">03</text>
+    <text x="1226" y="76" font-size="26" text-anchor="end" fill="#d8ff69">03 / 03</text>
+    <polygon points="320,516 960,516 640,142" fill="url(#wash)" stroke="#d8ff69" stroke-width="6"/>
+    <g transform="translate(320 516)">
+      <circle r="28" fill="#101820" stroke="#d8ff69" stroke-width="3"/>
+      <circle r="13" fill="#d8ff69"/>
+      <text x="40" y="10" font-size="30">A</text>
+    </g><g transform="translate(960 516)">
+      <circle r="28" fill="#101820" stroke="#d8ff69" stroke-width="3"/>
+      <circle r="13" fill="#d8ff69"/>
+      <text x="40" y="10" font-size="30">B</text>
+    </g><g transform="translate(640 142)">
+      <circle r="28" fill="#101820" stroke="#ff9067" stroke-width="3"/>
+      <circle r="13" fill="#ff9067"/>
+      <text x="40" y="10" font-size="30">C</text>
+    </g>
+  </g>
+</svg>

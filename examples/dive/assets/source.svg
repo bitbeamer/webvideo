@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720"><rect x="589" y="156" width="640" height="360" rx="18" fill="#04111e" stroke="#73a0ad"/>
+    <g font-family="monospace" font-size="29" fill="#f3f6e8"><text x="636" y="222" font-size="21" fill="#85f5d2">INDEX.HTML</text>
+    <text x="636" y="301">&lt;webvideo-player</text><text x="670" y="354" fill="#ffae6c">src="./webvideo.json"</text>
+    <text x="670" y="407" fill="#85f5d2">chapter="layers"</text><text x="636" y="460">&gt;&lt;/webvideo-player&gt;</text></g></svg>

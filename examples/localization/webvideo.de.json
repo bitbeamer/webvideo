@@ -1,0 +1,234 @@
+{
+  "version": 1,
+  "title": "Mehrsprachige Geometrie (DE)",
+  "description": "Sprachvariante webvideo.de.json mit geteilten Assets und mehrsprachigen Untertiteln.",
+  "lang": "de",
+  "background": "#101820",
+  "accent": "#d8ff69",
+  "generated_at": "2026-12-15T00:00:00Z",
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "duration_ms": 9000,
+  "visuals": [
+    {
+      "id": "point",
+      "kind": "svg",
+      "src": "assets/step-1.svg",
+      "start_ms": 0,
+      "end_ms": 3000
+    },
+    {
+      "id": "line",
+      "kind": "svg",
+      "src": "assets/step-2.svg",
+      "start_ms": 3000,
+      "end_ms": 6000,
+      "enter": {
+        "type": "fade",
+        "duration_ms": 180
+      }
+    },
+    {
+      "id": "triangle",
+      "kind": "svg",
+      "src": "assets/step-3.svg",
+      "start_ms": 6000,
+      "end_ms": 9000,
+      "enter": {
+        "type": "fade",
+        "duration_ms": 180
+      }
+    }
+  ],
+  "audio": [
+    {
+      "id": "a1",
+      "kind": "speech",
+      "src": "assets/digit-1.wav",
+      "start_ms": 250,
+      "end_ms": 767,
+      "duration_ms": 517
+    },
+    {
+      "id": "a2",
+      "kind": "speech",
+      "src": "assets/digit-2.wav",
+      "start_ms": 3250,
+      "end_ms": 3749,
+      "duration_ms": 499
+    },
+    {
+      "id": "a3",
+      "kind": "speech",
+      "src": "assets/digit-3.wav",
+      "start_ms": 6250,
+      "end_ms": 6736,
+      "duration_ms": 486
+    }
+  ],
+  "captions": [
+    {
+      "lang": "de",
+      "label": "Deutsch",
+      "default": true,
+      "vtt": "assets/captions-de.vtt",
+      "cues": [
+        {
+          "index": 1,
+          "start_ms": 250,
+          "end_ms": 2500,
+          "text": "Eins: ein einzelner Punkt definiert Koordinaten."
+        },
+        {
+          "index": 2,
+          "start_ms": 3250,
+          "end_ms": 5500,
+          "text": "Zwei: zwei Punkte bilden eine Strecke."
+        },
+        {
+          "index": 3,
+          "start_ms": 6250,
+          "end_ms": 8500,
+          "text": "Drei: drei Punkte schließen ein Dreieck."
+        }
+      ]
+    },
+    {
+      "lang": "en",
+      "label": "English",
+      "vtt": "assets/captions-en.vtt",
+      "cues": [
+        {
+          "index": 1,
+          "start_ms": 250,
+          "end_ms": 2500,
+          "text": "One: a single point defines coordinates."
+        },
+        {
+          "index": 2,
+          "start_ms": 3250,
+          "end_ms": 5500,
+          "text": "Two: two points form a segment."
+        },
+        {
+          "index": 3,
+          "start_ms": 6250,
+          "end_ms": 8500,
+          "text": "Three: three points close a triangle."
+        }
+      ]
+    }
+  ],
+  "chapters": [
+    {
+      "id": "point",
+      "index": 1,
+      "title": "Punkt",
+      "start_ms": 0,
+      "end_ms": 3000,
+      "transcript": [
+        {
+          "id": "t1",
+          "start_ms": 250,
+          "end_ms": 2500,
+          "text": "Eins: ein einzelner Punkt definiert Koordinaten.",
+          "words": []
+        }
+      ],
+      "snippets": [],
+      "links": []
+    },
+    {
+      "id": "line",
+      "index": 2,
+      "title": "Strecke",
+      "start_ms": 3000,
+      "end_ms": 6000,
+      "transcript": [
+        {
+          "id": "t2",
+          "start_ms": 3250,
+          "end_ms": 5500,
+          "text": "Zwei: zwei Punkte bilden eine Strecke.",
+          "words": []
+        }
+      ],
+      "snippets": [],
+      "links": []
+    },
+    {
+      "id": "triangle",
+      "index": 3,
+      "title": "Dreieck",
+      "start_ms": 6000,
+      "end_ms": 9000,
+      "transcript": [
+        {
+          "id": "t3",
+          "start_ms": 6250,
+          "end_ms": 8500,
+          "text": "Drei: drei Punkte schließen ein Dreieck.",
+          "words": []
+        }
+      ],
+      "snippets": [],
+      "links": []
+    }
+  ],
+  "locales": [
+    {
+      "lang": "en",
+      "label": "English",
+      "src": "webvideo.json"
+    },
+    {
+      "lang": "de",
+      "label": "Deutsch",
+      "src": "webvideo.de.json"
+    }
+  ],
+  "files": [
+    {
+      "path": "assets/captions-de.vtt",
+      "bytes": 212,
+      "sha256": "06a2a16aab3fc39b5e60f911deb2056b51bd997094331faeb5a51dc3cd068c02"
+    },
+    {
+      "path": "assets/captions-en.vtt",
+      "bytes": 193,
+      "sha256": "a8c04b747718cff8ffc57291c0f3f383b4c3d798f1b2e934fd1bea723a0bd9be"
+    },
+    {
+      "path": "assets/digit-1.wav",
+      "bytes": 8320,
+      "sha256": "b3739400f793620875bb7849bfd8629dc6b2966ed6bda8276aa14178a612f13a"
+    },
+    {
+      "path": "assets/digit-2.wav",
+      "bytes": 8024,
+      "sha256": "214bac0c813b584410e3cb8cace2673d256b3fd735810bd516b2bfd0c2298620"
+    },
+    {
+      "path": "assets/digit-3.wav",
+      "bytes": 7816,
+      "sha256": "5152a17feb7dba43cfabdb4284262004da3038d5c02a6a5282e851b7ad2bb2e2"
+    },
+    {
+      "path": "assets/step-1.svg",
+      "bytes": 970,
+      "sha256": "8080926ea313092b7d78d10e1116ea02b48ec3fc079a7e5a1cf7644a47321823"
+    },
+    {
+      "path": "assets/step-2.svg",
+      "bytes": 1260,
+      "sha256": "b6033b74b98a9e12463e9963bc6834cf79a05b5262f1bef9cd4a98c85036de5e"
+    },
+    {
+      "path": "assets/step-3.svg",
+      "bytes": 1471,
+      "sha256": "12fe57c2d5e78716b93088f1001989d86eb1b3d8399aba494dab795ef1dd7247"
+    }
+  ]
+}

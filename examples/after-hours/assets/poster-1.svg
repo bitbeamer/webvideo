@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" font-family="system-ui,sans-serif" font-weight="700"><path fill="#0c0c25" opacity=".74" d="M0 0H620L540 720H0Z"/>
+    <text x="66" y="106" fill="#f3ff53" font-size="26" letter-spacing="4">STUDIO 09   /   LIVE</text>
+    <text x="56" y="290" font-size="156" font-weight="900"
+      textLength="475" lengthAdjust="spacingAndGlyphs" fill="#fff8e7">AFTER</text><text x="56" y="429" font-size="156" font-weight="900"
+      textLength="475" lengthAdjust="spacingAndGlyphs" fill="#f3ff53">HOURS</text>
+    <path d="M68 534H512" stroke="#f3ff53" stroke-width="4"/>
+    <text x="68" y="598" font-size="28" fill="#ffffff">Friday     21:00 — 02:00</text></svg>

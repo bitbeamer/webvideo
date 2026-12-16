@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Field notes</title>
+<style>
+*{box-sizing:border-box}
+html,body{background:transparent;color-scheme:light dark}
+body{margin:0;color:#fcf9eb;overflow:hidden;font:3vw/1.3 system-ui,sans-serif}
+main{height:100vh;padding:12vh 7vw;background:linear-gradient(90deg,#021325ed,#021325ad 39%,transparent 68%)}
+small{font:600 1.65vw monospace;letter-spacing:.18em;color:#85f5d2}
+h1{width:fit-content;font:italic 7.4vw/1 Georgia,serif;margin:6vh 0 2vh;letter-spacing:-.05em}
+p{margin:0;font:2vw monospace;color:#ffbe87}
+article{margin-top:5vh;width:40vw;font-size:2.55vw;line-height:1.48}
+article div+div{margin-top:2vh}
+[data-step]{opacity:0;transition:opacity .32s}
+.visible{opacity:1} ::selection{background:#ffbf88;color:#081427}
+</style><main><small>04 / LIVE HTML</small><h1 id="name">Sea nettle</h1>
+<p>Chrysaora</p><article><div id="spoken">The labels are live HTML.</div>
+<div data-step="1" id="instruction">Pause here and try selecting a line of text.</div></article></main>
+<script>
+(function () {
+  let currentView = 'overview';
+  let currentStep = 0;
+
+  function applyState(view, step) {
+    if (view !== undefined) currentView = String(view);
+    if (step !== undefined) currentStep = Number(step) || 0;
+    document.querySelectorAll('[data-step]').forEach(el => {
+      const req = Number(el.getAttribute('data-step') || 0);
+      el.classList.toggle('visible', currentStep >= req);
+    });
+    const badge = document.getElementById('step-indicator');
+    if (badge) badge.textContent = 'View: ' + currentView + ' · Step ' + currentStep;
+    window.parent.postMessage({ type: 'webvideo:applied', view: currentView, step: currentStep }, '*');
+  }
+
+  function normBox(rect) {
+    const w = window.innerWidth || 1280;
+    const h = window.innerHeight || 720;
+    return { x: rect.left / w, y: rect.top / h, width: rect.width / w, height: rect.height / h };
+  }
+
+  function measureTargets(targets) {
+    const geometry = {};
+    for (const item of targets || []) {
+      const sel = item.target && item.target.selector;
+      if (!sel) continue;
+      const el = document.querySelector(sel);
+      if (!el) continue;
+      const box = normBox(el.getBoundingClientRect());
+      const words = [];
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        const text = node.textContent || '';
+        const re = /\S+/g;
+        let m;
+        while ((m = re.exec(text))) {
+          const range = document.createRange();
+          range.setStart(node, m.index);
+          range.setEnd(node, m.index + m[0].length);
+          words.push(normBox(range.getBoundingClientRect()));
+        }
+      }
+      geometry[item.id] = { box, boxes: [box], words };
+    }
+    return geometry;
+  }
+
+  window.addEventListener('message', event => {
+    const msg = event.data;
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'webvideo:step') {
+      applyState(msg.view, msg.step);
+      if (Array.isArray(msg.media)) {
+        for (const m of msg.media) {
+          const vid = document.querySelector(m.target);
+          if (!(vid instanceof HTMLVideoElement)) continue;
+          vid.muted = Boolean(m.muted);
+          vid.playbackRate = m.rate || 1;
+          if (Math.abs(vid.currentTime - m.timeSec) > 0.25 && vid.readyState >= 1) {
+            try { vid.currentTime = m.timeSec; } catch {}
+          }
+          if (m.playing && vid.paused) vid.play().catch(() => {});
+          else if (!m.playing && !vid.paused) vid.pause();
+        }
+      }
+    } else if (msg.type === 'webvideo:measure') {
+      const geometry = measureTargets(msg.targets);
+      window.parent.postMessage({ type: 'webvideo:geometry', requestId: msg.requestId, geometry }, '*');
+    }
+  });
+
+  document.querySelectorAll('[data-nav-step]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const step = Number(btn.getAttribute('data-nav-step') || 0);
+      window.parent.postMessage({ type: 'webvideo:navigate', view: currentView, step }, '*');
+    });
+  });
+
+  window.addEventListener('keydown', e => {
+    if ([' ', '[', ']', 't', 'T', 'f', 'F', '/'].includes(e.key)) {
+      window.parent.postMessage({ type: 'webvideo:key', key: e.key, code: e.code }, '*');
+    }
+  });
+
+  applyState(currentView, 0);
+})();
+</script></html>

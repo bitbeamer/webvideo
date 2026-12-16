@@ -1,0 +1,2655 @@
+{
+  "version": 1,
+  "title": "Beneath the Surface · WebVideo",
+  "lang": "en",
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "duration_ms": 82500,
+  "background": "#021124",
+  "accent": "#85f5d2",
+  "visuals": [
+    {
+      "id": "water",
+      "kind": "video",
+      "src": "assets/water.mp4",
+      "start_ms": 0,
+      "end_ms": 82500,
+      "z": 0,
+      "muted": true,
+      "fit": "cover",
+      "segments": [
+        {
+          "start_ms": 0,
+          "end_ms": 12000,
+          "trim_start_ms": 0,
+          "rate": 1
+        },
+        {
+          "start_ms": 12000,
+          "end_ms": 24000,
+          "trim_start_ms": 0,
+          "rate": 1
+        },
+        {
+          "start_ms": 24000,
+          "end_ms": 36000,
+          "trim_start_ms": 0,
+          "rate": 1
+        },
+        {
+          "start_ms": 36000,
+          "end_ms": 48000,
+          "trim_start_ms": 0,
+          "rate": 1
+        },
+        {
+          "start_ms": 48000,
+          "end_ms": 60000,
+          "trim_start_ms": 0,
+          "rate": 1
+        },
+        {
+          "start_ms": 60000,
+          "end_ms": 72000,
+          "trim_start_ms": 0,
+          "rate": 1
+        },
+        {
+          "start_ms": 72000,
+          "end_ms": 82500,
+          "trim_start_ms": 0,
+          "rate": 1
+        }
+      ]
+    },
+    {
+      "id": "cover",
+      "kind": "image",
+      "src": "assets/cover.jpg",
+      "start_ms": 0,
+      "end_ms": 9000,
+      "z": 1,
+      "exit": {
+        "type": "fade",
+        "duration_ms": 950
+      },
+      "motion": {
+        "keyframes": [
+          {
+            "at_ms": 0,
+            "scale": 1,
+            "opacity": 0.96
+          },
+          {
+            "at_ms": 9000,
+            "scale": 1.065,
+            "opacity": 0.84
+          }
+        ]
+      }
+    },
+    {
+      "id": "surface",
+      "kind": "svg",
+      "src": "assets/surface.svg",
+      "start_ms": 0,
+      "end_ms": 9000,
+      "z": 10,
+      "space": "frame",
+      "exit": {
+        "type": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "layers",
+      "kind": "svg",
+      "src": "assets/layers.svg",
+      "start_ms": 9000,
+      "end_ms": 15730,
+      "z": 10,
+      "space": "frame",
+      "enter": {
+        "type": "fade",
+        "duration_ms": 360
+      },
+      "exit": {
+        "type": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "nettle",
+      "kind": "image",
+      "src": "assets/cover.jpg",
+      "start_ms": 15730,
+      "end_ms": 40500,
+      "z": 1,
+      "enter": {
+        "type": "fade",
+        "duration_ms": 680
+      },
+      "exit": {
+        "type": "fade",
+        "duration_ms": 850
+      },
+      "opacity": 0.93
+    },
+    {
+      "id": "photo",
+      "kind": "svg",
+      "src": "assets/photo.svg",
+      "start_ms": 15730,
+      "end_ms": 17120,
+      "z": 10,
+      "space": "frame",
+      "enter": {
+        "type": "fade",
+        "duration_ms": 360
+      },
+      "exit": {
+        "type": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "bell",
+      "kind": "svg",
+      "src": "assets/outline.svg",
+      "start_ms": 17120,
+      "end_ms": 29500,
+      "z": 3,
+      "enter": {
+        "type": "fade",
+        "duration_ms": 500
+      },
+      "exit": {
+        "type": "fade",
+        "duration_ms": 420
+      }
+    },
+    {
+      "id": "vector",
+      "kind": "svg",
+      "src": "assets/vector.svg",
+      "start_ms": 17120,
+      "end_ms": 21000,
+      "z": 10,
+      "space": "frame",
+      "enter": {
+        "type": "fade",
+        "duration_ms": 360
+      },
+      "exit": {
+        "type": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "labels",
+      "kind": "html",
+      "src": "views/notes/index.html",
+      "start_ms": 21000,
+      "end_ms": 29500,
+      "z": 5,
+      "view": "field-notes",
+      "steps": [
+        {
+          "at_ms": 21000,
+          "step": 0
+        },
+        {
+          "at_ms": 24710,
+          "step": 1
+        }
+      ],
+      "interactive_on_pause": true,
+      "enter": {
+        "type": "fade",
+        "duration_ms": 320
+      },
+      "exit": {
+        "type": "fade",
+        "duration_ms": 460
+      }
+    },
+    {
+      "id": "detail",
+      "kind": "image",
+      "src": "assets/detail.jpg",
+      "start_ms": 29500,
+      "end_ms": 33600,
+      "z": 4,
+      "box": {
+        "x": 0.69,
+        "y": 0.58,
+        "width": 0.155,
+        "height": 0.276
+      },
+      "fit": "cover",
+      "radius": 0.5,
+      "shadow": true,
+      "enter": {
+        "type": "fade",
+        "duration_ms": 400
+      },
+      "exit": {
+        "type": "fade",
+        "duration_ms": 580
+      },
+      "motion": {
+        "interpolation": "smooth",
+        "keyframes": [
+          {
+            "at_ms": 29500,
+            "x": 0.53,
+            "y": 0.57
+          },
+          {
+            "at_ms": 31500,
+            "x": 0.65,
+            "y": 0.49,
+            "scale": 1.35
+          },
+          {
+            "at_ms": 33600,
+            "x": 0.75,
+            "y": 0.3,
+            "scale": 0.82
+          }
+        ]
+      }
+    },
+    {
+      "id": "camera",
+      "kind": "svg",
+      "src": "assets/camera.svg",
+      "start_ms": 29500,
+      "end_ms": 40500,
+      "z": 10,
+      "space": "frame",
+      "enter": {
+        "type": "fade",
+        "duration_ms": 360
+      },
+      "exit": {
+        "type": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "depth",
+      "kind": "svg",
+      "src": "assets/gauge.svg",
+      "start_ms": 29500,
+      "end_ms": 40500,
+      "z": 12,
+      "space": "frame",
+      "enter": {
+        "type": "fade",
+        "duration_ms": 500
+      },
+      "exit": {
+        "type": "fade",
+        "duration_ms": 520
+      }
+    },
+    {
+      "id": "audio",
+      "kind": "svg",
+      "src": "assets/audio.svg",
+      "start_ms": 40500,
+      "end_ms": 55000,
+      "z": 10,
+      "space": "frame",
+      "enter": {
+        "type": "fade",
+        "duration_ms": 360
+      },
+      "exit": {
+        "type": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "pulse-0",
+      "kind": "svg",
+      "src": "assets/pulse.svg",
+      "start_ms": 46050,
+      "end_ms": 47300,
+      "z": 6,
+      "box": {
+        "x": 0.49,
+        "y": 0.51,
+        "width": 0.19,
+        "height": 0.338
+      },
+      "motion": {
+        "keyframes": [
+          {
+            "at_ms": 46050,
+            "scale": 0.2
+          },
+          {
+            "at_ms": 47300,
+            "scale": 1.36,
+            "opacity": 0,
+            "easing": "ease-out"
+          }
+        ]
+      }
+    },
+    {
+      "id": "pulse-1",
+      "kind": "svg",
+      "src": "assets/pulse.svg",
+      "start_ms": 46860,
+      "end_ms": 48110,
+      "z": 6,
+      "box": {
+        "x": 0.62,
+        "y": 0.23,
+        "width": 0.19,
+        "height": 0.338
+      },
+      "motion": {
+        "keyframes": [
+          {
+            "at_ms": 46860,
+            "scale": 0.2
+          },
+          {
+            "at_ms": 48110,
+            "scale": 1.36,
+            "opacity": 0,
+            "easing": "ease-out"
+          }
+        ]
+      }
+    },
+    {
+      "id": "pulse-2",
+      "kind": "svg",
+      "src": "assets/pulse.svg",
+      "start_ms": 47670,
+      "end_ms": 48920,
+      "z": 6,
+      "box": {
+        "x": 0.75,
+        "y": 0.38,
+        "width": 0.19,
+        "height": 0.338
+      },
+      "motion": {
+        "keyframes": [
+          {
+            "at_ms": 47670,
+            "scale": 0.2
+          },
+          {
+            "at_ms": 48920,
+            "scale": 1.36,
+            "opacity": 0,
+            "easing": "ease-out"
+          }
+        ]
+      }
+    },
+    {
+      "id": "bloom",
+      "kind": "image",
+      "src": "assets/bloom.jpg",
+      "start_ms": 48670,
+      "end_ms": 64600,
+      "z": 1,
+      "enter": {
+        "type": "fade",
+        "duration_ms": 1450
+      },
+      "exit": {
+        "type": "fade",
+        "duration_ms": 630
+      },
+      "opacity": 0.9,
+      "motion": {
+        "keyframes": [
+          {
+            "at_ms": 48670,
+            "scale": 1.13
+          },
+          {
+            "at_ms": 64600,
+            "scale": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "explore",
+      "kind": "svg",
+      "src": "assets/explore.svg",
+      "start_ms": 55000,
+      "end_ms": 64600,
+      "z": 10,
+      "space": "frame",
+      "enter": {
+        "type": "fade",
+        "duration_ms": 360
+      },
+      "exit": {
+        "type": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "code",
+      "kind": "svg",
+      "src": "assets/code.svg",
+      "start_ms": 64600,
+      "end_ms": 73100,
+      "z": 10,
+      "space": "frame",
+      "enter": {
+        "type": "fade",
+        "duration_ms": 360
+      },
+      "exit": {
+        "type": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "source",
+      "kind": "svg",
+      "src": "assets/source.svg",
+      "start_ms": 64600,
+      "end_ms": 73100,
+      "z": 12,
+      "space": "frame",
+      "enter": {
+        "type": "slide-up",
+        "duration_ms": 420
+      },
+      "exit": {
+        "type": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "return",
+      "kind": "image",
+      "src": "assets/cover.jpg",
+      "start_ms": 73100,
+      "end_ms": 82500,
+      "z": 1,
+      "enter": {
+        "type": "fade",
+        "duration_ms": 630
+      },
+      "opacity": 0.96
+    },
+    {
+      "id": "finale",
+      "kind": "svg",
+      "src": "assets/finale.svg",
+      "start_ms": 73100,
+      "end_ms": 77600,
+      "z": 10,
+      "space": "frame",
+      "enter": {
+        "type": "fade",
+        "duration_ms": 360
+      },
+      "exit": {
+        "type": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "end",
+      "kind": "svg",
+      "src": "assets/end.svg",
+      "start_ms": 77600,
+      "end_ms": 82500,
+      "z": 10,
+      "space": "frame",
+      "enter": {
+        "type": "fade",
+        "duration_ms": 360
+      },
+      "exit": {
+        "type": "fade",
+        "duration_ms": 400
+      }
+    }
+  ],
+  "audio": [
+    {
+      "id": "current-0",
+      "kind": "sfx",
+      "src": "assets/current.mp3",
+      "duration_ms": 24000,
+      "start_ms": 0,
+      "end_ms": 24000,
+      "volume": 0.16
+    },
+    {
+      "kind": "speech",
+      "id": "voice-0-0",
+      "src": "assets/voice0.mp3",
+      "start_ms": 470,
+      "end_ms": 8230,
+      "trim_start_ms": 0,
+      "duration_ms": 7760,
+      "text": "This is WebVideo. Look closely at this ocean scene. How many layers can you spot?",
+      "speaker": "Kore"
+    },
+    {
+      "kind": "speech",
+      "id": "voice-1-0",
+      "src": "assets/voice1.mp3",
+      "start_ms": 9470,
+      "end_ms": 20190,
+      "trim_start_ms": 0,
+      "duration_ms": 10720,
+      "text": "Start with moving water. That's an MP4. Now, add a still photograph and trace the jellyfish with a vector graphic.",
+      "speaker": "Kore"
+    },
+    {
+      "kind": "speech",
+      "id": "voice-2-0",
+      "src": "assets/voice2.mp3",
+      "start_ms": 21470,
+      "end_ms": 28510,
+      "trim_start_ms": 0,
+      "duration_ms": 7040,
+      "text": "The labels are live HTML. Pause here and try selecting a line of text.",
+      "speaker": "Kore"
+    },
+    {
+      "id": "current-24000",
+      "kind": "sfx",
+      "src": "assets/current.mp3",
+      "duration_ms": 24000,
+      "start_ms": 24000,
+      "end_ms": 48000,
+      "volume": 0.16
+    },
+    {
+      "kind": "speech",
+      "id": "voice-3-0",
+      "src": "assets/voice3.mp3",
+      "start_ms": 29970,
+      "end_ms": 39490,
+      "trim_start_ms": 0,
+      "duration_ms": 9520,
+      "text": "A single timeline moves each layer. Watch the camera push in. The depth gauge stays pinned to the frame.",
+      "speaker": "Kore"
+    },
+    {
+      "kind": "speech",
+      "id": "voice-4-0",
+      "src": "assets/voice4.mp3",
+      "start_ms": 40970,
+      "end_ms": 46070,
+      "trim_start_ms": 0,
+      "duration_ms": 10520,
+      "text": "Listen. Each flash has its own sound.",
+      "speaker": "Kore"
+    },
+    {
+      "id": "ping-0",
+      "kind": "sfx",
+      "src": "assets/ping0.mp3",
+      "start_ms": 46050,
+      "end_ms": 47300,
+      "duration_ms": 1250,
+      "volume": 0.54
+    },
+    {
+      "id": "ping-1",
+      "kind": "sfx",
+      "src": "assets/ping1.mp3",
+      "start_ms": 46860,
+      "end_ms": 48110,
+      "duration_ms": 1250,
+      "volume": 0.54
+    },
+    {
+      "id": "ping-2",
+      "kind": "sfx",
+      "src": "assets/ping2.mp3",
+      "start_ms": 47670,
+      "end_ms": 48920,
+      "duration_ms": 1250,
+      "volume": 0.54
+    },
+    {
+      "id": "current-48000",
+      "kind": "sfx",
+      "src": "assets/current.mp3",
+      "duration_ms": 24000,
+      "start_ms": 48000,
+      "end_ms": 72000,
+      "volume": 0.16
+    },
+    {
+      "kind": "speech",
+      "id": "voice-4-5100",
+      "src": "assets/voice4.mp3",
+      "start_ms": 48820,
+      "end_ms": 54240,
+      "trim_start_ms": 5100,
+      "duration_ms": 10520,
+      "text": "And when I speak, the music slips underneath my voice.",
+      "speaker": "Kore"
+    },
+    {
+      "kind": "speech",
+      "id": "voice-5-0",
+      "src": "assets/voice5.mp3",
+      "start_ms": 55470,
+      "end_ms": 62030,
+      "trim_start_ms": 0,
+      "duration_ms": 6560,
+      "text": "You can explore the scene yourself. Pick a detail or keep watching for the full view.",
+      "speaker": "Kore"
+    },
+    {
+      "kind": "speech",
+      "id": "voice-6-0",
+      "src": "assets/voice6.mp3",
+      "start_ms": 65070,
+      "end_ms": 71750,
+      "trim_start_ms": 0,
+      "duration_ms": 6680,
+      "text": "Open Chapters to copy the code behind this scene. You can even share a link that starts right here.",
+      "speaker": "Kore"
+    },
+    {
+      "id": "current-72000",
+      "kind": "sfx",
+      "src": "assets/current.mp3",
+      "duration_ms": 24000,
+      "start_ms": 72000,
+      "end_ms": 82500,
+      "volume": 0.16
+    },
+    {
+      "kind": "speech",
+      "id": "voice-7-0",
+      "src": "assets/voice7.mp3",
+      "start_ms": 73570,
+      "end_ms": 80490,
+      "trim_start_ms": 0,
+      "duration_ms": 6920,
+      "text": "One file tells the browser when to play every layer. That's WebVideo.",
+      "speaker": "Kore"
+    }
+  ],
+  "soundtrack": {
+    "src": "assets/score.mp3",
+    "duration_ms": 24000,
+    "volume": 0.46,
+    "fade_in_ms": 1800,
+    "fade_out_ms": 2400,
+    "ducking": {
+      "gain": 0.23,
+      "attack_ms": 230,
+      "release_ms": 580
+    }
+  },
+  "effects": [
+    {
+      "id": "trace",
+      "kind": "laser",
+      "start_ms": 17120,
+      "end_ms": 19970,
+      "points": [
+        {
+          "x": 0.543,
+          "y": 0.31
+        },
+        {
+          "x": 0.558,
+          "y": 0.223
+        },
+        {
+          "x": 0.61,
+          "y": 0.156
+        },
+        {
+          "x": 0.687,
+          "y": 0.12
+        },
+        {
+          "x": 0.75,
+          "y": 0.145
+        },
+        {
+          "x": 0.82,
+          "y": 0.224
+        },
+        {
+          "x": 0.86,
+          "y": 0.386
+        },
+        {
+          "x": 0.85,
+          "y": 0.478
+        },
+        {
+          "x": 0.813,
+          "y": 0.51
+        }
+      ],
+      "interpolation": "smooth",
+      "radius": 5,
+      "glow": 12,
+      "color": "#ffffff",
+      "opacity": 0.95,
+      "trail_ms": 540
+    },
+    {
+      "id": "spoken",
+      "kind": "highlight",
+      "visual": "labels",
+      "start_ms": 21720,
+      "end_ms": 24980,
+      "target": {
+        "selector": "#spoken",
+        "box": {
+          "x": 0.07,
+          "y": 0.51,
+          "width": 0.33,
+          "height": 0.06
+        }
+      },
+      "words": [
+        {
+          "index": 0,
+          "start_ms": 21720,
+          "end_ms": 21835
+        },
+        {
+          "index": 1,
+          "start_ms": 21860,
+          "end_ms": 21975
+        },
+        {
+          "index": 2,
+          "start_ms": 22640,
+          "end_ms": 22755
+        },
+        {
+          "index": 3,
+          "start_ms": 22820,
+          "end_ms": 22935
+        },
+        {
+          "index": 4,
+          "start_ms": 23450,
+          "end_ms": 23565
+        }
+      ],
+      "color": "#85f5d2",
+      "radius": 3,
+      "padding": {
+        "x": 0.001,
+        "y": 0.002
+      },
+      "opacity": 0.38,
+      "out_ms": 240
+    },
+    {
+      "id": "live",
+      "kind": "underline",
+      "visual": "labels",
+      "start_ms": 22820,
+      "end_ms": 29000,
+      "target": {
+        "selector": "#name",
+        "box": {
+          "x": 0.07,
+          "y": 0.26,
+          "width": 0.33,
+          "height": 0.13
+        }
+      },
+      "width": 3,
+      "color": "#85f5d2",
+      "opacity": 0.9
+    },
+    {
+      "id": "instruction",
+      "kind": "highlight",
+      "visual": "labels",
+      "start_ms": 25010,
+      "end_ms": 28590,
+      "target": {
+        "selector": "#instruction",
+        "box": {
+          "x": 0.07,
+          "y": 0.6,
+          "width": 0.39,
+          "height": 0.13
+        }
+      },
+      "words": [
+        {
+          "index": 0,
+          "start_ms": 25010,
+          "end_ms": 25125
+        },
+        {
+          "index": 1,
+          "start_ms": 25290,
+          "end_ms": 25405
+        },
+        {
+          "index": 2,
+          "start_ms": 25960,
+          "end_ms": 26075
+        },
+        {
+          "index": 3,
+          "start_ms": 26230,
+          "end_ms": 26345
+        },
+        {
+          "index": 4,
+          "start_ms": 26530,
+          "end_ms": 26645
+        },
+        {
+          "index": 5,
+          "start_ms": 27230,
+          "end_ms": 27290
+        },
+        {
+          "index": 6,
+          "start_ms": 27290,
+          "end_ms": 27405
+        },
+        {
+          "index": 7,
+          "start_ms": 27590,
+          "end_ms": 27690
+        },
+        {
+          "index": 8,
+          "start_ms": 27690,
+          "end_ms": 27805
+        }
+      ],
+      "color": "#ffae6c",
+      "radius": 3,
+      "padding": {
+        "x": 0.001,
+        "y": 0.002
+      },
+      "opacity": 0.38,
+      "out_ms": 240
+    },
+    {
+      "id": "select",
+      "kind": "cursor",
+      "visual": "labels",
+      "start_ms": 25010,
+      "end_ms": 29000,
+      "color": "#85f5d2",
+      "samples": [
+        {
+          "at_ms": 25010,
+          "x": 0.44,
+          "y": 0.81
+        },
+        {
+          "at_ms": 26530,
+          "x": 0.13,
+          "y": 0.73
+        },
+        {
+          "at_ms": 28900,
+          "x": 0.31,
+          "y": 0.72
+        }
+      ]
+    },
+    {
+      "id": "ready",
+      "kind": "stamp",
+      "visual": "source",
+      "start_ms": 66100,
+      "end_ms": 68200,
+      "target": {
+        "box": {
+          "x": 0.866,
+          "y": 0.246,
+          "width": 0.04,
+          "height": 0.05
+        }
+      },
+      "icon": "check",
+      "motion": "pop",
+      "color": "#85f5d2"
+    },
+    {
+      "id": "chapter",
+      "kind": "arrow",
+      "visual": "source",
+      "start_ms": 68500,
+      "end_ms": 72700,
+      "from": {
+        "x": 0.9,
+        "y": 0.49
+      },
+      "to": {
+        "x": 0.742,
+        "y": 0.552
+      },
+      "color": "#85f5d2",
+      "opacity": 1,
+      "width": 3,
+      "curve": 0.25
+    },
+    {
+      "id": "focus",
+      "kind": "spotlight",
+      "visual": "return",
+      "start_ms": 73650,
+      "end_ms": 77100,
+      "targets": [
+        {
+          "box": {
+            "x": 0.53,
+            "y": 0.095,
+            "width": 0.35,
+            "height": 0.47
+          }
+        }
+      ],
+      "shape": "ellipse",
+      "opacity": 0.34,
+      "softness": 22,
+      "in_ms": 500,
+      "out_ms": 600
+    }
+  ],
+  "camera": [
+    {
+      "id": "push",
+      "start_ms": 32500,
+      "end_ms": 40500,
+      "transition_ms": 2650,
+      "target": {
+        "box": {
+          "x": 0.52,
+          "y": 0.12,
+          "width": 0.43,
+          "height": 0.46
+        }
+      },
+      "easing": "ease-in-out"
+    }
+  ],
+  "chapters": [
+    {
+      "id": "surface",
+      "title": "Beneath the surface",
+      "index": 1,
+      "start_ms": 0,
+      "end_ms": 9000,
+      "transcript": [
+        {
+          "id": "surface-0",
+          "text": "This is WebVideo.",
+          "start_ms": 770,
+          "end_ms": 2570,
+          "words": [
+            {
+              "text": "This",
+              "start_ms": 770,
+              "end_ms": 1230
+            },
+            {
+              "text": "is",
+              "start_ms": 1230,
+              "end_ms": 1320
+            },
+            {
+              "text": "WebVideo.",
+              "start_ms": 1320,
+              "end_ms": 2570
+            }
+          ]
+        },
+        {
+          "id": "surface-1",
+          "text": "Look closely at this ocean scene.",
+          "start_ms": 3110,
+          "end_ms": 5470,
+          "words": [
+            {
+              "text": "Look",
+              "start_ms": 3110,
+              "end_ms": 3130
+            },
+            {
+              "text": "closely",
+              "start_ms": 3130,
+              "end_ms": 3760
+            },
+            {
+              "text": "at",
+              "start_ms": 3760,
+              "end_ms": 3940
+            },
+            {
+              "text": "this",
+              "start_ms": 3940,
+              "end_ms": 4310
+            },
+            {
+              "text": "ocean",
+              "start_ms": 4310,
+              "end_ms": 4770
+            },
+            {
+              "text": "scene.",
+              "start_ms": 4770,
+              "end_ms": 5470
+            }
+          ]
+        },
+        {
+          "id": "surface-2",
+          "text": "How many layers can you spot?",
+          "start_ms": 5470,
+          "end_ms": 8030,
+          "words": [
+            {
+              "text": "How",
+              "start_ms": 5470,
+              "end_ms": 5810
+            },
+            {
+              "text": "many",
+              "start_ms": 5810,
+              "end_ms": 6270
+            },
+            {
+              "text": "layers",
+              "start_ms": 6270,
+              "end_ms": 6960
+            },
+            {
+              "text": "can",
+              "start_ms": 6960,
+              "end_ms": 7270
+            },
+            {
+              "text": "you",
+              "start_ms": 7270,
+              "end_ms": 7630
+            },
+            {
+              "text": "spot?",
+              "start_ms": 7630,
+              "end_ms": 8030
+            }
+          ]
+        }
+      ],
+      "snippets": [
+        {
+          "kind": "code",
+          "language": "json",
+          "label": "Background video",
+          "code": "{\n  \"id\": \"water\",\n  \"kind\": \"video\",\n  \"src\": \"assets/water.mp4\",\n  \"start_ms\": 0,\n  \"end_ms\": 82500,\n  \"z\": 0,\n  \"muted\": true,\n  \"fit\": \"cover\",\n  \"segments\": [\n    {\n      \"start_ms\": 0,\n      \"end_ms\": 12000,\n      \"trim_start_ms\": 0,\n      \"rate\": 1\n    },\n    {\n      \"start_ms\": 12000,\n      \"end_ms\": 24000,\n      \"trim_start_ms\": 0,\n      \"rate\": 1\n    },\n    {\n      \"start_ms\": 24000,\n      \"end_ms\": 36000,\n      \"trim_start_ms\": 0,\n      \"rate\": 1\n    },\n    {\n      \"start_ms\": 36000,\n      \"end_ms\": 48000,\n      \"trim_start_ms\": 0,\n      \"rate\": 1\n    },\n    {\n      \"start_ms\": 48000,\n      \"end_ms\": 60000,\n      \"trim_start_ms\": 0,\n      \"rate\": 1\n    },\n    {\n      \"start_ms\": 60000,\n      \"end_ms\": 72000,\n      \"trim_start_ms\": 0,\n      \"rate\": 1\n    },\n    {\n      \"start_ms\": 72000,\n      \"end_ms\": 82500,\n      \"trim_start_ms\": 0,\n      \"rate\": 1\n    }\n  ]\n}"
+        }
+      ],
+      "links": []
+    },
+    {
+      "id": "layers",
+      "title": "Build the scene",
+      "index": 2,
+      "start_ms": 9000,
+      "end_ms": 21000,
+      "transcript": [
+        {
+          "id": "layers-0",
+          "text": "Start with moving water.",
+          "start_ms": 9810,
+          "end_ms": 12260,
+          "words": [
+            {
+              "text": "Start",
+              "start_ms": 9810,
+              "end_ms": 10090
+            },
+            {
+              "text": "with",
+              "start_ms": 10090,
+              "end_ms": 10480
+            },
+            {
+              "text": "moving",
+              "start_ms": 10480,
+              "end_ms": 11150
+            },
+            {
+              "text": "water.",
+              "start_ms": 11150,
+              "end_ms": 12260
+            }
+          ]
+        },
+        {
+          "id": "layers-1",
+          "text": "That's an MP4.",
+          "start_ms": 12260,
+          "end_ms": 14170,
+          "words": [
+            {
+              "text": "That's",
+              "start_ms": 12260,
+              "end_ms": 12710
+            },
+            {
+              "text": "an",
+              "start_ms": 12710,
+              "end_ms": 12920
+            },
+            {
+              "text": "MP4.",
+              "start_ms": 12920,
+              "end_ms": 14170
+            }
+          ]
+        },
+        {
+          "id": "layers-2",
+          "text": "Now, add a still photograph",
+          "start_ms": 14260,
+          "end_ms": 16950,
+          "words": [
+            {
+              "text": "Now,",
+              "start_ms": 14260,
+              "end_ms": 14700
+            },
+            {
+              "text": "add",
+              "start_ms": 14700,
+              "end_ms": 15170
+            },
+            {
+              "text": "a",
+              "start_ms": 15170,
+              "end_ms": 15220
+            },
+            {
+              "text": "still",
+              "start_ms": 15220,
+              "end_ms": 15730
+            },
+            {
+              "text": "photograph",
+              "start_ms": 15730,
+              "end_ms": 16950
+            }
+          ]
+        },
+        {
+          "id": "layers-3",
+          "text": "and trace the jellyfish with a vector graphic.",
+          "start_ms": 16950,
+          "end_ms": 19990,
+          "words": [
+            {
+              "text": "and",
+              "start_ms": 16950,
+              "end_ms": 17120
+            },
+            {
+              "text": "trace",
+              "start_ms": 17120,
+              "end_ms": 17570
+            },
+            {
+              "text": "the",
+              "start_ms": 17570,
+              "end_ms": 17690
+            },
+            {
+              "text": "jellyfish",
+              "start_ms": 17690,
+              "end_ms": 18490
+            },
+            {
+              "text": "with",
+              "start_ms": 18490,
+              "end_ms": 18730
+            },
+            {
+              "text": "a",
+              "start_ms": 18730,
+              "end_ms": 18800
+            },
+            {
+              "text": "vector",
+              "start_ms": 18800,
+              "end_ms": 19280
+            },
+            {
+              "text": "graphic.",
+              "start_ms": 19280,
+              "end_ms": 19990
+            }
+          ]
+        }
+      ],
+      "snippets": [
+        {
+          "kind": "code",
+          "language": "json",
+          "label": "Image and vector layers",
+          "code": "[\n  {\n    \"id\": \"nettle\",\n    \"kind\": \"image\",\n    \"src\": \"assets/cover.jpg\",\n    \"start_ms\": 15730,\n    \"end_ms\": 40500,\n    \"z\": 1,\n    \"enter\": {\n      \"type\": \"fade\",\n      \"duration_ms\": 680\n    },\n    \"exit\": {\n      \"type\": \"fade\",\n      \"duration_ms\": 850\n    },\n    \"opacity\": 0.93\n  },\n  {\n    \"id\": \"bell\",\n    \"kind\": \"svg\",\n    \"src\": \"assets/outline.svg\",\n    \"start_ms\": 17120,\n    \"end_ms\": 29500,\n    \"z\": 3,\n    \"enter\": {\n      \"type\": \"fade\",\n      \"duration_ms\": 500\n    },\n    \"exit\": {\n      \"type\": \"fade\",\n      \"duration_ms\": 420\n    }\n  }\n]"
+        }
+      ],
+      "links": []
+    },
+    {
+      "id": "labels",
+      "title": "Select live text",
+      "index": 3,
+      "start_ms": 21000,
+      "end_ms": 29500,
+      "transcript": [
+        {
+          "id": "labels-0",
+          "text": "The labels are live HTML.",
+          "start_ms": 21720,
+          "end_ms": 24700,
+          "words": [
+            {
+              "text": "The",
+              "start_ms": 21720,
+              "end_ms": 21860
+            },
+            {
+              "text": "labels",
+              "start_ms": 21860,
+              "end_ms": 22640
+            },
+            {
+              "text": "are",
+              "start_ms": 22640,
+              "end_ms": 22820
+            },
+            {
+              "text": "live",
+              "start_ms": 22820,
+              "end_ms": 23450
+            },
+            {
+              "text": "HTML.",
+              "start_ms": 23450,
+              "end_ms": 24700
+            }
+          ]
+        },
+        {
+          "id": "labels-1",
+          "text": "Pause here and",
+          "start_ms": 25010,
+          "end_ms": 26230,
+          "words": [
+            {
+              "text": "Pause",
+              "start_ms": 25010,
+              "end_ms": 25290
+            },
+            {
+              "text": "here",
+              "start_ms": 25290,
+              "end_ms": 25960
+            },
+            {
+              "text": "and",
+              "start_ms": 25960,
+              "end_ms": 26230
+            }
+          ]
+        },
+        {
+          "id": "labels-2",
+          "text": "try selecting a line of text.",
+          "start_ms": 26230,
+          "end_ms": 28310,
+          "words": [
+            {
+              "text": "try",
+              "start_ms": 26230,
+              "end_ms": 26530
+            },
+            {
+              "text": "selecting",
+              "start_ms": 26530,
+              "end_ms": 27230
+            },
+            {
+              "text": "a",
+              "start_ms": 27230,
+              "end_ms": 27290
+            },
+            {
+              "text": "line",
+              "start_ms": 27290,
+              "end_ms": 27590
+            },
+            {
+              "text": "of",
+              "start_ms": 27590,
+              "end_ms": 27690
+            },
+            {
+              "text": "text.",
+              "start_ms": 27690,
+              "end_ms": 28310
+            }
+          ]
+        }
+      ],
+      "snippets": [
+        {
+          "kind": "code",
+          "language": "json",
+          "label": "Selectable HTML",
+          "code": "{\n  \"id\": \"labels\",\n  \"kind\": \"html\",\n  \"src\": \"views/notes/index.html\",\n  \"start_ms\": 21000,\n  \"end_ms\": 29500,\n  \"z\": 5,\n  \"view\": \"field-notes\",\n  \"steps\": [\n    {\n      \"at_ms\": 21000,\n      \"step\": 0\n    },\n    {\n      \"at_ms\": 24710,\n      \"step\": 1\n    }\n  ],\n  \"interactive_on_pause\": true,\n  \"enter\": {\n    \"type\": \"fade\",\n    \"duration_ms\": 320\n  },\n  \"exit\": {\n    \"type\": \"fade\",\n    \"duration_ms\": 460\n  }\n}"
+        },
+        {
+          "kind": "code",
+          "language": "json",
+          "label": "Highlight spoken words",
+          "code": "{\n  \"id\": \"spoken\",\n  \"kind\": \"highlight\",\n  \"visual\": \"labels\",\n  \"start_ms\": 21720,\n  \"end_ms\": 24980,\n  \"target\": {\n    \"selector\": \"#spoken\",\n    \"box\": {\n      \"x\": 0.07,\n      \"y\": 0.51,\n      \"width\": 0.33,\n      \"height\": 0.06\n    }\n  },\n  \"words\": [\n    {\n      \"index\": 0,\n      \"start_ms\": 21720,\n      \"end_ms\": 21835\n    },\n    {\n      \"index\": 1,\n      \"start_ms\": 21860,\n      \"end_ms\": 21975\n    },\n    {\n      \"index\": 2,\n      \"start_ms\": 22640,\n      \"end_ms\": 22755\n    },\n    {\n      \"index\": 3,\n      \"start_ms\": 22820,\n      \"end_ms\": 22935\n    },\n    {\n      \"index\": 4,\n      \"start_ms\": 23450,\n      \"end_ms\": 23565\n    }\n  ],\n  \"color\": \"#85f5d2\",\n  \"radius\": 3,\n  \"padding\": {\n    \"x\": 0.001,\n    \"y\": 0.002\n  },\n  \"opacity\": 0.38,\n  \"out_ms\": 240\n}"
+        },
+        {
+          "kind": "code",
+          "language": "json",
+          "label": "Highlight spoken words",
+          "code": "{\n  \"id\": \"instruction\",\n  \"kind\": \"highlight\",\n  \"visual\": \"labels\",\n  \"start_ms\": 25010,\n  \"end_ms\": 28590,\n  \"target\": {\n    \"selector\": \"#instruction\",\n    \"box\": {\n      \"x\": 0.07,\n      \"y\": 0.6,\n      \"width\": 0.39,\n      \"height\": 0.13\n    }\n  },\n  \"words\": [\n    {\n      \"index\": 0,\n      \"start_ms\": 25010,\n      \"end_ms\": 25125\n    },\n    {\n      \"index\": 1,\n      \"start_ms\": 25290,\n      \"end_ms\": 25405\n    },\n    {\n      \"index\": 2,\n      \"start_ms\": 25960,\n      \"end_ms\": 26075\n    },\n    {\n      \"index\": 3,\n      \"start_ms\": 26230,\n      \"end_ms\": 26345\n    },\n    {\n      \"index\": 4,\n      \"start_ms\": 26530,\n      \"end_ms\": 26645\n    },\n    {\n      \"index\": 5,\n      \"start_ms\": 27230,\n      \"end_ms\": 27290\n    },\n    {\n      \"index\": 6,\n      \"start_ms\": 27290,\n      \"end_ms\": 27405\n    },\n    {\n      \"index\": 7,\n      \"start_ms\": 27590,\n      \"end_ms\": 27690\n    },\n    {\n      \"index\": 8,\n      \"start_ms\": 27690,\n      \"end_ms\": 27805\n    }\n  ],\n  \"color\": \"#ffae6c\",\n  \"radius\": 3,\n  \"padding\": {\n    \"x\": 0.001,\n    \"y\": 0.002\n  },\n  \"opacity\": 0.38,\n  \"out_ms\": 240\n}"
+        }
+      ],
+      "links": []
+    },
+    {
+      "id": "camera",
+      "title": "Move the camera",
+      "index": 4,
+      "start_ms": 29500,
+      "end_ms": 40500,
+      "transcript": [
+        {
+          "id": "camera-0",
+          "text": "A single timeline moves each layer.",
+          "start_ms": 30230,
+          "end_ms": 33970,
+          "words": [
+            {
+              "text": "A",
+              "start_ms": 30230,
+              "end_ms": 30320
+            },
+            {
+              "text": "single",
+              "start_ms": 30320,
+              "end_ms": 30830
+            },
+            {
+              "text": "timeline",
+              "start_ms": 30830,
+              "end_ms": 31900
+            },
+            {
+              "text": "moves",
+              "start_ms": 31900,
+              "end_ms": 32560
+            },
+            {
+              "text": "each",
+              "start_ms": 32560,
+              "end_ms": 32930
+            },
+            {
+              "text": "layer.",
+              "start_ms": 32930,
+              "end_ms": 33970
+            }
+          ]
+        },
+        {
+          "id": "camera-1",
+          "text": "Watch the camera push in.",
+          "start_ms": 33970,
+          "end_ms": 35970,
+          "words": [
+            {
+              "text": "Watch",
+              "start_ms": 33970,
+              "end_ms": 34410
+            },
+            {
+              "text": "the",
+              "start_ms": 34410,
+              "end_ms": 34660
+            },
+            {
+              "text": "camera",
+              "start_ms": 34660,
+              "end_ms": 35190
+            },
+            {
+              "text": "push",
+              "start_ms": 35190,
+              "end_ms": 35510
+            },
+            {
+              "text": "in.",
+              "start_ms": 35510,
+              "end_ms": 35970
+            }
+          ]
+        },
+        {
+          "id": "camera-2",
+          "text": "The depth gauge stays pinned to the frame.",
+          "start_ms": 35970,
+          "end_ms": 39290,
+          "words": [
+            {
+              "text": "The",
+              "start_ms": 35970,
+              "end_ms": 36320
+            },
+            {
+              "text": "depth",
+              "start_ms": 36320,
+              "end_ms": 36850
+            },
+            {
+              "text": "gauge",
+              "start_ms": 36850,
+              "end_ms": 37370
+            },
+            {
+              "text": "stays",
+              "start_ms": 37370,
+              "end_ms": 37910
+            },
+            {
+              "text": "pinned",
+              "start_ms": 37910,
+              "end_ms": 38560
+            },
+            {
+              "text": "to",
+              "start_ms": 38560,
+              "end_ms": 38760
+            },
+            {
+              "text": "the",
+              "start_ms": 38760,
+              "end_ms": 38890
+            },
+            {
+              "text": "frame.",
+              "start_ms": 38890,
+              "end_ms": 39290
+            }
+          ]
+        }
+      ],
+      "snippets": [
+        {
+          "kind": "code",
+          "language": "json",
+          "label": "Camera and fixed gauge",
+          "code": "[\n  {\n    \"id\": \"push\",\n    \"start_ms\": 32500,\n    \"end_ms\": 40500,\n    \"transition_ms\": 2650,\n    \"target\": {\n      \"box\": {\n        \"x\": 0.52,\n        \"y\": 0.12,\n        \"width\": 0.43,\n        \"height\": 0.46\n      }\n    },\n    \"easing\": \"ease-in-out\"\n  },\n  {\n    \"id\": \"depth\",\n    \"kind\": \"svg\",\n    \"src\": \"assets/gauge.svg\",\n    \"start_ms\": 29500,\n    \"end_ms\": 40500,\n    \"z\": 12,\n    \"space\": \"frame\",\n    \"enter\": {\n      \"type\": \"fade\",\n      \"duration_ms\": 500\n    },\n    \"exit\": {\n      \"type\": \"fade\",\n      \"duration_ms\": 520\n    }\n  }\n]"
+        },
+        {
+          "kind": "code",
+          "language": "json",
+          "label": "Macro lens",
+          "code": "{\n  \"id\": \"detail\",\n  \"kind\": \"image\",\n  \"src\": \"assets/detail.jpg\",\n  \"start_ms\": 29500,\n  \"end_ms\": 33600,\n  \"z\": 4,\n  \"box\": {\n    \"x\": 0.69,\n    \"y\": 0.58,\n    \"width\": 0.155,\n    \"height\": 0.276\n  },\n  \"fit\": \"cover\",\n  \"radius\": 0.5,\n  \"shadow\": true,\n  \"enter\": {\n    \"type\": \"fade\",\n    \"duration_ms\": 400\n  },\n  \"exit\": {\n    \"type\": \"fade\",\n    \"duration_ms\": 580\n  },\n  \"motion\": {\n    \"interpolation\": \"smooth\",\n    \"keyframes\": [\n      {\n        \"at_ms\": 29500,\n        \"x\": 0.53,\n        \"y\": 0.57\n      },\n      {\n        \"at_ms\": 31500,\n        \"x\": 0.65,\n        \"y\": 0.49,\n        \"scale\": 1.35\n      },\n      {\n        \"at_ms\": 33600,\n        \"x\": 0.75,\n        \"y\": 0.3,\n        \"scale\": 0.82\n      }\n    ]\n  }\n}"
+        }
+      ],
+      "links": []
+    },
+    {
+      "id": "audio",
+      "title": "Hear the cues",
+      "index": 5,
+      "start_ms": 40500,
+      "end_ms": 55000,
+      "transcript": [
+        {
+          "id": "audio-0",
+          "text": "Listen.",
+          "start_ms": 41310,
+          "end_ms": 42560,
+          "words": [
+            {
+              "text": "Listen.",
+              "start_ms": 41310,
+              "end_ms": 42560
+            }
+          ]
+        },
+        {
+          "id": "audio-1",
+          "text": "Each flash has its own sound.",
+          "start_ms": 42670,
+          "end_ms": 46370,
+          "words": [
+            {
+              "text": "Each",
+              "start_ms": 42670,
+              "end_ms": 42930
+            },
+            {
+              "text": "flash",
+              "start_ms": 42930,
+              "end_ms": 43690
+            },
+            {
+              "text": "has",
+              "start_ms": 43690,
+              "end_ms": 44170
+            },
+            {
+              "text": "its",
+              "start_ms": 44170,
+              "end_ms": 44650
+            },
+            {
+              "text": "own",
+              "start_ms": 44650,
+              "end_ms": 45120
+            },
+            {
+              "text": "sound.",
+              "start_ms": 45120,
+              "end_ms": 46370
+            }
+          ]
+        },
+        {
+          "id": "audio-2",
+          "text": "And when I speak,",
+          "start_ms": 49150,
+          "end_ms": 50910,
+          "words": [
+            {
+              "text": "And",
+              "start_ms": 49150,
+              "end_ms": 49380
+            },
+            {
+              "text": "when",
+              "start_ms": 49380,
+              "end_ms": 49910
+            },
+            {
+              "text": "I",
+              "start_ms": 49910,
+              "end_ms": 50030
+            },
+            {
+              "text": "speak,",
+              "start_ms": 50030,
+              "end_ms": 50910
+            }
+          ]
+        },
+        {
+          "id": "audio-3",
+          "text": "the music slips underneath my voice.",
+          "start_ms": 50910,
+          "end_ms": 54040,
+          "words": [
+            {
+              "text": "the",
+              "start_ms": 50910,
+              "end_ms": 51200
+            },
+            {
+              "text": "music",
+              "start_ms": 51200,
+              "end_ms": 51730
+            },
+            {
+              "text": "slips",
+              "start_ms": 51730,
+              "end_ms": 52260
+            },
+            {
+              "text": "underneath",
+              "start_ms": 52260,
+              "end_ms": 53150
+            },
+            {
+              "text": "my",
+              "start_ms": 53150,
+              "end_ms": 53440
+            },
+            {
+              "text": "voice.",
+              "start_ms": 53440,
+              "end_ms": 54040
+            }
+          ]
+        }
+      ],
+      "snippets": [
+        {
+          "kind": "code",
+          "language": "json",
+          "label": "Music and speech ducking",
+          "code": "{\n  \"src\": \"assets/score.mp3\",\n  \"duration_ms\": 24000,\n  \"volume\": 0.46,\n  \"fade_in_ms\": 1800,\n  \"fade_out_ms\": 2400,\n  \"ducking\": {\n    \"gain\": 0.23,\n    \"attack_ms\": 230,\n    \"release_ms\": 580\n  }\n}"
+        },
+        {
+          "kind": "code",
+          "language": "json",
+          "label": "Synchronized note",
+          "code": "{\n  \"id\": \"ping-2\",\n  \"kind\": \"sfx\",\n  \"src\": \"assets/ping2.mp3\",\n  \"start_ms\": 47670,\n  \"end_ms\": 48920,\n  \"duration_ms\": 1250,\n  \"volume\": 0.54\n}"
+        }
+      ],
+      "links": []
+    },
+    {
+      "id": "explore",
+      "title": "Choose a detail",
+      "index": 6,
+      "start_ms": 55000,
+      "end_ms": 64600,
+      "transcript": [
+        {
+          "id": "explore-0",
+          "text": "You can explore the scene yourself.",
+          "start_ms": 55730,
+          "end_ms": 58030,
+          "words": [
+            {
+              "text": "You",
+              "start_ms": 55730,
+              "end_ms": 55810
+            },
+            {
+              "text": "can",
+              "start_ms": 55810,
+              "end_ms": 55950
+            },
+            {
+              "text": "explore",
+              "start_ms": 55950,
+              "end_ms": 56500
+            },
+            {
+              "text": "the",
+              "start_ms": 56500,
+              "end_ms": 56740
+            },
+            {
+              "text": "scene",
+              "start_ms": 56740,
+              "end_ms": 57140
+            },
+            {
+              "text": "yourself.",
+              "start_ms": 57140,
+              "end_ms": 58030
+            }
+          ]
+        },
+        {
+          "id": "explore-1",
+          "text": "Pick a detail",
+          "start_ms": 58030,
+          "end_ms": 59310,
+          "words": [
+            {
+              "text": "Pick",
+              "start_ms": 58030,
+              "end_ms": 58490
+            },
+            {
+              "text": "a",
+              "start_ms": 58490,
+              "end_ms": 58610
+            },
+            {
+              "text": "detail",
+              "start_ms": 58610,
+              "end_ms": 59310
+            }
+          ]
+        },
+        {
+          "id": "explore-2",
+          "text": "or keep watching for the full view.",
+          "start_ms": 59310,
+          "end_ms": 61830,
+          "words": [
+            {
+              "text": "or",
+              "start_ms": 59310,
+              "end_ms": 59870
+            },
+            {
+              "text": "keep",
+              "start_ms": 59870,
+              "end_ms": 60140
+            },
+            {
+              "text": "watching",
+              "start_ms": 60140,
+              "end_ms": 60830
+            },
+            {
+              "text": "for",
+              "start_ms": 60830,
+              "end_ms": 61090
+            },
+            {
+              "text": "the",
+              "start_ms": 61090,
+              "end_ms": 61350
+            },
+            {
+              "text": "full",
+              "start_ms": 61350,
+              "end_ms": 61430
+            },
+            {
+              "text": "view.",
+              "start_ms": 61430,
+              "end_ms": 61830
+            }
+          ]
+        }
+      ],
+      "snippets": [
+        {
+          "kind": "code",
+          "language": "json",
+          "label": "Viewer choice",
+          "code": "{\n  \"id\": \"choose\",\n  \"kind\": \"choice\",\n  \"label\": \"Explore a layer\",\n  \"start_ms\": 56500,\n  \"end_ms\": 64220,\n  \"target\": {\n    \"box\": {\n      \"x\": 0.68,\n      \"y\": 0.44,\n      \"width\": 0.02,\n      \"height\": 0.02\n    }\n  },\n  \"choices\": [\n    {\n      \"label\": \"Trace the bell\",\n      \"at_ms\": 17120\n    },\n    {\n      \"label\": \"Replay the sound\",\n      \"chapter\": \"audio\"\n    },\n    {\n      \"label\": \"See the code\",\n      \"chapter\": \"code\"\n    }\n  ]\n}"
+        }
+      ],
+      "links": []
+    },
+    {
+      "id": "code",
+      "title": "Copy and share",
+      "index": 7,
+      "start_ms": 64600,
+      "end_ms": 73100,
+      "transcript": [
+        {
+          "id": "code-0",
+          "text": "Open Chapters to copy",
+          "start_ms": 65350,
+          "end_ms": 66540,
+          "words": [
+            {
+              "text": "Open",
+              "start_ms": 65350,
+              "end_ms": 65400
+            },
+            {
+              "text": "Chapters",
+              "start_ms": 65400,
+              "end_ms": 66050
+            },
+            {
+              "text": "to",
+              "start_ms": 66050,
+              "end_ms": 66210
+            },
+            {
+              "text": "copy",
+              "start_ms": 66210,
+              "end_ms": 66540
+            }
+          ]
+        },
+        {
+          "id": "code-1",
+          "text": "the code behind this scene.",
+          "start_ms": 66540,
+          "end_ms": 68510,
+          "words": [
+            {
+              "text": "the",
+              "start_ms": 66540,
+              "end_ms": 66790
+            },
+            {
+              "text": "code",
+              "start_ms": 66790,
+              "end_ms": 67170
+            },
+            {
+              "text": "behind",
+              "start_ms": 67170,
+              "end_ms": 67600
+            },
+            {
+              "text": "this",
+              "start_ms": 67600,
+              "end_ms": 67920
+            },
+            {
+              "text": "scene.",
+              "start_ms": 67920,
+              "end_ms": 68510
+            }
+          ]
+        },
+        {
+          "id": "code-2",
+          "text": "You can even share a",
+          "start_ms": 68510,
+          "end_ms": 69560,
+          "words": [
+            {
+              "text": "You",
+              "start_ms": 68510,
+              "end_ms": 68790
+            },
+            {
+              "text": "can",
+              "start_ms": 68790,
+              "end_ms": 68990
+            },
+            {
+              "text": "even",
+              "start_ms": 68990,
+              "end_ms": 69170
+            },
+            {
+              "text": "share",
+              "start_ms": 69170,
+              "end_ms": 69500
+            },
+            {
+              "text": "a",
+              "start_ms": 69500,
+              "end_ms": 69560
+            }
+          ]
+        },
+        {
+          "id": "code-3",
+          "text": "link that starts right here.",
+          "start_ms": 69560,
+          "end_ms": 71550,
+          "words": [
+            {
+              "text": "link",
+              "start_ms": 69560,
+              "end_ms": 69890
+            },
+            {
+              "text": "that",
+              "start_ms": 69890,
+              "end_ms": 70110
+            },
+            {
+              "text": "starts",
+              "start_ms": 70110,
+              "end_ms": 70690
+            },
+            {
+              "text": "right",
+              "start_ms": 70690,
+              "end_ms": 71150
+            },
+            {
+              "text": "here.",
+              "start_ms": 71150,
+              "end_ms": 71550
+            }
+          ]
+        }
+      ],
+      "snippets": [
+        {
+          "kind": "code",
+          "language": "html",
+          "label": "Embed this chapter",
+          "code": "<script type=\"module\" src=\"/player/v1/embed.js\"></script>\n<webvideo-player src=\"/examples/dive/\" chapter=\"layers\"></webvideo-player>"
+        }
+      ],
+      "links": [
+        {
+          "label": "Embedding guide",
+          "url": "https://webvideo.dev/embed.html"
+        }
+      ]
+    },
+    {
+      "id": "finale",
+      "title": "One timeline",
+      "index": 8,
+      "start_ms": 73100,
+      "end_ms": 82500,
+      "transcript": [
+        {
+          "id": "finale-0",
+          "text": "One file tells the browser",
+          "start_ms": 73830,
+          "end_ms": 75570,
+          "words": [
+            {
+              "text": "One",
+              "start_ms": 73830,
+              "end_ms": 73840
+            },
+            {
+              "text": "file",
+              "start_ms": 73840,
+              "end_ms": 74200
+            },
+            {
+              "text": "tells",
+              "start_ms": 74200,
+              "end_ms": 74650
+            },
+            {
+              "text": "the",
+              "start_ms": 74650,
+              "end_ms": 74960
+            },
+            {
+              "text": "browser",
+              "start_ms": 74960,
+              "end_ms": 75570
+            }
+          ]
+        },
+        {
+          "id": "finale-1",
+          "text": "when to play every layer.",
+          "start_ms": 75570,
+          "end_ms": 78010,
+          "words": [
+            {
+              "text": "when",
+              "start_ms": 75570,
+              "end_ms": 76040
+            },
+            {
+              "text": "to",
+              "start_ms": 76040,
+              "end_ms": 76280
+            },
+            {
+              "text": "play",
+              "start_ms": 76280,
+              "end_ms": 76990
+            },
+            {
+              "text": "every",
+              "start_ms": 76990,
+              "end_ms": 77190
+            },
+            {
+              "text": "layer.",
+              "start_ms": 77190,
+              "end_ms": 78010
+            }
+          ]
+        },
+        {
+          "id": "finale-2",
+          "text": "That's WebVideo.",
+          "start_ms": 78010,
+          "end_ms": 80040,
+          "words": [
+            {
+              "text": "That's",
+              "start_ms": 78010,
+              "end_ms": 78790
+            },
+            {
+              "text": "WebVideo.",
+              "start_ms": 78790,
+              "end_ms": 80040
+            }
+          ]
+        }
+      ],
+      "snippets": [],
+      "links": [
+        {
+          "label": "WebVideo specification",
+          "url": "https://webvideo.dev/spec.html"
+        }
+      ]
+    }
+  ],
+  "interactions": [
+    {
+      "id": "macro",
+      "kind": "hotspot",
+      "label": "Zoom in",
+      "target": {
+        "box": {
+          "x": 0.71,
+          "y": 0.34,
+          "width": 0.025,
+          "height": 0.025
+        }
+      },
+      "action": {
+        "type": "seek",
+        "chapter": "camera"
+      },
+      "start_ms": 21850,
+      "end_ms": 28850
+    },
+    {
+      "id": "choose",
+      "kind": "choice",
+      "label": "Explore a layer",
+      "start_ms": 56500,
+      "end_ms": 64220,
+      "target": {
+        "box": {
+          "x": 0.68,
+          "y": 0.44,
+          "width": 0.02,
+          "height": 0.02
+        }
+      },
+      "choices": [
+        {
+          "label": "Trace the bell",
+          "at_ms": 17120
+        },
+        {
+          "label": "Replay the sound",
+          "chapter": "audio"
+        },
+        {
+          "label": "See the code",
+          "chapter": "code"
+        }
+      ]
+    },
+    {
+      "id": "spec",
+      "kind": "cta",
+      "label": "Read the specification ↗",
+      "start_ms": 78150,
+      "end_ms": 82500,
+      "target": {
+        "box": {
+          "x": 0.135,
+          "y": 0.58,
+          "width": 0.02,
+          "height": 0.02
+        }
+      },
+      "action": {
+        "type": "link",
+        "url": "https://webvideo.dev/spec.html"
+      }
+    }
+  ],
+  "captions": [
+    {
+      "lang": "en",
+      "label": "English",
+      "cues": [
+        {
+          "index": 1,
+          "start_ms": 770,
+          "end_ms": 2570,
+          "text": "This is WebVideo."
+        },
+        {
+          "index": 2,
+          "start_ms": 3110,
+          "end_ms": 5470,
+          "text": "Look closely at this ocean scene."
+        },
+        {
+          "index": 3,
+          "start_ms": 5470,
+          "end_ms": 8030,
+          "text": "How many layers can you spot?"
+        },
+        {
+          "index": 4,
+          "start_ms": 9810,
+          "end_ms": 12260,
+          "text": "Start with moving water."
+        },
+        {
+          "index": 5,
+          "start_ms": 12260,
+          "end_ms": 14170,
+          "text": "That's an MP4."
+        },
+        {
+          "index": 6,
+          "start_ms": 14260,
+          "end_ms": 16950,
+          "text": "Now, add a still photograph"
+        },
+        {
+          "index": 7,
+          "start_ms": 16950,
+          "end_ms": 19990,
+          "text": "and trace the jellyfish with a vector graphic."
+        },
+        {
+          "index": 8,
+          "start_ms": 21720,
+          "end_ms": 24700,
+          "text": "The labels are live HTML."
+        },
+        {
+          "index": 9,
+          "start_ms": 25010,
+          "end_ms": 26230,
+          "text": "Pause here and"
+        },
+        {
+          "index": 10,
+          "start_ms": 26230,
+          "end_ms": 28310,
+          "text": "try selecting a line of text."
+        },
+        {
+          "index": 11,
+          "start_ms": 30230,
+          "end_ms": 33970,
+          "text": "A single timeline moves each layer."
+        },
+        {
+          "index": 12,
+          "start_ms": 33970,
+          "end_ms": 35970,
+          "text": "Watch the camera push in."
+        },
+        {
+          "index": 13,
+          "start_ms": 35970,
+          "end_ms": 39290,
+          "text": "The depth gauge stays pinned to the frame."
+        },
+        {
+          "index": 14,
+          "start_ms": 41310,
+          "end_ms": 42560,
+          "text": "Listen."
+        },
+        {
+          "index": 15,
+          "start_ms": 42670,
+          "end_ms": 46370,
+          "text": "Each flash has its own sound."
+        },
+        {
+          "index": 16,
+          "start_ms": 49150,
+          "end_ms": 50910,
+          "text": "And when I speak,"
+        },
+        {
+          "index": 17,
+          "start_ms": 50910,
+          "end_ms": 54040,
+          "text": "the music slips underneath my voice."
+        },
+        {
+          "index": 18,
+          "start_ms": 55730,
+          "end_ms": 58030,
+          "text": "You can explore the scene yourself."
+        },
+        {
+          "index": 19,
+          "start_ms": 58030,
+          "end_ms": 59310,
+          "text": "Pick a detail"
+        },
+        {
+          "index": 20,
+          "start_ms": 59310,
+          "end_ms": 61830,
+          "text": "or keep watching for the full view."
+        },
+        {
+          "index": 21,
+          "start_ms": 65350,
+          "end_ms": 66540,
+          "text": "Open Chapters to copy"
+        },
+        {
+          "index": 22,
+          "start_ms": 66540,
+          "end_ms": 68510,
+          "text": "the code behind this scene."
+        },
+        {
+          "index": 23,
+          "start_ms": 68510,
+          "end_ms": 69560,
+          "text": "You can even share a"
+        },
+        {
+          "index": 24,
+          "start_ms": 69560,
+          "end_ms": 71550,
+          "text": "link that starts right here."
+        },
+        {
+          "index": 25,
+          "start_ms": 73830,
+          "end_ms": 75570,
+          "text": "One file tells the browser"
+        },
+        {
+          "index": 26,
+          "start_ms": 75570,
+          "end_ms": 78010,
+          "text": "when to play every layer."
+        },
+        {
+          "index": 27,
+          "start_ms": 78010,
+          "end_ms": 80040,
+          "text": "That's WebVideo."
+        }
+      ]
+    },
+    {
+      "lang": "en-x-sdh",
+      "label": "English CC",
+      "cues": [
+        {
+          "index": 1,
+          "start_ms": 770,
+          "end_ms": 2570,
+          "text": "This is WebVideo."
+        },
+        {
+          "index": 2,
+          "start_ms": 3110,
+          "end_ms": 5470,
+          "text": "Look closely at this ocean scene."
+        },
+        {
+          "index": 3,
+          "start_ms": 5470,
+          "end_ms": 8030,
+          "text": "How many layers can you spot?"
+        },
+        {
+          "index": 4,
+          "start_ms": 9810,
+          "end_ms": 12260,
+          "text": "Start with moving water."
+        },
+        {
+          "index": 5,
+          "start_ms": 12260,
+          "end_ms": 14170,
+          "text": "That's an MP4."
+        },
+        {
+          "index": 6,
+          "start_ms": 14260,
+          "end_ms": 16950,
+          "text": "Now, add a still photograph"
+        },
+        {
+          "index": 7,
+          "start_ms": 16950,
+          "end_ms": 19990,
+          "text": "and trace the jellyfish with a vector graphic."
+        },
+        {
+          "index": 8,
+          "start_ms": 21720,
+          "end_ms": 24700,
+          "text": "The labels are live HTML."
+        },
+        {
+          "index": 9,
+          "start_ms": 25010,
+          "end_ms": 26230,
+          "text": "Pause here and"
+        },
+        {
+          "index": 10,
+          "start_ms": 26230,
+          "end_ms": 28310,
+          "text": "try selecting a line of text."
+        },
+        {
+          "index": 11,
+          "start_ms": 30230,
+          "end_ms": 33970,
+          "text": "A single timeline moves each layer."
+        },
+        {
+          "index": 12,
+          "start_ms": 33970,
+          "end_ms": 35970,
+          "text": "Watch the camera push in."
+        },
+        {
+          "index": 13,
+          "start_ms": 35970,
+          "end_ms": 39290,
+          "text": "The depth gauge stays pinned to the frame."
+        },
+        {
+          "index": 14,
+          "start_ms": 41310,
+          "end_ms": 42560,
+          "text": "Listen."
+        },
+        {
+          "index": 15,
+          "start_ms": 42670,
+          "end_ms": 46370,
+          "text": "Each flash has its own sound."
+        },
+        {
+          "start_ms": 46050,
+          "end_ms": 46780,
+          "text": "[Low chime]",
+          "index": 16
+        },
+        {
+          "start_ms": 46860,
+          "end_ms": 47590,
+          "text": "[Higher chime]",
+          "index": 17
+        },
+        {
+          "start_ms": 47670,
+          "end_ms": 48400,
+          "text": "[High chime]",
+          "index": 18
+        },
+        {
+          "index": 19,
+          "start_ms": 49150,
+          "end_ms": 50910,
+          "text": "And when I speak,"
+        },
+        {
+          "index": 20,
+          "start_ms": 50910,
+          "end_ms": 54040,
+          "text": "the music slips underneath my voice."
+        },
+        {
+          "index": 21,
+          "start_ms": 55730,
+          "end_ms": 58030,
+          "text": "You can explore the scene yourself."
+        },
+        {
+          "index": 22,
+          "start_ms": 58030,
+          "end_ms": 59310,
+          "text": "Pick a detail"
+        },
+        {
+          "index": 23,
+          "start_ms": 59310,
+          "end_ms": 61830,
+          "text": "or keep watching for the full view."
+        },
+        {
+          "index": 24,
+          "start_ms": 65350,
+          "end_ms": 66540,
+          "text": "Open Chapters to copy"
+        },
+        {
+          "index": 25,
+          "start_ms": 66540,
+          "end_ms": 68510,
+          "text": "the code behind this scene."
+        },
+        {
+          "index": 26,
+          "start_ms": 68510,
+          "end_ms": 69560,
+          "text": "You can even share a"
+        },
+        {
+          "index": 27,
+          "start_ms": 69560,
+          "end_ms": 71550,
+          "text": "link that starts right here."
+        },
+        {
+          "index": 28,
+          "start_ms": 73830,
+          "end_ms": 75570,
+          "text": "One file tells the browser"
+        },
+        {
+          "index": 29,
+          "start_ms": 75570,
+          "end_ms": 78010,
+          "text": "when to play every layer."
+        },
+        {
+          "index": 30,
+          "start_ms": 78010,
+          "end_ms": 80040,
+          "text": "That's WebVideo."
+        }
+      ]
+    }
+  ],
+  "cuts": [
+    {
+      "id": "short",
+      "label": "Highlights",
+      "chapters": [
+        "surface",
+        "layers",
+        "camera",
+        "finale"
+      ]
+    },
+    {
+      "id": "build",
+      "label": "Developer cut",
+      "chapters": [
+        "labels",
+        "audio",
+        "code"
+      ]
+    }
+  ],
+  "files": [
+    {
+      "path": "assets/audio.svg",
+      "bytes": 688,
+      "sha256": "6b5f5462f4269c8e18af5e42f85b378333153e60f9f4bd6ee0cd0f4dbd474632"
+    },
+    {
+      "path": "assets/bloom.jpg",
+      "bytes": 2442766,
+      "sha256": "6f8df025533471bf6d230e3762cc83fb34bb771c3fe87df85f461be0884c8318"
+    },
+    {
+      "path": "assets/camera.svg",
+      "bytes": 683,
+      "sha256": "9c106399d5d3a58dd46a944aa150d76f1a436d358e253f17d0f4e070bc34386e"
+    },
+    {
+      "path": "assets/code.svg",
+      "bytes": 688,
+      "sha256": "7110594c4b1f161fdc78acddcbf1fba67224f69373b6d178036161b219e6197a"
+    },
+    {
+      "path": "assets/cover.jpg",
+      "bytes": 2120546,
+      "sha256": "d25419f584628c955e145a86e299958e50a8a91ed2c383d59feee22dac83ce8e"
+    },
+    {
+      "path": "assets/current.mp3",
+      "bytes": 288864,
+      "sha256": "6a0ff687041f270c927785398055b1aa0c5bf56f45d6c1b7311b82c852618c0b"
+    },
+    {
+      "path": "assets/detail.jpg",
+      "bytes": 2306728,
+      "sha256": "3536ac921a59fe78330bf34c4fac86516945cf946e4e053fc925762574d3a20a"
+    },
+    {
+      "path": "assets/end.svg",
+      "bytes": 758,
+      "sha256": "dc8a607ee76affe7f124309585b82fc089a28424a4283f728c492c49b5d0d86b"
+    },
+    {
+      "path": "assets/explore.svg",
+      "bytes": 685,
+      "sha256": "f13c94d601a2e1c60469bf630e10c35f1026c2ea19a85389781f42dbb7f61d06"
+    },
+    {
+      "path": "assets/finale.svg",
+      "bytes": 679,
+      "sha256": "ca9b50f3d7f766cd2850db2b7da42834bfb6b99f53874b0c9aaa2e90b3e0a8ae"
+    },
+    {
+      "path": "assets/gauge.svg",
+      "bytes": 1034,
+      "sha256": "fca574b7b1a05c84d145fe9f0ba77f543e2897700dd60b1af874087d1768d8e2"
+    },
+    {
+      "path": "assets/layers.svg",
+      "bytes": 680,
+      "sha256": "3b185d538ef23e18c2a7ab7a8b0c2f5fb6891aeca3efefb963984c52004a703d"
+    },
+    {
+      "path": "assets/outline.svg",
+      "bytes": 546,
+      "sha256": "9d6f7d7459cf85b392ebdb6b2a069978b8f54f67597b8e9a2a43dce8265822dd"
+    },
+    {
+      "path": "assets/photo.svg",
+      "bytes": 680,
+      "sha256": "36509ef9937669543cb3098637c168b10140b4592972217a3ea49a2a1a4aeab9"
+    },
+    {
+      "path": "assets/ping0.mp3",
+      "bytes": 16128,
+      "sha256": "e56ae20398fce832a0ea0138675a182667da9fed445df8e6835993f0e8b2c16b"
+    },
+    {
+      "path": "assets/ping1.mp3",
+      "bytes": 16128,
+      "sha256": "684085cdf4a7a4a0dda32e62a6e895535884d8a59d78f19ada9474adddd26e99"
+    },
+    {
+      "path": "assets/ping2.mp3",
+      "bytes": 16128,
+      "sha256": "1aee3c903e227c4ca24833b54c368a80f6708435ebc9be15dd5388da3334dba3"
+    },
+    {
+      "path": "assets/pulse.svg",
+      "bytes": 260,
+      "sha256": "be8f724096eba11f5dda880f7324d3969707d0761c45b6f16aed1db67487408a"
+    },
+    {
+      "path": "assets/score.mp3",
+      "bytes": 288864,
+      "sha256": "b7c8554b2f7a749d247caf661a259cca01d5ce157326129814376fdc4a863045"
+    },
+    {
+      "path": "assets/source.svg",
+      "bytes": 532,
+      "sha256": "caba0c2f59be6b1c3c58322c188426ab54fea9884298b0907a6e9779a5ed7c0e"
+    },
+    {
+      "path": "assets/surface.svg",
+      "bytes": 703,
+      "sha256": "fe2ec1ce80cc1d41fa99b1623ac69b2dd00c6ed8d50aa5a7c5eebdb474ab7bd7"
+    },
+    {
+      "path": "assets/vector.svg",
+      "bytes": 682,
+      "sha256": "a05ea85b81f248831beb67eee68acc1190fb42fb08db2fee8839224f77f61a42"
+    },
+    {
+      "path": "assets/voice0.mp3",
+      "bytes": 94176,
+      "sha256": "c68d0d697d29a4600a98cbd26bb3957c80ccb623b20e1a889ca43bbce5b5d634"
+    },
+    {
+      "path": "assets/voice1.mp3",
+      "bytes": 129600,
+      "sha256": "e7f0ea6d02335dbddb709565446b21275d85da754c5c9668f0fcb67c253528bf"
+    },
+    {
+      "path": "assets/voice2.mp3",
+      "bytes": 85536,
+      "sha256": "a1ce175d54688cec1730c89c9632c4192a5f78921c4425b60c04f52aeea93828"
+    },
+    {
+      "path": "assets/voice3.mp3",
+      "bytes": 115200,
+      "sha256": "da813a5bc68788b21766d969816bf5572a45025eb5be03aeb7a72656b3e6584e"
+    },
+    {
+      "path": "assets/voice4.mp3",
+      "bytes": 127296,
+      "sha256": "9aeb9f69278da97ebc740374c671251673a9b10e71e13668c63c2d1571c91c02"
+    },
+    {
+      "path": "assets/voice5.mp3",
+      "bytes": 79776,
+      "sha256": "e83fb9cb3d2ab28426e544996d8245c8012ef6ec8ad444a04e0abf76271637fa"
+    },
+    {
+      "path": "assets/voice6.mp3",
+      "bytes": 81216,
+      "sha256": "c82d2a338f89106bd1748e2352eef77c1805a29bb54b1bb0a77d9fe5c9a5148c"
+    },
+    {
+      "path": "assets/voice7.mp3",
+      "bytes": 84096,
+      "sha256": "61289f4244b9f063cea5465b7b0a73afb031d5ea1a48b843c4beb942227bbabd"
+    },
+    {
+      "path": "assets/water.mp4",
+      "bytes": 1420566,
+      "sha256": "d4eff51ed042cd30913e571ba5128b44ac50c0f5724880ced54e3cd59b2d7a51"
+    },
+    {
+      "path": "views/notes/index.html",
+      "bytes": 4369,
+      "sha256": "57c34bf30174ba788401efeba27c1df54876a3c17b56e533eef9314b4bd0ec99"
+    }
+  ]
+}
