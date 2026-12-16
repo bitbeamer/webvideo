@@ -1,16 +1,16 @@
 {
   "version": 1,
   "title": "webvideo.dev — 2,400 Drone Show",
-  "description": "A 20-second single-scene Three.js WebVideo where 2,400 luminous drones launch, converge in a tense vortex, and lock into the webvideo.dev logo and crisp typography.",
+  "description": "An interactive Three.js WebVideo where 2,400 luminous drones lock into the webvideo.dev logo and ask if you like it—Yes morphs the aurora into a 3D Thumbs Up, Nope triggers a Supernova Detonation.",
   "lang": "en",
   "viewport": {
     "width": 1280,
     "height": 720
   },
-  "duration_ms": 20000,
+  "duration_ms": 30000,
   "background": "#030712",
   "accent": "#60a5fa",
-  "generated_at": "2026-12-16T20:46:47.047Z",
+  "generated_at": "2026-12-16T21:07:31.970Z",
   "visuals": [
     {
       "id": "drone-swarm",
@@ -18,18 +18,46 @@
       "src": "views/drones/index.html",
       "title": "2,400-Drone Three.js Formation",
       "start_ms": 0,
-      "end_ms": 20000,
+      "end_ms": 30000,
       "z": 0,
       "interactive_on_pause": true
     }
   ],
-  "soundtrack": {
-    "src": "assets/audio/tension-score.mp3",
-    "duration_ms": 20000,
-    "volume": 0.85,
-    "fade_in_ms": 200,
-    "fade_out_ms": 1200
-  },
+  "audio": [
+    {
+      "id": "score-main",
+      "kind": "sfx",
+      "src": "assets/audio/tension-score.mp3",
+      "start_ms": 0,
+      "end_ms": 20000,
+      "duration_ms": 20000,
+      "volume": 0.85,
+      "fade_in_ms": 200,
+      "fade_out_ms": 600
+    },
+    {
+      "id": "sfx-blast",
+      "kind": "sfx",
+      "src": "assets/audio/sfx-blast.mp3",
+      "start_ms": 20000,
+      "end_ms": 25000,
+      "duration_ms": 5000,
+      "volume": 0.92,
+      "fade_in_ms": 20,
+      "fade_out_ms": 400
+    },
+    {
+      "id": "sfx-ascent",
+      "kind": "sfx",
+      "src": "assets/audio/sfx-ascent.mp3",
+      "start_ms": 25000,
+      "end_ms": 30000,
+      "duration_ms": 5000,
+      "volume": 0.9,
+      "fade_in_ms": 80,
+      "fade_out_ms": 500
+    }
+  ],
   "chapters": [
     {
       "id": "drone-formation",
@@ -61,28 +89,26 @@
           "url": "https://webvideo.dev/spec"
         }
       ]
-    }
-  ],
-  "files": [
-    {
-      "path": "assets/audio/tension-score.mp3",
-      "bytes": 481581,
-      "sha256": "13c42f567737f0389b8f0eeb7bf509c160d8f185f0931d8795a987bc85d541fe"
     },
     {
-      "path": "views/drones/index.html",
-      "bytes": 19154,
-      "sha256": "1d5a5c148d824a1cfeff25feed518c9d6c1cb55388284616fd3531f78e361f51"
+      "id": "ending-blast",
+      "index": 2,
+      "title": "Nope — Supernova Detonation",
+      "start_ms": 20000,
+      "end_ms": 25000,
+      "transcript": [],
+      "snippets": [],
+      "links": []
     },
     {
-      "path": "views/drones/three.core.min.js",
-      "bytes": 366322,
-      "sha256": "85c74c0fe8f35a348282bc1b2c099aa1e29a0ebf453c9df1c5ba68ea7d6d43f5"
-    },
-    {
-      "path": "views/drones/three.module.min.js",
-      "bytes": 339437,
-      "sha256": "7700815c10cddde77e717bc9186f3f9b0fa64034c76622efc5f895459d2c305e"
+      "id": "ending-thumbs",
+      "index": 3,
+      "title": "Yes, I like it — Aurora Thumbs Up",
+      "start_ms": 25000,
+      "end_ms": 30000,
+      "transcript": [],
+      "snippets": [],
+      "links": []
     }
   ],
   "interactions": [
@@ -90,7 +116,7 @@
       "id": "cta-webvideo-home",
       "kind": "cta",
       "start_ms": 14000,
-      "end_ms": 20000,
+      "end_ms": 19450,
       "label": "Explore webvideo.dev →",
       "target": {
         "box": {
@@ -109,7 +135,7 @@
       "id": "cta-webvideo-start",
       "kind": "cta",
       "start_ms": 14500,
-      "end_ms": 20000,
+      "end_ms": 19450,
       "label": "Get Started →",
       "target": {
         "box": {
@@ -123,6 +149,123 @@
         "type": "link",
         "url": "https://webvideo.dev/start"
       }
+    },
+    {
+      "id": "choice-like",
+      "kind": "choice",
+      "start_ms": 19600,
+      "end_ms": 19740,
+      "pause": "start",
+      "target": {
+        "box": {
+          "x": 0.36,
+          "y": 0.72,
+          "width": 0.28,
+          "height": 0.16
+        }
+      },
+      "choices": [
+        {
+          "label": "Yes, I like it",
+          "chapter": "ending-thumbs"
+        },
+        {
+          "label": "Nope",
+          "chapter": "ending-blast"
+        }
+      ]
+    },
+    {
+      "id": "choice-after-blast",
+      "kind": "choice",
+      "start_ms": 24600,
+      "end_ms": 24740,
+      "pause": "start",
+      "label": "Fair enough! Want to try the other ending?",
+      "target": {
+        "box": {
+          "x": 0.34,
+          "y": 0.44,
+          "width": 0.32,
+          "height": 0.24
+        }
+      },
+      "choices": [
+        {
+          "label": "Yes, I like it (Aurora Thumbs Up)",
+          "chapter": "ending-thumbs"
+        },
+        {
+          "label": "Replay Show",
+          "chapter": "drone-formation"
+        },
+        {
+          "label": "Explore webvideo.dev →",
+          "url": "https://webvideo.dev/"
+        }
+      ]
+    },
+    {
+      "id": "choice-after-thumbs",
+      "kind": "choice",
+      "start_ms": 29600,
+      "end_ms": 29740,
+      "pause": "start",
+      "label": "Glad you liked it!",
+      "target": {
+        "box": {
+          "x": 0.34,
+          "y": 0.44,
+          "width": 0.32,
+          "height": 0.24
+        }
+      },
+      "choices": [
+        {
+          "label": "See what Nope does (Explosion)",
+          "chapter": "ending-blast"
+        },
+        {
+          "label": "Replay Show",
+          "chapter": "drone-formation"
+        },
+        {
+          "label": "Explore webvideo.dev →",
+          "url": "https://webvideo.dev/"
+        }
+      ]
+    }
+  ],
+  "files": [
+    {
+      "path": "assets/audio/sfx-ascent.mp3",
+      "bytes": 121670,
+      "sha256": "476b06cbe34b58eac79f61818e0edc5c7d449e0cc13d3cde10c0b3d1e1c88695"
+    },
+    {
+      "path": "assets/audio/sfx-blast.mp3",
+      "bytes": 121670,
+      "sha256": "089a757d0e613268c24262bde89d4ce93f6d1e7621f5921cb4caa2f6572f4d63"
+    },
+    {
+      "path": "assets/audio/tension-score.mp3",
+      "bytes": 481581,
+      "sha256": "13c42f567737f0389b8f0eeb7bf509c160d8f185f0931d8795a987bc85d541fe"
+    },
+    {
+      "path": "views/drones/index.html",
+      "bytes": 36529,
+      "sha256": "2337fe14a487767a8ec2a803049cb6a0ba20189eaf54425a4008a27a20fb005f"
+    },
+    {
+      "path": "views/drones/three.core.min.js",
+      "bytes": 366322,
+      "sha256": "85c74c0fe8f35a348282bc1b2c099aa1e29a0ebf453c9df1c5ba68ea7d6d43f5"
+    },
+    {
+      "path": "views/drones/three.module.min.js",
+      "bytes": 339437,
+      "sha256": "7700815c10cddde77e717bc9186f3f9b0fa64034c76622efc5f895459d2c305e"
     }
   ]
 }
