@@ -25,20 +25,20 @@ const { isDark } = useData()
 </nav>
 </header>
 
-<Example src="/examples/dive/webvideo.json" title="Beneath the Surface" featured />
+<Example src="/examples/drones/webvideo.json" title="2,400 Drone Show" featured />
 
 <section>
 <div>
 <h2>Browser-native primitives</h2>
-<p>Every visual layer is native <code>html</code>, <code>svg</code>, <code>image</code>, <code>video</code>, or a nested <code>webvideo</code> composition. Press play to watch the words light up with the narration, pause to select text or inspect the jellyfish, or open <strong>Chapters</strong> to switch cuts and read the code behind each scene.</p>
+<p>Every visual layer is native <code>html</code>, <code>svg</code>, <code>image</code>, <code>video</code>, or a nested <code>webvideo</code> composition. Press play to watch 2,400 WebGL drones assemble the logo in real time, scrub to any millisecond on the master clock, or click the live stage CTAs when the formation locks.</p>
 </div>
 <div>
 <h2>Keep the original assets</h2>
-<p>An MP4 flattens diagrams and UI into pixels. WebVideo renders SVG and HTML at display resolution and composites effects, motion, and PiP layers live. Explore <a href="/examples.html">the reference examples</a> covering animated posters, HTML views, path motion, cuts, and stage interactions.</p>
+<p>An MP4 flattens 3D scenes, diagrams, and UI into pixels. WebVideo renders live HTML, WebGL, and SVG at display resolution and composites effects, motion, and PiP layers live. Explore <a href="/examples.html">the reference examples</a> covering underwater video, procedural HTML views, path motion, cuts, and stage interactions.</p>
 </div>
 <div>
 <h2>Use a static host</h2>
-<p>Serve <code>webvideo.json</code> and its assets together. <a href="/examples/dive/" target="_blank">Open Beneath the Surface</a> on its own, inspect the <a href="/schemas/webvideo.v1.json" target="_blank">JSON Schema</a>, or <a href="/cli.html">run the local player</a>.</p>
+<p>Serve <code>webvideo.json</code> and its assets together. <a href="/examples/drones/" target="_blank">Open the 2,400 Drone Show</a> on its own, inspect the <a href="/schemas/webvideo.v1.json" target="_blank">JSON Schema</a>, or <a href="/cli.html">run the local player</a>.</p>
 </div>
 </section>
 
