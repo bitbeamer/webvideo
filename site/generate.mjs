@@ -7,13 +7,41 @@ const output = join(import.meta.dirname, 'public')
 const json = async file => JSON.parse(await readFile(file, 'utf8'))
 const Ajv = createRequire(join(root, 'package.json'))('ajv')
 
-async function playerPage(folder, title, script, manifest, viewport = { width: 1280, height: 720 }, noindex = false) {
+const SITE_URL = 'https://webvideo.dev'
+const DEFAULT_DESCRIPTION = 'Interactive browser-native video rendered live with WebVideo 1.0.'
+
+function escapeAttr(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+}
+
+async function playerPage(folder, title, script, manifest, viewport = { width: 1280, height: 720 }, noindex = false, meta = {}) {
   await mkdir(folder, { recursive: true })
   const aspect = `${viewport.width} / ${viewport.height}`
+  const safeTitle = escapeAttr(title)
+  const desc = escapeAttr(meta.description || DEFAULT_DESCRIPTION)
+  const ogImage = escapeAttr(meta.posterUrl || `${SITE_URL}/og-preview.jpg`)
+  const canonical = meta.canonicalUrl ? escapeAttr(meta.canonicalUrl) : ''
+  const socialTags = noindex ? '\n<meta name="robots" content="noindex">' : `
+<meta name="description" content="${desc}">${canonical ? `\n<link rel="canonical" href="${canonical}">` : ''}
+<meta property="og:site_name" content="WebVideo">
+<meta property="og:type" content="website">
+<meta property="og:title" content="${safeTitle}">
+<meta property="og:description" content="${desc}">${canonical ? `\n<meta property="og:url" content="${canonical}">` : ''}
+<meta property="og:image" content="${ogImage}">
+<meta property="og:image:width" content="${viewport.width}">
+<meta property="og:image:height" content="${viewport.height}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${safeTitle}">
+<meta name="twitter:description" content="${desc}">
+<meta name="twitter:image" content="${ogImage}">`
   await writeFile(join(folder, 'index.html'), `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">${noindex ? '\n<meta name="robots" content="noindex">' : ''}
-<title>${title}</title><link rel="icon" type="image/svg+xml" href="/logo-dark.svg">
+<meta name="viewport" content="width=device-width, initial-scale=1">${socialTags}
+<title>${safeTitle}</title><link rel="icon" type="image/svg+xml" href="/logo-dark.svg">
 <script>const p=new URLSearchParams(location.search);if(p.get('theme')==='light')document.documentElement.dataset.theme='light';if(p.get('background')==='transparent')document.documentElement.classList.add('wv-transparent');</script>
 <style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0b0f19;color:#f8fafc;color-scheme:dark}html[data-theme=light],html[data-theme=light] body{background:#e6ecf2;color:#152234;color-scheme:light}html.wv-transparent,.wv-transparent body{background:transparent;color-scheme:normal}#webvideo-root{width:100%;height:100%;display:grid;grid-template-rows:minmax(0,1fr) auto}</style>
 </head>
@@ -94,7 +122,22 @@ for (const entry of entries) {
   }
 
   const primary = await json(join(dstDir, 'webvideo.json'))
-  await playerPage(dstDir, primary.title || slug, '/player/v1/player.js', `/examples/${slug}/webvideo.json`, primary.viewport)
+  const posterUrl = primary.poster
+    ? (/^https?:\/\//i.test(primary.poster) ? primary.poster : `${SITE_URL}/examples/${slug}/${primary.poster}`)
+    : `${SITE_URL}/og-preview.jpg`
+  await playerPage(
+    dstDir,
+    primary.title || slug,
+    '/player/v1/player.js',
+    `/examples/${slug}/webvideo.json`,
+    primary.viewport,
+    false,
+    {
+      description: primary.description,
+      posterUrl,
+      canonicalUrl: `${SITE_URL}/examples/${slug}/`,
+    },
+  )
 
   for (const mf of manifestFiles) {
     const data = mf === 'webvideo.json' ? primary : await json(join(dstDir, mf))
