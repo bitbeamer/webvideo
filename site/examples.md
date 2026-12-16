@@ -42,9 +42,3 @@ Follow the PNG balloon and SVG birds along separate Catmull-Rom curves above a m
 Demonstrates timed `image` `frames[]` sequences paired with a bound `cursor` effect (smooth glides and click ripples), named `cuts[]`, and auto-pausing `hotspot`, `choice`, and `cta` stage interactions.
 
 <Example src="/examples/interactive-tour/webvideo.json" title="Interactive Dashboard Tour" />
-
-## Multi-Language Geometry
-
-Demonstrates sibling `webvideo.json` and [`webvideo.de.json`](/examples/localization/webvideo.de.json) manifests linked via `locales[]` (switch languages live in the player bar or via `?lang=de` while sharing neutral `assets/`), paired with multi-track `captions[]`.
-
-<Example src="/examples/localization/webvideo.json" title="Multi-Language Geometry" />

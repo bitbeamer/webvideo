@@ -84,10 +84,10 @@ my-video/
 
 ### B. Examples (`examples/`)
 
-All seven reference and showcase WebVideo 1.0 bundles live directly under `examples/<slug>/` with their committed `webvideo.json` manifests and assets:
+All six reference and showcase WebVideo 1.0 bundles live directly under `examples/<slug>/` with their committed `webvideo.json` manifests and assets:
 
 - **[`examples/dive/`](examples/dive/)** (*Beneath the Surface*) and **[`examples/totality/`](examples/totality/)** (*Totality*) — Full-featured interactive productions combining all four primitives, procedural HTML/Canvas views, camera moves, vector effects, Web Audio ducking, cuts, thumbnails, and stage interactions.
-- **[`examples/after-hours/`](examples/after-hours/)**, **[`examples/above-the-ridge/`](examples/above-the-ridge/)**, **[`examples/interactive-tour/`](examples/interactive-tour/)**, **[`examples/localization/`](examples/localization/)**, and **[`examples/basic/`](examples/basic/)** — Focused reference bundles covering motion posters, multi-curve Catmull-Rom paths, `frames[]` + `cursor` tours with auto-pause interactions, `en`/`de` `locales[]`, and minimal SVG timelines.
+- **[`examples/after-hours/`](examples/after-hours/)**, **[`examples/above-the-ridge/`](examples/above-the-ridge/)**, **[`examples/interactive-tour/`](examples/interactive-tour/)**, and **[`examples/basic/`](examples/basic/)** — Focused reference bundles covering motion posters, multi-curve Catmull-Rom paths, `frames[]` + `cursor` tours with auto-pause interactions, and minimal SVG timelines.
 
 See **[`examples/README.md`](examples/README.md)** for the full breakdown and local playback commands, or try them live at **[webvideo.dev/examples.html](https://webvideo.dev/examples.html)**.
 
@@ -113,7 +113,7 @@ For `<webvideo-player>` attributes, methods, events, self-hosting, UI controls, 
 
 ### D. `webvideo.dev` Documentation & Showcase Site (`site/`)
 
-VitePress source and showcase generators deployed to **[webvideo.dev](https://webvideo.dev/)**, including the hosted `/player/v1/` runtime modules, `/schemas/webvideo.v1.json`, `/play/` web launcher, specification reference, embedding guides, and six live reference examples (*Beneath the Surface*, *Totality*, *After Hours*, *Above the Ridge*, *Interactive Dashboard Tour*, and *Multi-Language Geometry*).
+VitePress source and showcase generators deployed to **[webvideo.dev](https://webvideo.dev/)**, including the hosted `/player/v1/` runtime modules, `/schemas/webvideo.v1.json`, `/play/` web launcher, specification reference, embedding guides, and five live reference examples (*Beneath the Surface*, *Totality*, *After Hours*, *Above the Ridge*, and *Interactive Dashboard Tour*).
 
 See **[`site/README.md`](site/README.md)** for building, validating, and previewing the site locally.
 
