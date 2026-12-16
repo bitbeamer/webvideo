@@ -11,7 +11,6 @@ Every subfolder in `examples/` is a self-contained, schema-validated [WebVideo 1
 | [`after-hours/`](after-hours/) | **After Hours** | Motion poster: rotating transparent PNG vinyl + independently moving `svg` starburst composited over a looping MP4 wave backdrop across multi-act color shifts. |
 | [`above-the-ridge/`](above-the-ridge/) | **Above the Ridge** | Multi-object Catmull-Rom `smooth` curves (PNG balloon + `svg` birds) over a moving landscape while typography stays pinned in `space: "frame"`. |
 | [`interactive-tour/`](interactive-tour/) | **Interactive Dashboard Tour** | Timed `image` `frames[]` sequence paired with a bound `cursor` effect (glides & click ripples), named `cuts[]`, and auto-pausing (`pause: "start" \| "end"`) `hotspot`, `choice`, and `cta` stage interactions. |
-| [`localization/`](localization/) | **Multi-Language Geometry** | Sibling `webvideo.json` (`en`) and `webvideo.de.json` (`de`) manifests linked via `locales[]` sharing neutral `assets/` while preserving each language's word-timed clock, paired with multi-track `captions[]`. |
 | [`basic/`](basic/) | **Explore WebVideo** | Minimal two-chapter `svg` + `audio[]` + copyable `code` snippet bundle referenced by [`SPEC.md`](../SPEC.md) and unit tests. |
 
 All examples above are also hosted live at **[webvideo.dev/examples.html](https://webvideo.dev/examples.html)**.
@@ -23,7 +22,6 @@ From the repository root (after `npm ci && npm run build`):
 ```sh
 node packages/play/play.js ./examples/dive
 node packages/play/play.js ./examples/totality
-node packages/play/play.js ./examples/localization
 ```
 
 Or using the published CLI launcher directly with Node.js 22+:

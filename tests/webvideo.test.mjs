@@ -34,7 +34,7 @@ test('schemas/webvideo.v1.json validates all examples/* manifests and rejects un
   const basic = JSON.parse(await readFile('examples/basic/webvideo.json', 'utf8'));
 
   const dirs = (await readdir('examples', { withFileTypes: true })).filter(d => d.isDirectory());
-  assert.ok(dirs.length >= 7);
+  assert.ok(dirs.length >= 6);
   for (const dir of dirs) {
     const files = (await readdir(join('examples', dir.name))).filter(f => /^webvideo(?:\.[a-z0-9-]+)?\.json$/i.test(f));
     assert.ok(files.length >= 1, `Missing webvideo.json in examples/${dir.name}`);
@@ -60,13 +60,13 @@ test('webVideoUrls supports directories, index.html, webvideo.json, and localize
   assert.equal(isWebVideoManifestFilename('webvideo.zh-Hans.json'), true);
   assert.equal(isWebVideoManifestFilename('other.json'), false);
 
-  const fromDir = webVideoUrls(new URL('https://webvideo.dev/examples/localization'));
-  assert.equal(fromDir.page.href, 'https://webvideo.dev/examples/localization/index.html');
-  assert.equal(fromDir.manifest.href, 'https://webvideo.dev/examples/localization/webvideo.json');
+  const fromDir = webVideoUrls(new URL('https://webvideo.dev/examples/totality'));
+  assert.equal(fromDir.page.href, 'https://webvideo.dev/examples/totality/index.html');
+  assert.equal(fromDir.manifest.href, 'https://webvideo.dev/examples/totality/webvideo.json');
 
-  const fromLocale = webVideoUrls(new URL('https://webvideo.dev/examples/localization/webvideo.de.json?chapter=intro'));
-  assert.equal(fromLocale.page.href, 'https://webvideo.dev/examples/localization/index.html');
-  assert.equal(fromLocale.manifest.href, 'https://webvideo.dev/examples/localization/webvideo.de.json');
+  const fromLocale = webVideoUrls(new URL('https://webvideo.dev/examples/totality/webvideo.de.json?chapter=intro'));
+  assert.equal(fromLocale.page.href, 'https://webvideo.dev/examples/totality/index.html');
+  assert.equal(fromLocale.manifest.href, 'https://webvideo.dev/examples/totality/webvideo.de.json');
 
   const q = parsePlaybackQuery('?chapter=details&t=4.5&lang=de&cut=overview&panel=1&tab=code&captions=1');
   assert.deepEqual(q, {
