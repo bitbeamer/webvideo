@@ -253,6 +253,11 @@
       "sha256": "13c42f567737f0389b8f0eeb7bf509c160d8f185f0931d8795a987bc85d541fe"
     },
     {
+      "path": "poster.jpg",
+      "bytes": 66949,
+      "sha256": "442b0085a2b9a05fdbc26b7d3e0b1ce6921d363e55e305bc42446fa439eb7bb8"
+    },
+    {
       "path": "views/drones/index.html",
       "bytes": 36529,
       "sha256": "2337fe14a487767a8ec2a803049cb6a0ba20189eaf54425a4008a27a20fb005f"
@@ -267,5 +272,6 @@
       "bytes": 339437,
       "sha256": "7700815c10cddde77e717bc9186f3f9b0fa64034c76622efc5f895459d2c305e"
     }
-  ]
+  ],
+  "poster": "poster.jpg"
 }

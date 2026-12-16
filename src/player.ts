@@ -73,6 +73,8 @@ html.wv-transparent, .wv-transparent body, .wv-transparent #wv-workspace, .wv-tr
 #wv-stage-effects, .wv-stage-effects { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:999 }
 #wv-captions { position:absolute; left:50%; bottom:16px; transform:translateX(-50%); max-width:88%; padding:6px 14px; border-radius:8px; background:rgba(11,15,25,0.82); color:#f8fafc; font:500 clamp(13px,1.8vw,19px)/1.4 system-ui,sans-serif; text-align:center; pointer-events:none; z-index:50; backdrop-filter:blur(4px) }
 #wv-captions[hidden] { display:none }
+#wv-poster { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; pointer-events:none; z-index:47; background:#0b0f19 }
+#wv-poster[hidden] { display:none }
 #wv-hero { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; padding:24px; background:radial-gradient(circle at 50% 45%, rgba(11,15,25,0.22), rgba(11,15,25,0.58)); border:0; cursor:pointer; z-index:48; transition:opacity .2s; color:#f8fafc }
 #wv-hero[hidden] { display:none }
 #wv-hero-btn { width:72px; height:72px; border-radius:50%; background:var(--wv-accent); color:var(--wv-accent-ink); display:flex; align-items:center; justify-content:center; box-shadow:0 12px 34px rgba(0,0,0,0.48); transition:transform .16s ease }
@@ -268,6 +270,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
         <div id="wv-frame-group"></div>
         <div id="wv-interactions"></div>
         <div id="wv-captions" role="region" aria-live="polite" aria-label="Captions" hidden></div>
+        <img id="wv-poster" alt="" hidden>
         <button id="wv-hero" type="button" aria-label="Play video">
           <span id="wv-hero-btn">${iconSvg('play')}</span>
           <span id="wv-hero-title"></span>
@@ -352,6 +355,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   const stageEffectsCanvas = root.querySelector('#wv-stage-effects') as HTMLCanvasElement;
   const interactionsHost = root.querySelector('#wv-interactions') as HTMLElement;
   const captionsEl = root.querySelector('#wv-captions') as HTMLElement;
+  const posterImg = root.querySelector('#wv-poster') as HTMLImageElement;
   const heroBtn = root.querySelector('#wv-hero') as HTMLButtonElement;
   const heroTitleEl = root.querySelector('#wv-hero-title') as HTMLElement;
   const heroMetaEl = root.querySelector('#wv-hero-meta') as HTMLElement;
@@ -795,6 +799,12 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     musicBtn.hidden = !manifest.soundtrack;
 
     heroTitleEl.textContent = manifest.title ?? '';
+    if (manifest.poster && query.startSec === undefined && !query.chapter && !query.autoplay) {
+      posterImg.src = assetUrl(manifest.poster);
+      posterImg.hidden = false;
+    } else {
+      posterImg.hidden = true;
+    }
     const metaParts: string[] = [formatTimeMs(manifest.duration_ms)];
     if (chapters.length > 0) metaParts.push(`${chapters.length} chapters`);
     if (chapters.some(c => c.transcript.length > 0)) metaParts.push('Transcript (/)');
@@ -974,6 +984,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       rootStage?.resetInteractionPauses();
     }
     playing = true;
+    posterImg.hidden = true;
     heroBtn.hidden = true;
     playBtn.classList.add('alt');
     playBtn.setAttribute('aria-label', 'Pause');
@@ -999,6 +1010,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   }
 
   function seek(ms: number): void {
+    posterImg.hidden = true;
     elapsedMs = clamp(ms, 0, manifest.duration_ms);
     rootStage?.resetInteractionPauses();
     if (playing) syncAudio(elapsedMs, true);
