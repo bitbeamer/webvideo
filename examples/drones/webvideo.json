@@ -1,7 +1,7 @@
 {
   "version": 1,
   "title": "webvideo.dev — 2,400 Drone Show",
-  "description": "An interactive Three.js WebVideo where 2,400 luminous drones lock into the webvideo.dev logo and ask if you like it—Yes morphs the aurora into a 3D Thumbs Up, Nope triggers a Supernova Detonation.",
+  "description": "An interactive Three.js WebVideo where 2,400 luminous drones pause at 0:07 so you choose your own 8-character message or the webvideo.dev logo, then let you pick the 5-second finale at 0:20.",
   "lang": "en",
   "viewport": {
     "width": 1280,
@@ -33,7 +33,41 @@
       "duration_ms": 20000,
       "volume": 0.85,
       "fade_in_ms": 200,
-      "fade_out_ms": 600
+      "fade_out_ms": 600,
+      "gain": [
+        {
+          "at_ms": 0,
+          "value": 0.95
+        },
+        {
+          "at_ms": 6350,
+          "value": 0.95
+        },
+        {
+          "at_ms": 6980,
+          "value": 0.14
+        },
+        {
+          "at_ms": 7140,
+          "value": 0.22
+        },
+        {
+          "at_ms": 7850,
+          "value": 1
+        },
+        {
+          "at_ms": 18900,
+          "value": 1
+        },
+        {
+          "at_ms": 19580,
+          "value": 0.12
+        },
+        {
+          "at_ms": 20000,
+          "value": 0
+        }
+      ]
     },
     {
       "id": "sfx-blast",
@@ -151,6 +185,25 @@
       }
     },
     {
+      "id": "pause-custom-word",
+      "kind": "cta",
+      "start_ms": 7000,
+      "end_ms": 7140,
+      "pause": "start",
+      "label": "Skip →",
+      "target": {
+        "box": {
+          "x": 0.86,
+          "y": 0.14,
+          "width": 0.1,
+          "height": 0.06
+        }
+      },
+      "action": {
+        "type": "resume"
+      }
+    },
+    {
       "id": "choice-like",
       "kind": "choice",
       "start_ms": 19600,
@@ -192,7 +245,7 @@
       },
       "choices": [
         {
-          "label": "Yes, I like it (Aurora Thumbs Up)",
+          "label": "Yes, I like it (3D Thumbs Up + Fireworks)",
           "chapter": "ending-thumbs"
         },
         {
@@ -222,7 +275,7 @@
       },
       "choices": [
         {
-          "label": "See what Nope does (Explosion)",
+          "label": "See what Nope does (Meltdown)",
           "chapter": "ending-blast"
         },
         {
@@ -259,8 +312,8 @@
     },
     {
       "path": "views/drones/index.html",
-      "bytes": 36529,
-      "sha256": "2337fe14a487767a8ec2a803049cb6a0ba20189eaf54425a4008a27a20fb005f"
+      "bytes": 45966,
+      "sha256": "93494dcd464a9d367f1147fc140fabbd44a426e24e0ad6602378290aeac719eb"
     },
     {
       "path": "views/drones/three.core.min.js",
