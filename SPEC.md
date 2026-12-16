@@ -124,6 +124,7 @@ Static HTML pages without JavaScript work automatically: the player reveals the 
 - **`chapters[]`**: Navigation entries (`id`, `index`, `title`, `start_ms`, `end_ms`, optional static `thumbnail`, `transcript[]` with timed `words[]`, copyable `snippets[]` of kind `"code"` or `"terminal"` with optional `copy_text`, and `links[]`).
 - **`cuts[]`**: Named chapter subsets (`id`, `label`, `chapters[]`) played on the same manifest by skipping excluded chapter intervals.
 - **`interactions[]`**: Timed stage overlays (`id`, `start_ms`, `end_ms`, `kind: "cta" | "hotspot" | "choice"`, optional `visual`, `pause: "start" | "end"`, `label`, `target`, `action`, `choices[]`).
+- **`companion`**: Optional Companion panel defaults and timeline cues (`open`, `tab: "all" | "chapters" | "code" | "links"`, `cues: [{ at_ms, open?, tab? }]`) that open/close the Companion or switch tabs when playback crosses `at_ms` while respecting manual viewer toggles afterward.
 - **`locales[]`**: Alternate localized manifests (`lang`, `label`, `src`, such as sibling `webvideo.de.json`) sharing neutral `assets/` while keeping each language's own word-locked timing. Switching languages preserves the active `chapterId`.
 
 ## Playback URLs

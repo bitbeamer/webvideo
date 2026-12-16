@@ -326,5 +326,19 @@
       "sha256": "7700815c10cddde77e717bc9186f3f9b0fa64034c76622efc5f895459d2c305e"
     }
   ],
-  "poster": "poster.jpg"
+  "poster": "poster.jpg",
+  "companion": {
+    "cues": [
+      {
+        "at_ms": 24550,
+        "open": true,
+        "tab": "links"
+      },
+      {
+        "at_ms": 29550,
+        "open": true,
+        "tab": "links"
+      }
+    ]
+  }
 }
