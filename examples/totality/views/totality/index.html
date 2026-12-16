@@ -416,9 +416,16 @@ html, body {
   function easeIn(t) { t = clamp(t, 0, 1); return t * t; }
   function glint(t) { t = clamp(t, 0, 1); return t < 0.55 ? t / 0.55 : (1 - t) / 0.45; }
 
+  let lastFitW = 0;
+  let lastFitH = 0;
   function fitCanvas() {
-    const sx = window.innerWidth / 1000;
-    const sy = window.innerHeight / 562.5;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    if (w <= 0 || h <= 0 || (w === lastFitW && h === lastFitH)) return;
+    lastFitW = w;
+    lastFitH = h;
+    const sx = w / 1000;
+    const sy = h / 562.5;
     const scale = Math.min(sx, sy);
     canvas.style.transform = 'translate(-50%, -50%) scale(' + scale + ')';
   }
@@ -426,6 +433,7 @@ html, body {
   fitCanvas();
 
   function applyState(view, step, elapsedMs) {
+    fitCanvas();
     const viewChanged = Boolean(view && views[view] && String(view) !== currentView);
     if (view && views[view]) currentView = String(view);
     currentStep = Number(step) || 0;

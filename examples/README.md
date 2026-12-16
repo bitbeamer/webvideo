@@ -11,6 +11,7 @@ Every subfolder in `examples/` is a self-contained, schema-validated [WebVideo 1
 | [`after-hours/`](after-hours/) | **After Hours** | Motion poster: rotating transparent PNG vinyl + independently moving `svg` starburst composited over a looping MP4 wave backdrop across multi-act color shifts. |
 | [`above-the-ridge/`](above-the-ridge/) | **Above the Ridge** | Multi-object Catmull-Rom `smooth` curves (PNG balloon + `svg` birds) over a moving landscape while typography stays pinned in `space: "frame"`. |
 | [`interactive-tour/`](interactive-tour/) | **Interactive Dashboard Tour** | Timed `image` `frames[]` sequence paired with a bound `cursor` effect (glides & click ripples), named `cuts[]`, and auto-pausing (`pause: "start" \| "end"`) `hotspot`, `choice`, and `cta` stage interactions. |
+| [`nested/`](nested/) | **Nested Composition** | Composes `dive` (`cut: "short"`), `totality` (variable-rate `segments[]`), and `above-the-ridge` as synchronized `kind: "webvideo"` layers on one master clock with wipes, spring scale, and blur dissolve. |
 | [`basic/`](basic/) | **Explore WebVideo** | Minimal two-chapter `svg` + `audio[]` + copyable `code` snippet bundle referenced by [`SPEC.md`](../SPEC.md) and unit tests. |
 
 All examples above are also hosted live at **[webvideo.dev/examples.html](https://webvideo.dev/examples.html)**.
@@ -23,6 +24,8 @@ From the repository root (after `npm ci && npm run build`):
 node packages/play/play.js ./examples/dive
 node packages/play/play.js ./examples/totality
 ```
+
+For `examples/nested` (which composes sibling bundles via `../dive`, `../totality`, and `../above-the-ridge`), serve the shared examples tree via `npm run site:build && npm --prefix site run preview` (at `/examples/nested/`) or run `npx @webvideo/play https://webvideo.dev/examples/nested/webvideo.json`.
 
 Or using the published CLI launcher directly with Node.js 22+:
 

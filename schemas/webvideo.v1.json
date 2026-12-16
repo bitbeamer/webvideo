@@ -362,12 +362,52 @@
         "motion": { "$ref": "#/definitions/VisualMotion" }
       }
     },
+    "WebVideoSubVisual": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "src", "start_ms", "end_ms"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "kind": { "const": "webvideo" },
+        "src": { "type": "string", "minLength": 1 },
+        "cut": { "type": "string", "minLength": 1 },
+        "lang": { "type": "string", "minLength": 2 },
+        "segments": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/VideoPlaybackSegment" }
+        },
+        "muted": { "type": "boolean" },
+        "volume": { "type": "number", "minimum": 0, "maximum": 2 },
+        "soundtrack": { "type": "boolean" },
+        "start_ms": { "type": "number", "minimum": 0 },
+        "end_ms": { "type": "number", "minimum": 0 },
+        "title": { "type": "string" },
+        "box": { "$ref": "#/definitions/NormalizedBox" },
+        "z": { "type": "number" },
+        "space": { "type": "string", "enum": ["stage", "frame"] },
+        "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "fit": { "type": "string", "enum": ["contain", "cover"] },
+        "crop": { "$ref": "#/definitions/NormalizedBox" },
+        "radius": { "type": "number", "minimum": 0, "maximum": 0.5 },
+        "shadow": { "type": "boolean" },
+        "background": { "$ref": "#/definitions/HexColor" },
+        "blend": { "$ref": "#/definitions/BlendMode" },
+        "filter": { "$ref": "#/definitions/VisualFilter" },
+        "backdrop_blur": { "type": "number", "minimum": 0 },
+        "mask": { "$ref": "#/definitions/VisualMask" },
+        "parent": { "type": "string", "minLength": 1 },
+        "enter": { "$ref": "#/definitions/LayerTransition" },
+        "exit": { "$ref": "#/definitions/LayerTransition" },
+        "motion": { "$ref": "#/definitions/VisualMotion" }
+      }
+    },
     "Visual": {
       "oneOf": [
         { "$ref": "#/definitions/HtmlVisual" },
         { "$ref": "#/definitions/SvgVisual" },
         { "$ref": "#/definitions/ImageVisual" },
-        { "$ref": "#/definitions/VideoVisual" }
+        { "$ref": "#/definitions/VideoVisual" },
+        { "$ref": "#/definitions/WebVideoSubVisual" }
       ]
     },
     "AudioClip": {

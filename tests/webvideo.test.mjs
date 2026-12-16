@@ -7,14 +7,18 @@ import { isWebVideoManifest } from '../dist/contracts.js';
 import { isWebVideoManifestFilename, parsePlaybackQuery, webVideoUrls } from '../dist/urls.js';
 import {
   applyEasing,
+  assertValidSubVideoNesting,
   evaluateAudioClipGain,
   evaluateAudioClipPan,
   evaluateCamera,
   evaluateSoundtrackGain,
+  evaluateSubVideoClock,
   evaluateVideoSegmentTime,
   evaluateVisualState,
   formatMaskCss,
+  mapChildTimeToParent,
   nextCutTimestamp,
+  projectChildSpeechWindows,
   resolveCutIntervals,
   validateVisualParentGraph,
 } from '../dist/motion.js';
@@ -488,6 +492,77 @@ test('schemas/webvideo.v1.json validates v1.1 compositing, transitions, easing, 
   const badPan = structuredClone(v11Manifest);
   badPan.audio[0].pan = 1.5;
   assert.equal(validate(badPan), false);
+});
+
+test('nested kind: "webvideo" clock/cut mapping, cycle rejection, depth cap, and child speech ducking', async () => {
+  // 1. Cycle rejection & depth cap
+  const rootUrl = 'https://example.test/root/webvideo.json';
+  const childUrl = 'https://example.test/child/webvideo.json';
+  const grandUrl = 'https://example.test/grand/webvideo.json';
+  const ancestors = new Set([rootUrl]);
+  assert.equal(assertValidSubVideoNesting(childUrl, ancestors, 1), childUrl);
+  assert.throws(() => assertValidSubVideoNesting(rootUrl + '#hash', ancestors, 1), /Circular webvideo nesting/i);
+  ancestors.add(childUrl);
+  assert.equal(assertValidSubVideoNesting(grandUrl, ancestors, 2), grandUrl);
+  assert.throws(() => assertValidSubVideoNesting('https://example.test/deep/webvideo.json', ancestors, 3), /Maximum webvideo nesting depth/i);
+
+  // 2. Child clock + segment rate + cut interval mapping
+  const layer = {
+    start_ms: 2000,
+    end_ms: 10000,
+    segments: [{ start_ms: 2000, end_ms: 10000, trim_start_ms: 1000, rate: 2 }],
+    muted: false,
+    volume: 0.8,
+  };
+  const cutIntervals = [
+    { chapterId: 'a', startMs: 1000, endMs: 4000 }, // 3000ms
+    { chapterId: 'c', startMs: 8000, endMs: 12000 }, // 4000ms
+  ];
+  // At parent t=2000: local = 1000ms -> inside interval 'a' at 1000 + 1000 = 2000ms
+  const c0 = evaluateSubVideoClock(layer, 2000, true, 1, 15000, cutIntervals);
+  assert.equal(c0.active, true);
+  assert.equal(c0.playing, true);
+  assert.equal(c0.timeMs, 2000);
+  assert.equal(c0.rate, 2);
+
+  // At parent t=3500: local = 1000 + 1500*2 = 4000ms -> 1000ms into interval 'c' => 9000ms
+  const c1 = evaluateSubVideoClock(layer, 3500, true, 1, 15000, cutIntervals);
+  assert.equal(c1.active, true);
+  assert.equal(c1.timeMs, 9000);
+
+  // Beyond total cut duration (7000ms): holds final frame of last interval (11999ms) and stops playing
+  const cEnd = evaluateSubVideoClock(layer, 8000, true, 1, 15000, cutIntervals);
+  assert.equal(cEnd.active, false);
+  assert.equal(cEnd.playing, false);
+  assert.equal(cEnd.timeMs, 11999);
+
+  // 2b. Reverse mapping child time -> parent time (for interactions & webvideo:navigate)
+  assert.equal(mapChildTimeToParent(layer, 2000, cutIntervals), 2000);
+  assert.equal(mapChildTimeToParent(layer, 9000, cutIntervals), 3500);
+  assert.equal(mapChildTimeToParent(layer, 6000, cutIntervals), undefined);
+
+  // 3. Unmuted child speech ducks parent soundtrack; muted child does not
+  const childAudio = [
+    { id: 'cs1', kind: 'speech', src: 's.wav', start_ms: 2000, end_ms: 4000, duration_ms: 2000 },
+    { id: 'sfx1', kind: 'sfx', src: 'x.wav', start_ms: 0, end_ms: 1000, duration_ms: 1000 },
+  ];
+  const speechWins = projectChildSpeechWindows(layer, childAudio, 15000, cutIntervals);
+  // Child speech [2000..4000] maps to cut-local [1000..3000], and with trim=1000 rate=2 -> parent [2000..3000]
+  assert.deepEqual(speechWins, [{ start_ms: 2000, end_ms: 3000 }]);
+
+  const parentTrack = { src: 'bed.wav', duration_ms: 12000, volume: 1, ducking: { gain: 0.25, attack_ms: 100, release_ms: 200 } };
+  const duckedByChild = evaluateSoundtrackGain(parentTrack, [], 2500, 12000, speechWins);
+  assert.ok(Math.abs(duckedByChild - 0.25) < 1e-6);
+
+  const mutedWins = projectChildSpeechWindows({ ...layer, muted: true }, childAudio, 15000, cutIntervals);
+  assert.deepEqual(mutedWins, []);
+  const unducked = evaluateSoundtrackGain(parentTrack, [], 2500, 12000, mutedWins);
+  assert.equal(unducked, 1);
+
+  // 4. Schema validates kind: "webvideo"
+  const validate = await compileWebVideoSchema();
+  const nestedManifest = JSON.parse(await readFile('examples/nested/webvideo.json', 'utf8'));
+  assert.equal(validate(nestedManifest), true, JSON.stringify(validate.errors));
 });
 
 test('src/** and schemas/webvideo.v1.json contain zero authoring-tool leaks', async () => {

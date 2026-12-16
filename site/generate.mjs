@@ -29,6 +29,7 @@ async function validateManifestAndAssets(folder, manifest, validate, label) {
   for (const v of manifest.visuals) {
     if (v.src) refs.add(v.src)
     if (v.frames) for (const f of v.frames) refs.add(f.src)
+    if (v.mask?.kind === 'svg' && v.mask.src) refs.add(v.mask.src)
   }
   for (const a of manifest.audio ?? []) refs.add(a.src)
   if (manifest.soundtrack) refs.add(manifest.soundtrack.src)
@@ -78,9 +79,12 @@ const entries = (await readdir(examplesRoot, { withFileTypes: true }))
 
 for (const entry of entries) {
   const slug = entry.name
-  const srcDir = join(examplesRoot, slug)
+  await cp(join(examplesRoot, slug), join(output, 'examples', slug), { recursive: true })
+}
+
+for (const entry of entries) {
+  const slug = entry.name
   const dstDir = join(output, 'examples', slug)
-  await cp(srcDir, dstDir, { recursive: true })
 
   const manifestFiles = (await readdir(dstDir))
     .filter(name => /^webvideo(?:\.[a-z0-9-]+)?\.json$/i.test(name))

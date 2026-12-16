@@ -126,7 +126,17 @@ export interface VideoVisual extends VisualLayerBase {
     muted?: boolean;
     volume?: number;
 }
-export type WebVideoVisual = HtmlVisual | SvgVisual | ImageVisual | VideoVisual;
+export interface WebVideoSubVisual extends VisualLayerBase {
+    kind: 'webvideo';
+    src: string;
+    cut?: string;
+    lang?: string;
+    segments?: VideoPlaybackSegment[];
+    muted?: boolean;
+    volume?: number;
+    soundtrack?: boolean;
+}
+export type WebVideoVisual = HtmlVisual | SvgVisual | ImageVisual | VideoVisual | WebVideoSubVisual;
 export interface AudioGainKeyframe {
     at_ms: number;
     value: number;

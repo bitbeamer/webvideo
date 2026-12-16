@@ -2,11 +2,11 @@
 
 A WebVideo is a UTF-8 JSON document named `webvideo.json` (or `webvideo.<lang>.json` for localized variants) paired with the browser-native assets it references. A conforming manifest must satisfy the [WebVideo 1.0 JSON Schema](schemas/webvideo.v1.json) and the timing, compositing, and protocol rules below.
 
-WebVideo defines presentations strictly in terms of the four visual primitives a web browser natively renders—**`html`**, **`svg`**, **`image`**, and **`video`**—alongside Web Audio, multi-track captions, vector camera moves, vector attention effects, chapters, cuts, and stage interactions.
+WebVideo defines presentations strictly in terms of browser-native visual primitives—**`html`**, **`svg`**, **`image`**, **`video`**, and nested **`webvideo`** compositions—alongside Web Audio, multi-track captions, vector camera moves, vector attention effects, chapters, cuts, and stage interactions.
 
 ## Directory layout and references
 
-Serve the video directory over HTTP or HTTPS. Resolve every relative path in `webvideo.json` (visual `src`, `frames[].src`, `mask.src` when `kind: "svg"`, `audio[].src`, `soundtrack.src`, `captions[].vtt`, `chapters[].thumbnail`, `poster`, `fonts`, `locales[].src`, and `files[].path`) against the directory containing the active manifest. Asset paths must stay inside the video directory. Companion links and interaction links may point outside it.
+Serve the video directory over HTTP or HTTPS. Resolve every relative path in `webvideo.json` (visual `src`, `frames[].src`, `mask.src` when `kind: "svg"`, `audio[].src`, `soundtrack.src`, `captions[].vtt`, `chapters[].thumbnail`, `poster`, `fonts`, `locales[].src`, and `files[].path`) against the directory containing the active manifest. Asset paths stay inside the video directory; companion links, interaction links, and `kind: "webvideo"` `src` URLs may reference sibling or cross-origin manifests (with CORS enabled).
 
 ```text
 webvideo.json
@@ -80,7 +80,7 @@ Every visual supports the same spatial, framing, and animation envelope:
 
 `easing` across `motion.keyframes[]`, `camera[]`, and `enter` / `exit` accepts `"linear"`, `"ease-in"`, `"ease-out"`, `"ease-in-out"`, `"spring"` (normalized under-damped spring curve), or a 4-number CSS cubic-bezier tuple `[x1, y1, x2, y2]` (`0 <= x1, x2 <= 1`).
 
-### The four visual primitives
+### Visual primitives
 
 | `kind` | Payload | Behavior |
 | --- | --- | --- |
@@ -88,6 +88,7 @@ Every visual supports the same spatial, framing, and animation envelope:
 | **`svg`** | `src` | Renders a vector `.svg` graphic at display resolution. |
 | **`image`** | `src` **or** `frames: [{ at_ms, src }]` | Renders a single raster image (`PNG`, `JPEG`, `WebP`, `AVIF`, `GIF`) or a timed frame sequence where seeking picks the latest frame with `at_ms <= t`. |
 | **`video`** | `src`, optional `segments[]`, `muted`, `volume` | Renders an `MP4` or `WebM` video layer. Conforming players support at least 3 simultaneously active video layers. If `segments[]` is provided, each segment specifies `{ start_ms, end_ms, trim_start_ms, rate, muted, volume }`; gaps before, between, or after segments freeze-hold on the nearest video frame. |
+| **`webvideo`** | `src`, optional `cut`, `lang`, `segments[]`, `muted`, `volume`, `soundtrack` (default `false`) | Composes another WebVideo manifest stage-only (no nested transport chrome, Companion panel, or captions) clipped inside the layer's `box` on the shared master clock. Relative paths in the child resolve against the child manifest URL, child `camera[]` transforms only the child's `space: "stage"` group, and child `space: "frame"` pins to `box`. Timing follows `segments[]` (or plays from `0` at `1x` when omitted) and maps across resolved `cut` intervals when `cut` is set. Child audio routes into the shared Web Audio bus scaled by `volume` (or `0` when `muted`), active unmuted child `speech` clips duck the parent `soundtrack`, and child `soundtrack` playback defaults to `false`. Players reject circular manifest graphs (`A -> B -> A`) and enforce a maximum nesting depth of `2`. |
 
 ## HTML view bridge protocol (`postMessage`)
 
