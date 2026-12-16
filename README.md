@@ -10,10 +10,11 @@
 </p>
 
 <p align="center">
-  <a href="https://webvideo.dev/">Live Demo</a> ·
-  <a href="https://webvideo.dev/examples.html">Examples</a> ·
+  <a href="https://webvideo.dev/">webvideo.dev</a> ·
   <a href="SPEC.md">Specification (v1.0)</a> ·
   <a href="schemas/webvideo.v1.json">JSON Schema</a> ·
+  <a href="examples/README.md">Examples</a> ·
+  <a href="packages/player/README.md">Reference Player</a> ·
   <a href="LICENSE">Apache-2.0</a>
 </p>
 
@@ -21,69 +22,47 @@
 
 ## Why WebVideo?
 
-Traditional MP4s flatten diagrams, typography, and live UI into compressed pixels. **WebVideo** keeps your original browser-native assets and composites them live at display resolution:
+Traditional MP4 exports flatten vector diagrams, typography, and live UI into compressed pixels. **WebVideo** defines an open JSON timeline (`webvideo.json`) that keeps original browser-native assets intact and composites them live at display resolution:
 
-- **Sharp at any DPI** — `html` and `svg` layers render natively at the viewer's screen resolution alongside `image` and `video` layers.
-- **Interactive, not passive** — Pause to select text or follow links inside HTML views, trigger stage CTAs/hotspots/choices, copy code snippets, or jump by spoken word in the searchable transcript.
-- **Composable on one master clock** — Overlap layers across `stage` (camera-tracked) and `frame` (pinned HUD/PiP) spaces, animate along smooth Catmull-Rom paths, duck background music under speech, and switch named cuts or localized manifests (`webvideo.<lang>.json`).
-- **Static hosting** — A WebVideo is just a `webvideo.json` manifest and its assets in a folder. Serve it from any static host, CDN, or local directory.
+- **Sharp at any DPI** — `html` and `svg` layers render natively at the viewer's screen resolution alongside raster `image` and `video` layers.
+- **Interactive rather than passive** — Viewers can pause to select text or follow links inside HTML views, click timed stage CTAs/hotspots/choices, copy code snippets, or jump by spoken word in a searchable transcript.
+- **Composable on one master clock** — Overlap layers across camera-tracked (`stage`) and viewport-pinned (`frame`) coordinate spaces, animate along smooth Catmull-Rom paths, duck background music under speech, and switch named cuts or localized manifests (`webvideo.<lang>.json`).
+- **Static hosting** — A WebVideo is an ordinary folder of static files (`webvideo.json` + assets) playable from any static web host, CDN, or local directory without a media streaming server.
 
-## Quick Start
+<p align="center">
+  <a href="https://webvideo.dev/examples/dive/?chapter=labels&panel=1">
+    <img src="assets/preview.jpg" alt="Beneath the Surface running in WebVideo — compositing underwater video, photography, an SVG bell outline, live selectable HTML field notes, an interactive Zoom in hotspot, and a word-synced transcript" width="100%" />
+  </a>
+</p>
+<p align="center">
+  <em><a href="https://webvideo.dev/examples/dive/?chapter=labels&panel=1"><strong>Beneath the Surface</strong></a> — underwater video, photography, a vector <code>svg</code> bell callout, selectable <code>html</code> field notes, a <code>Zoom in</code> hotspot, and a word-synced transcript composited live from one <code>webvideo.json</code> timeline.</em>
+</p>
 
-### Play any local folder or hosted manifest
+---
 
-Requires Node.js 22+:
+## What Is in This Repository
 
-```sh
-npx @webvideo/play ./examples/totality
-npx @webvideo/play https://webvideo.dev/examples/dive/webvideo.json
-```
+This repository houses four distinct parts: the **format specification**, **self-contained examples**, the **reference player and CLI launcher implementation**, and the **`webvideo.dev` site**.
 
-### Embed in any web page
+### A. The WebVideo 1.0 Specification (`SPEC.md`, `schemas/`)
 
-Import `@webvideo/player` or load `embed.js` as an ES module and use `<webvideo-player>`:
+WebVideo 1.0 is tool-agnostic: any authoring tool, compiler, or hand-written script can produce a conforming bundle, and any conforming player can play it.
 
-```html
-<script type="module" src="https://webvideo.dev/player/v1/embed.js"></script>
+- **[`SPEC.md`](SPEC.md)** — Canonical WebVideo 1.0 specification: directory layout, master clock (`[start_ms, end_ms)`), normalized geometry (`stage` vs. `frame` space), the four visual primitives (`html`, `svg`, `image`, `video`), the framework-neutral `postMessage` HTML view bridge, Web Audio + soundtrack ducking, vector camera & seven attention effects, chapters, cuts, stage interactions, localization, and playback URL parameters.
+- **[`schemas/webvideo.v1.json`](schemas/webvideo.v1.json)** — Strict JSON Schema (`https://webvideo.dev/schemas/webvideo.v1.json`) for validating `webvideo.json` and `webvideo.<lang>.json` manifests.
 
-<webvideo-player
-  src="https://webvideo.dev/examples/dive/webvideo.json"
-  chapter="layers"
-  panel="open"
-  theme="dark"
-></webvideo-player>
-```
-
-Programmatic control and bubbling `CustomEvent`s:
-
-```js
-const player = document.querySelector('webvideo-player');
-player.addEventListener('webvideo:chapter', e => console.log(e.detail.chapterId));
-player.addEventListener('webvideo:interaction', e => console.log(e.detail));
-
-player.seek(12500);
-player.setCut('short');
-player.setLang('de');
-```
-
-## Anatomy of a WebVideo
-
-A WebVideo bundle is a directory containing `webvideo.json` (or localized `webvideo.<lang>.json`) and its referenced assets:
+A WebVideo bundle directory and minimal `webvideo.json`:
 
 ```text
 my-video/
   webvideo.json           # Timeline manifest (WebVideo 1.0 schema)
-  webvideo.de.json        # Optional localized variant sharing assets/
+  webvideo.de.json        # Optional localized manifest sharing assets/
   assets/
-    diagram.svg
-    narration-01.m4a
-    clip.mp4
-    thumbs/01.webp
+    intro.svg
+    narration.m4a
   views/
-    app/index.html        # Isolated HTML view communicating via postMessage
+    app/index.html        # Optional isolated HTML view
 ```
-
-A minimal manifest:
 
 ```json
 {
@@ -103,42 +82,42 @@ A minimal manifest:
 }
 ```
 
-## Capabilities
+### B. Examples (`examples/`)
 
-| Area | Built-in Support |
-| --- | --- |
-| **Visual primitives** | `html` (pooled iframes + `postMessage` bridge), `svg`, `image` (single or timed `frames[]`), `video` (trimmed `segments[]`, freeze holds, ≥3 concurrent layers) |
-| **Layout & motion** | `box`, `z`, `space: "stage" \| "frame"`, `crop`, `radius` (`0.5` circle PiP), `shadow`, `enter`/`exit` transitions, `linear` & Catmull-Rom `smooth` keyframe paths |
-| **Camera & effects** | Stage `camera[]` pan/zoom + 7 vector effects: `highlight` (with `words[]` & `bottom_border`), `underline`, feathered `spotlight`, `laser`, `arrow`, `stamp`, `cursor` |
-| **Audio & captions** | Web Audio `speech` & `sfx` clips, looping `soundtrack` with automatic speech `ducking` + independent music mixer, multi-track `captions[]` |
-| **Navigation & UX** | Segmented chapter scrubber with static thumbnail previews, resizable Companion panel (auto-scrolling transcript, search, chapters + cuts, copyable code/terminal snippets, links), Cinema mode, deep links (`?chapter=`, `?t=`, `?cut=`, `?lang=`) |
-| **Interactivity** | `interactive_on_pause` HTML views, timed `cta` / `hotspot` / `choice` stage overlays, sibling `locales[]` switcher |
+Self-contained, schema-validated WebVideo 1.0 bundles that you can inspect or run directly:
 
-## Keyboard Shortcuts
+- **[`examples/basic/`](examples/basic/)** — Minimal two-chapter SVG + audio + deep-link snippet bundle referenced by `SPEC.md` and unit tests.
+- **[`examples/totality/`](examples/totality/)** — Narrated solar eclipse film combining a deterministic HTML/Canvas view (procedural solar plasma and corona gas), a Catmull-Rom `svg` umbra marker, camera glides, word-timed highlights, laser/spotlight/underline effects, static chapter thumbnails, cuts, and stage interactions.
 
-| Key | Action |
-| --- | --- |
-| `Space` | Play / pause |
-| `←` / `→` | Seek ±5 seconds (on scrubber: ±1s, `Shift` ±5s) |
-| `[` / `]` | Previous / next chapter |
-| `M` | Mute / unmute |
-| `C` | Toggle captions |
-| `T` | Toggle companion panel |
-| `/` | Search transcript, code & links |
-| `F` / `S` | Fullscreen / stage-only fullscreen |
-| `?` | Open keyboard shortcuts dialog |
+See **[`examples/README.md`](examples/README.md)** for feature coverage and local playback instructions, or browse the live interactive showcase at **[webvideo.dev/examples.html](https://webvideo.dev/examples.html)**.
 
-## Packages & Repository Layout
+### C. Reference Player & Launcher Implementation (`src/`, `packages/`)
 
-| Path | Description |
-| --- | --- |
-| [`SPEC.md`](SPEC.md) | Canonical WebVideo 1.0 specification and `postMessage` protocol |
-| [`schemas/webvideo.v1.json`](schemas/webvideo.v1.json) | Strict JSON Schema for `webvideo.json` manifests |
-| [`src/`](src/) | TypeScript runtime: player, companion, effects, motion, embed element, local server |
-| [`packages/player/`](packages/player/README.md) | `@webvideo/player` — standalone player runtime, `<webvideo-player>`, schema & TS types |
-| [`packages/play/`](packages/play/README.md) | `@webvideo/play` — zero-config local & remote WebVideo launcher CLI |
-| [`examples/`](examples/) | Self-contained examples (`basic`, `totality`) |
-| [`site/`](site/) | Documentation & live showcase site deployed to [webvideo.dev](https://webvideo.dev/) |
+TypeScript reference implementation of the WebVideo 1.0 runtime (`src/`), packaged as two zero-dependency distributions under `packages/`:
+
+- **[`@webvideo/player`](packages/player/README.md)** (`packages/player/`) — Standalone browser player runtime (`player.js`), `<webvideo-player>` Custom Element (`embed.js`), embeddable HTML shell, bundled JSON Schema, and TypeScript contract/URL helpers. Covers the reference UI (segmented scrubber, Companion panel, soundtrack mixer, Cinema mode, keyboard shortcuts), embedding API, and self-hosting.
+- **[`@webvideo/play`](packages/play/README.md)** (`packages/play/`) — Zero-config Node.js CLI launcher that serves a local WebVideo folder or proxies a remote `webvideo.json` URL in the reference player.
+
+Play locally or embed in a page:
+
+```sh
+npx @webvideo/play ./examples/totality
+```
+
+```html
+<script type="module" src="https://webvideo.dev/player/v1/embed.js"></script>
+<webvideo-player src="https://webvideo.dev/examples/dive/webvideo.json" panel="open"></webvideo-player>
+```
+
+For `<webvideo-player>` attributes, methods, events, self-hosting, UI controls, and keyboard shortcuts, see **[`packages/player/README.md`](packages/player/README.md)**.
+
+### D. `webvideo.dev` Documentation & Showcase Site (`site/`)
+
+VitePress source and showcase generators deployed to **[webvideo.dev](https://webvideo.dev/)**, including the hosted `/player/v1/` runtime modules, `/schemas/webvideo.v1.json`, `/play/` web launcher, specification reference, embedding guides, and six live reference examples (*Beneath the Surface*, *Totality*, *After Hours*, *Above the Ridge*, *Interactive Dashboard Tour*, and *Multi-Language Geometry*).
+
+See **[`site/README.md`](site/README.md)** for building, validating, and previewing the site locally.
+
+---
 
 ## Development
 
@@ -146,15 +125,9 @@ Requires Node.js 22+:
 
 ```sh
 npm ci
-npm run build        # Compile TypeScript & pack @webvideo/player and @webvideo/play
-npm test             # Run unit, schema, motion, URL & boundary tests
-npm run site:build   # Generate showcase examples, validate manifests & build webvideo.dev
-```
-
-To preview the documentation site locally:
-
-```sh
-npm --prefix site run preview -- --host 0.0.0.0 --port 4173
+npm run build        # Compile TypeScript (src/) and pack packages/player & packages/play
+npm test             # Run spec, schema, URL, motion, and boundary unit tests
+npm run site:build   # Generate showcase examples, validate manifests, and build site/
 ```
 
 ## License
