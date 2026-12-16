@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#070d19"/>
+      <stop offset="55%" stop-color="#0c1526"/>
+      <stop offset="100%" stop-color="#091322"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#60a5fa" stroke-opacity="0.06" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="1280" height="720" fill="url(#bg)"/>
+  <rect width="1280" height="720" fill="url(#grid)"/>
+  <text x="52" y="54" fill="#60a5fa" font-family="ui-monospace,monospace" font-size="14" font-weight="600" letter-spacing="2.4">NESTED COMPOSITION · kind: "webvideo"</text>
+  <text x="52" y="82" fill="#e2e8f0" font-family="system-ui,-apple-system,sans-serif" font-size="22" font-weight="650">Three WebVideos on one synchronized master clock</text>
+  <text x="52" y="676" fill="#94a3b8" font-family="ui-monospace,monospace" font-size="13">Main: ../dive/webvideo.json (cut: "short")</text>
+  <text x="858" y="676" fill="#94a3b8" font-family="ui-monospace,monospace" font-size="13">Insets: ../totality &amp; ../above-the-ridge</text>
+</svg>

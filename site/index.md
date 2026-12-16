@@ -29,8 +29,8 @@ const { isDark } = useData()
 
 <section>
 <div>
-<h2>Four browser primitives</h2>
-<p>Every visual layer is native <code>html</code>, <code>svg</code>, <code>image</code>, or <code>video</code>. Press play to watch the words light up with the narration, pause to select text or inspect the jellyfish, or open <strong>Chapters</strong> to switch cuts and read the code behind each scene.</p>
+<h2>Browser-native primitives</h2>
+<p>Every visual layer is native <code>html</code>, <code>svg</code>, <code>image</code>, <code>video</code>, or a nested <code>webvideo</code> composition. Press play to watch the words light up with the narration, pause to select text or inspect the jellyfish, or open <strong>Chapters</strong> to switch cuts and read the code behind each scene.</p>
 </div>
 <div>
 <h2>Keep the original assets</h2>

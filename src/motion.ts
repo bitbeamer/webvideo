@@ -11,6 +11,7 @@ import type {
   WebVideoChapter,
   WebVideoCut,
   WebVideoSoundtrack,
+  WebVideoSubVisual,
 } from './contracts.js';
 
 export const FULL_STAGE_BOX: NormalizedBox = { x: 0, y: 0, width: 1, height: 1 };
@@ -720,11 +721,229 @@ export function evaluateAudioClipPan(clip: WebVideoAudioClip): number {
   return clamp(clip.pan ?? 0, -1, 1);
 }
 
+export const DEFAULT_MAX_NESTING_DEPTH = 2;
+
+export function canonicalManifestUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    parsed.hash = '';
+    return parsed.href;
+  } catch {
+    return url.split('#')[0];
+  }
+}
+
+export function assertValidSubVideoNesting(
+  childUrl: string,
+  ancestorUrls: ReadonlySet<string>,
+  depth: number,
+  maxDepth = DEFAULT_MAX_NESTING_DEPTH,
+): string {
+  const canonical = canonicalManifestUrl(childUrl);
+  if (ancestorUrls.has(canonical)) {
+    throw new Error(`Circular webvideo nesting detected: "${canonical}"`);
+  }
+  if (depth > maxDepth) {
+    throw new Error(`Maximum webvideo nesting depth (${maxDepth}) exceeded at "${canonical}"`);
+  }
+  return canonical;
+}
+
+export interface EvaluatedSubVideoClock {
+  active: boolean;
+  timeMs: number;
+  playing: boolean;
+  rate: number;
+  muted: boolean;
+  volume: number;
+}
+
+export function mapCutLocalTime(
+  localMs: number,
+  cutIntervals: readonly CutInterval[] | undefined,
+  childDurationMs: number,
+): { timeMs: number; ended: boolean } {
+  const clamped = Math.max(0, localMs);
+  if (!cutIntervals || cutIntervals.length === 0) {
+    if (childDurationMs > 0 && clamped >= childDurationMs) {
+      return { timeMs: Math.max(0, childDurationMs - 1), ended: true };
+    }
+    return { timeMs: clamped, ended: false };
+  }
+  let remaining = clamped;
+  for (const seg of cutIntervals) {
+    const span = Math.max(0, seg.endMs - seg.startMs);
+    if (remaining < span) {
+      return { timeMs: seg.startMs + remaining, ended: false };
+    }
+    remaining -= span;
+  }
+  const last = cutIntervals[cutIntervals.length - 1];
+  return { timeMs: Math.max(last.startMs, last.endMs - 1), ended: true };
+}
+
+export function evaluateSubVideoClock(
+  layer: Pick<WebVideoSubVisual, 'start_ms' | 'end_ms' | 'segments' | 'muted' | 'volume'>,
+  elapsedMs: number,
+  isPlaying: boolean,
+  masterRate: number,
+  childDurationMs: number,
+  cutIntervals?: readonly CutInterval[],
+): EvaluatedSubVideoClock {
+  const seg = evaluateVideoSegmentTime(
+    layer.segments,
+    layer.start_ms,
+    elapsedMs,
+    isPlaying,
+    masterRate,
+    layer.muted ?? false,
+    layer.volume ?? 1,
+  );
+  const mapped = mapCutLocalTime(seg.timeSec * 1000, cutIntervals, childDurationMs);
+  return {
+    active: seg.active && !mapped.ended,
+    timeMs: mapped.timeMs,
+    playing: seg.playing && !mapped.ended,
+    rate: seg.rate,
+    muted: seg.muted,
+    volume: seg.volume,
+  };
+}
+
+export function mapChildTimeToParent(
+  layer: Pick<WebVideoSubVisual, 'start_ms' | 'end_ms' | 'segments'>,
+  childTimeMs: number,
+  cutIntervals?: readonly CutInterval[],
+): number | undefined {
+  let localMs: number | undefined;
+  if (cutIntervals && cutIntervals.length > 0) {
+    let cursor = 0;
+    for (const seg of cutIntervals) {
+      const span = Math.max(0, seg.endMs - seg.startMs);
+      if (childTimeMs >= seg.startMs && childTimeMs <= seg.endMs) {
+        localMs = cursor + (childTimeMs - seg.startMs);
+        break;
+      }
+      cursor += span;
+    }
+    if (localMs === undefined) return undefined;
+  } else {
+    localMs = Math.max(0, childTimeMs);
+  }
+
+  const segments: VideoPlaybackSegment[] = layer.segments && layer.segments.length > 0
+    ? layer.segments
+    : [{ start_ms: layer.start_ms, end_ms: layer.end_ms, trim_start_ms: 0, rate: 1 }];
+
+  for (const seg of segments) {
+    const rate = seg.rate ?? 1;
+    if (rate <= 0) continue;
+    const trim = seg.trim_start_ms ?? 0;
+    const segStart = Math.max(layer.start_ms, seg.start_ms);
+    const segEnd = Math.min(layer.end_ms, seg.end_ms);
+    if (segEnd <= segStart) continue;
+    const localStart = trim + (segStart - seg.start_ms) * rate;
+    const localEnd = trim + (segEnd - seg.start_ms) * rate;
+    if (localMs >= localStart && localMs <= localEnd) {
+      return clamp(seg.start_ms + (localMs - trim) / rate, layer.start_ms, layer.end_ms);
+    }
+  }
+  return undefined;
+}
+
+export interface SpeechWindow {
+  start_ms: number;
+  end_ms: number;
+}
+
+export function projectChildSpeechWindows(
+  layer: Pick<WebVideoSubVisual, 'start_ms' | 'end_ms' | 'segments' | 'muted' | 'volume'>,
+  childAudio: readonly WebVideoAudioClip[] | undefined,
+  childDurationMs: number,
+  cutIntervals?: readonly CutInterval[],
+  childExtraSpeechWindows?: readonly SpeechWindow[],
+): SpeechWindow[] {
+  const baseMuted = layer.muted ?? false;
+  const baseVolume = layer.volume ?? 1;
+  const rawSpeech: SpeechWindow[] = [];
+  for (const clip of childAudio ?? []) {
+    if ((clip.kind ?? 'speech') !== 'speech') continue;
+    if ((clip.volume ?? 1) <= 0) continue;
+    if (clip.end_ms > clip.start_ms) {
+      rawSpeech.push({ start_ms: clip.start_ms, end_ms: clip.end_ms });
+    }
+  }
+  for (const win of childExtraSpeechWindows ?? []) {
+    if (win.end_ms > win.start_ms) rawSpeech.push(win);
+  }
+  if (rawSpeech.length === 0) return [];
+
+  // Map child speech intervals into linear cut-local coordinates first
+  const localSpeech: SpeechWindow[] = [];
+  if (cutIntervals && cutIntervals.length > 0) {
+    let cursor = 0;
+    for (const seg of cutIntervals) {
+      const span = Math.max(0, seg.endMs - seg.startMs);
+      for (const s of rawSpeech) {
+        const lo = Math.max(s.start_ms, seg.startMs);
+        const hi = Math.min(s.end_ms, seg.endMs);
+        if (hi > lo) {
+          localSpeech.push({
+            start_ms: cursor + (lo - seg.startMs),
+            end_ms: cursor + (hi - seg.startMs),
+          });
+        }
+      }
+      cursor += span;
+    }
+  } else {
+    const cap = childDurationMs > 0 ? childDurationMs : Number.POSITIVE_INFINITY;
+    for (const s of rawSpeech) {
+      const lo = Math.max(0, s.start_ms);
+      const hi = Math.min(cap, s.end_ms);
+      if (hi > lo) localSpeech.push({ start_ms: lo, end_ms: hi });
+    }
+  }
+  if (localSpeech.length === 0) return [];
+
+  const segments: VideoPlaybackSegment[] = layer.segments && layer.segments.length > 0
+    ? layer.segments
+    : [{ start_ms: layer.start_ms, end_ms: layer.end_ms, trim_start_ms: 0, rate: 1, muted: baseMuted, volume: baseVolume }];
+
+  const projected: SpeechWindow[] = [];
+  for (const seg of segments) {
+    const segMuted = seg.muted ?? baseMuted;
+    const segVol = seg.volume ?? baseVolume;
+    if (segMuted || segVol <= 0) continue;
+    const rate = seg.rate ?? 1;
+    if (rate <= 0) continue;
+    const trim = seg.trim_start_ms ?? 0;
+    const segStart = Math.max(layer.start_ms, seg.start_ms);
+    const segEnd = Math.min(layer.end_ms, seg.end_ms);
+    if (segEnd <= segStart) continue;
+    const localStart = trim + (segStart - seg.start_ms) * rate;
+    const localEnd = trim + (segEnd - seg.start_ms) * rate;
+
+    for (const ls of localSpeech) {
+      const lo = Math.max(ls.start_ms, localStart);
+      const hi = Math.min(ls.end_ms, localEnd);
+      if (hi > lo) {
+        projected.push({
+          start_ms: seg.start_ms + (lo - trim) / rate,
+          end_ms: seg.start_ms + (hi - trim) / rate,
+        });
+      }
+    }
+  }
+  return projected;
+}
+
 export function evaluateSoundtrackGain(
   soundtrack: WebVideoSoundtrack,
   audioClips: WebVideoAudioClip[] | undefined,
   elapsedMs: number,
   totalDurationMs: number,
+  extraSpeechWindows?: readonly SpeechWindow[],
 ): number {
   let gain = clamp(soundtrack.volume ?? 1, 0, 2);
 
@@ -737,22 +956,29 @@ export function evaluateSoundtrackGain(
     gain *= clamp((totalDurationMs - elapsedMs) / fadeOut, 0, 1);
   }
 
-  if (soundtrack.ducking && audioClips && audioClips.length > 0) {
+  const hasSpeech = (audioClips && audioClips.length > 0) || (extraSpeechWindows && extraSpeechWindows.length > 0);
+  if (soundtrack.ducking && hasSpeech) {
     const duckGain = clamp(soundtrack.ducking.gain, 0, 1);
     const attack = Math.max(1, soundtrack.ducking.attack_ms ?? 180);
     const release = Math.max(1, soundtrack.ducking.release_ms ?? 420);
     let duckFactor = 1;
-    for (const clip of audioClips) {
-      if ((clip.kind ?? 'speech') !== 'speech') continue;
-      if (elapsedMs >= clip.start_ms && elapsedMs <= clip.end_ms) {
+    const applyWindow = (startMs: number, endMs: number): void => {
+      if (elapsedMs >= startMs && elapsedMs <= endMs) {
         duckFactor = Math.min(duckFactor, duckGain);
-      } else if (elapsedMs >= clip.start_ms - attack && elapsedMs < clip.start_ms) {
-        const p = (elapsedMs - (clip.start_ms - attack)) / attack;
+      } else if (elapsedMs >= startMs - attack && elapsedMs < startMs) {
+        const p = (elapsedMs - (startMs - attack)) / attack;
         duckFactor = Math.min(duckFactor, lerp(1, duckGain, clamp(p, 0, 1)));
-      } else if (elapsedMs > clip.end_ms && elapsedMs <= clip.end_ms + release) {
-        const p = (elapsedMs - clip.end_ms) / release;
+      } else if (elapsedMs > endMs && elapsedMs <= endMs + release) {
+        const p = (elapsedMs - endMs) / release;
         duckFactor = Math.min(duckFactor, lerp(duckGain, 1, clamp(p, 0, 1)));
       }
+    };
+    for (const clip of audioClips ?? []) {
+      if ((clip.kind ?? 'speech') !== 'speech') continue;
+      applyWindow(clip.start_ms, clip.end_ms);
+    }
+    for (const win of extraSpeechWindows ?? []) {
+      applyWindow(win.start_ms, win.end_ms);
     }
     gain *= duckFactor;
   }

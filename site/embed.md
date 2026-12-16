@@ -89,3 +89,25 @@ Use an [Astro component](https://docs.astro.build/en/guides/client-side-scripts/
 ## GitHub Pages
 
 Copy the video directory into the [published site](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages) under `video/`. In the project’s root HTML file use the first frame with `src="./video/index.html?embed=1"`. The relative path preserves the repository prefix.
+
+## Nest a WebVideo inside another WebVideo
+
+To compose one WebVideo inside another on a single synchronized master clock (with shared scrubbing, pause, playback rate, and Web Audio ducking), add a `kind: "webvideo"` layer directly in `webvideo.json` instead of embedding an independent `<webvideo-player>` iframe:
+
+```json
+{
+  "id": "inset",
+  "kind": "webvideo",
+  "src": "../totality/webvideo.json",
+  "muted": true,
+  "soundtrack": false,
+  "start_ms": 1200,
+  "end_ms": 16000,
+  "box": { "x": 0.67, "y": 0.16, "width": 0.29, "height": 0.29 },
+  "segments": [
+    { "start_ms": 1200, "end_ms": 9000, "trim_start_ms": 12600, "rate": 1.25 }
+  ]
+}
+```
+
+See the [Nested Composition example](/examples#nested-composition) and [Format specification](/spec#visual-primitives) for `cut`, `lang`, audio mixing, and nesting rules.

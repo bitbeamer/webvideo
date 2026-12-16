@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>An open, browser-native format for interactive video.</strong><br />
-  Compose native <code>html</code>, <code>svg</code>, <code>image</code>, and <code>video</code> layers with Web Audio, captions, vector effects, chapters, cuts, and stage interactions on one JSON timeline.
+  Compose native <code>html</code>, <code>svg</code>, <code>image</code>, <code>video</code>, and nested <code>webvideo</code> layers with Web Audio, captions, vector effects, chapters, cuts, and stage interactions on one JSON timeline.
 </p>
 
 <p align="center">
@@ -48,7 +48,7 @@ This repository houses four distinct parts: the **format specification**, **self
 
 WebVideo 1.0 is tool-agnostic: any authoring tool, compiler, or hand-written script can produce a conforming bundle, and any conforming player can play it.
 
-- **[`SPEC.md`](SPEC.md)** — Canonical WebVideo 1.0 specification: directory layout, master clock (`[start_ms, end_ms)`), normalized geometry (`stage` vs. `frame` space), the four visual primitives (`html`, `svg`, `image`, `video`), the framework-neutral `postMessage` HTML view bridge, Web Audio + soundtrack ducking, vector camera & seven attention effects, chapters, cuts, stage interactions, localization, and playback URL parameters.
+- **[`SPEC.md`](SPEC.md)** — Canonical WebVideo 1.0 specification: directory layout, master clock (`[start_ms, end_ms)`), normalized geometry (`stage` vs. `frame` space), visual primitives (`html`, `svg`, `image`, `video`, and nested `webvideo` compositions), the framework-neutral `postMessage` HTML view bridge, Web Audio + soundtrack ducking, vector camera & seven attention effects, chapters, cuts, stage interactions, localization, and playback URL parameters.
 - **[`schemas/webvideo.v1.json`](schemas/webvideo.v1.json)** — Strict JSON Schema (`https://webvideo.dev/schemas/webvideo.v1.json`) for validating `webvideo.json` and `webvideo.<lang>.json` manifests.
 
 A WebVideo bundle directory and minimal `webvideo.json`:
@@ -84,9 +84,10 @@ my-video/
 
 ### B. Examples (`examples/`)
 
-All six reference and showcase WebVideo 1.0 bundles live directly under `examples/<slug>/` with their committed `webvideo.json` manifests and assets:
+All seven reference and showcase WebVideo 1.0 bundles live directly under `examples/<slug>/` with their committed `webvideo.json` manifests and assets:
 
-- **[`examples/dive/`](examples/dive/)** (*Beneath the Surface*) and **[`examples/totality/`](examples/totality/)** (*Totality*) — Full-featured interactive productions combining all four primitives, procedural HTML/Canvas views, camera moves, vector effects, Web Audio ducking, cuts, thumbnails, and stage interactions.
+- **[`examples/dive/`](examples/dive/)** (*Beneath the Surface*) and **[`examples/totality/`](examples/totality/)** (*Totality*) — Full-featured interactive productions combining native primitives, procedural HTML/Canvas views, camera moves, vector effects, Web Audio ducking, cuts, thumbnails, and stage interactions.
+- **[`examples/nested/`](examples/nested/)** (*Nested Composition*) — Composes `dive`, `totality`, and `above-the-ridge` simultaneously as `kind: "webvideo"` layers on one synchronized master clock with a moving frosted-glass overlay.
 - **[`examples/after-hours/`](examples/after-hours/)**, **[`examples/above-the-ridge/`](examples/above-the-ridge/)**, **[`examples/interactive-tour/`](examples/interactive-tour/)**, and **[`examples/basic/`](examples/basic/)** — Focused reference bundles covering motion posters, multi-curve Catmull-Rom paths, `frames[]` + `cursor` tours with auto-pause interactions, and minimal SVG timelines.
 
 See **[`examples/README.md`](examples/README.md)** for the full breakdown and local playback commands, or try them live at **[webvideo.dev/examples.html](https://webvideo.dev/examples.html)**.

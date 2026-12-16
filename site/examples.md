@@ -43,3 +43,9 @@ Follow the PNG balloon and SVG birds along separate Catmull-Rom curves above a m
 Demonstrates timed `image` `frames[]` sequences paired with a bound `cursor` effect (smooth glides and click ripples), named `cuts[]`, and auto-pausing `hotspot`, `choice`, and `cta` stage interactions.
 
 <Example src="/examples/interactive-tour/webvideo.json" title="Interactive Dashboard Tour" />
+
+## Nested Composition
+
+Composes **Beneath the Surface** (`cut: "short"`), **Totality** (variable-rate `segments[]`), and **Above the Ridge** simultaneously as synchronized `kind: "webvideo"` layers driven by one master clock.
+
+<Example src="/examples/nested/webvideo.json" title="Nested Composition" />

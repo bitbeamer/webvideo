@@ -1261,7 +1261,8 @@
     },
     {
       "path": "views/totality/index.html",
-      "bytes": 24834
+      "bytes": 25359,
+      "sha256": "f3dc67e97aac2b1605ed2719590f1241a41b7dafdae73fd57856008d1215f9b3"
     }
   ],
   "cuts": [
