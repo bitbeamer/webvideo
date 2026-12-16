@@ -35,6 +35,7 @@ class WebVideoPlayerElement extends HTMLElement {
 
   #frame?: HTMLIFrameElement;
   #ready = false;
+  #revealTimer?: number;
   #requestedUrl = '';
   #targetOrigin = '*';
   #pendingCommands: Array<{ command: string; payload?: Record<string, unknown> }> = [];
@@ -57,6 +58,9 @@ class WebVideoPlayerElement extends HTMLElement {
       if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return;
       if (!FORWARDED_EVENTS.has(msg.type)) return;
       const detail = msg.detail && typeof msg.detail === 'object' ? msg.detail : {};
+      if (msg.type === 'webvideo:ready' || msg.type === 'webvideo:error') {
+        this.#reveal();
+      }
       if (msg.type === 'webvideo:ready') {
         this.#ready = true;
         if (this.#pendingCommands.length > 0) {
@@ -88,6 +92,19 @@ class WebVideoPlayerElement extends HTMLElement {
 
   disconnectedCallback(): void {
     window.removeEventListener('message', this.#onMessage);
+    this.#clearRevealTimer();
+  }
+
+  #clearRevealTimer(): void {
+    if (this.#revealTimer !== undefined) {
+      window.clearTimeout(this.#revealTimer);
+      this.#revealTimer = undefined;
+    }
+  }
+
+  #reveal(): void {
+    this.#clearRevealTimer();
+    this.#frame?.classList.add('ready');
   }
 
   attributeChangedCallback(name: string, oldVal: string | null, newVal: string | null): void {
@@ -209,7 +226,7 @@ class WebVideoPlayerElement extends HTMLElement {
     const bgAttr = this.getAttribute('background')?.trim().toLowerCase();
     const hostBg = bgAttr === 'transparent' ? 'transparent' : theme === 'light' ? '#e6ecf2' : '#0b0f19';
     const scheme = bgAttr === 'transparent' ? 'normal' : theme === 'light' ? 'light' : 'dark';
-    const css = `:host{display:block;width:100%;aspect-ratio:${aspect};border-radius:var(--wv-radius,var(--sv-radius,12px));overflow:hidden;background:${hostBg};color-scheme:${scheme}}\niframe{display:block;width:100%;height:100%;border:0;background:${hostBg};color-scheme:${scheme}}`;
+    const css = `:host{display:block;width:100%;aspect-ratio:${aspect};border-radius:var(--wv-radius,var(--sv-radius,12px));overflow:hidden;background:${hostBg};color-scheme:${scheme}}\niframe{display:block;width:100%;height:100%;border:0;background:${hostBg};color-scheme:${scheme};opacity:0;transition:opacity .16s ease}\niframe.ready{opacity:1}`;
 
     if (!this.#frame) {
       shadow.innerHTML = `<style>${css}</style>`;
@@ -218,6 +235,10 @@ class WebVideoPlayerElement extends HTMLElement {
       iframe.allowFullscreen = true;
       iframe.loading = 'lazy';
       iframe.sandbox.add('allow-scripts', 'allow-same-origin', 'allow-popups', 'allow-popups-to-escape-sandbox');
+      iframe.addEventListener('load', () => {
+        this.#clearRevealTimer();
+        this.#revealTimer = window.setTimeout(() => this.#reveal(), 350);
+      });
       this.#frame = iframe;
       shadow.appendChild(iframe);
     } else {
@@ -239,6 +260,8 @@ class WebVideoPlayerElement extends HTMLElement {
     } else {
       this.#ready = false;
       this.#pendingCommands.length = 0;
+      this.#clearRevealTimer();
+      this.#frame.classList.remove('ready');
       this.#frame.src = srcUrl;
     }
   }

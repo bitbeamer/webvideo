@@ -95,10 +95,6 @@ export default defineConfig({
     ],
     sidebar: [
       { text: 'WebVideo 1.0', items: reference },
-      { text: 'Site information', items: [
-        { text: 'Privacy', link: '/privacy' },
-        { text: 'Imprint', link: '/impressum' },
-      ] },
     ],
     footer: { message: '<a href="/privacy.html">Privacy</a> · <a href="/impressum.html">Imprint</a>' },
     socialLinks: [{ icon: 'github', link: 'https://github.com/bitbeamer/webvideo' }],
