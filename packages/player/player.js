@@ -3551,6 +3551,7 @@ async function mountWebVideoPlayer(root) {
 	let selectedCaptionLang;
 	let activeCut;
 	let activeCutIntervals = [];
+	const triggeredCompanionCues = /* @__PURE__ */ new Set();
 	let lastChapterId;
 	let rafId = 0;
 	let lastTickTs = 0;
@@ -3861,6 +3862,9 @@ async function mountWebVideoPlayer(root) {
 		const hasResources = chapters.some((c) => c.snippets.length > 0 || c.links.length > 0);
 		panelBtn.dataset.resources = hasResources ? "true" : "false";
 		musicBtn.hidden = !manifest.soundtrack;
+		triggeredCompanionCues.clear();
+		if (query.panel === void 0 && typeof manifest.companion?.open === "boolean") setPanelOpen(manifest.companion.open);
+		if (!query.tab && manifest.companion?.tab) companion.setTab(manifest.companion.tab);
 		heroTitleEl.textContent = manifest.title ?? "";
 		if (manifest.poster && query.startSec === void 0 && !query.chapter && !query.autoplay) {
 			posterImg.src = assetUrl(manifest.poster);
@@ -3946,6 +3950,13 @@ async function mountWebVideoPlayer(root) {
 		renderCaptions(nowMs);
 		scrubber.update(nowMs, manifest.duration_ms, manifest.chapters);
 		companion.setActiveTime(nowMs, playing);
+		if (playing && manifest.companion?.cues?.length) manifest.companion.cues.forEach((cue, idx) => {
+			if (nowMs >= cue.at_ms && nowMs <= cue.at_ms + 300 && !triggeredCompanionCues.has(idx)) {
+				triggeredCompanionCues.add(idx);
+				if (typeof cue.open === "boolean") setPanelOpen(cue.open);
+				if (cue.tab) companion.setTab(cue.tab);
+			}
+		});
 		timeLabel.textContent = `${formatTimeMs(nowMs)} / ${formatTimeMs(manifest.duration_ms)}`;
 		const chs = manifest.chapters ?? [];
 		const ch = companion.getActiveChapter();
@@ -4027,6 +4038,7 @@ async function mountWebVideoPlayer(root) {
 		if (elapsedMs >= manifest.duration_ms) {
 			elapsedMs = activeCutIntervals[0]?.startMs ?? 0;
 			rootStage?.resetInteractionPauses();
+			triggeredCompanionCues.clear();
 		}
 		playing = true;
 		posterImg.hidden = true;
@@ -4056,6 +4068,7 @@ async function mountWebVideoPlayer(root) {
 		posterImg.hidden = true;
 		elapsedMs = clamp(ms, 0, manifest.duration_ms);
 		rootStage?.resetInteractionPauses();
+		triggeredCompanionCues.clear();
 		if (playing) syncAudio(elapsedMs, true);
 		renderFrame(elapsedMs, true);
 		emitState(playing ? "playing" : "paused");

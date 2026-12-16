@@ -933,6 +933,28 @@
         "src": { "type": "string", "minLength": 1 }
       }
     },
+    "CompanionCue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at_ms"],
+      "properties": {
+        "at_ms": { "type": "number", "minimum": 0 },
+        "open": { "type": "boolean" },
+        "tab": { "type": "string", "enum": ["all", "chapters", "code", "links"] }
+      }
+    },
+    "CompanionConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "open": { "type": "boolean" },
+        "tab": { "type": "string", "enum": ["all", "chapters", "code", "links"] },
+        "cues": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/CompanionCue" }
+        }
+      }
+    },
     "FileEntry": {
       "type": "object",
       "additionalProperties": false,
@@ -996,6 +1018,7 @@
       "type": "array",
       "items": { "$ref": "#/definitions/Interaction" }
     },
+    "companion": { "$ref": "#/definitions/CompanionConfig" },
     "locales": {
       "type": "array",
       "items": { "$ref": "#/definitions/Locale" }
