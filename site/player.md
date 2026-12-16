@@ -1,3 +1,8 @@
+---
+title: Player API
+description: Embed and control interactive WebVideo playback with the zero-dependency webvideo-player custom element, attributes, methods, and events.
+---
+
 # Player API
 
 Use `embed.js` to register the `<webvideo-player>` custom element in a host page. The element displays a separate player page in an iframe.

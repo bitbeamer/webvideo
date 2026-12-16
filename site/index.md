@@ -2,6 +2,7 @@
 layout: page
 title: WebVideo
 titleTemplate: A browser-native format for interactive video
+description: An open, browser-native JSON format and player for timed, interactive video with live HTML, SVG, media, Web Audio, captions, and chapters.
 ---
 <script setup>
 import { useData } from 'vitepress'

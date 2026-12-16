@@ -1,3 +1,8 @@
+---
+title: Embedding Guide
+description: Embed WebVideo presentations with a zero-script iframe or the webvideo-player custom element, and self-host the standalone player beside your assets.
+---
+
 # Embed a WebVideo
 
 Use a frame for playback with no host script. Use the [custom element](/player) when the host needs playback controls or events.

@@ -1,5 +1,6 @@
 ---
 title: Reference Examples
+description: Live, schema-validated WebVideo 1.0 bundles demonstrating multi-layer compositing, HTML views, SVG graphics, camera moves, spatial audio, and interactive chapters.
 ---
 <script setup>
 import Example from './.vitepress/theme/Example.vue'
