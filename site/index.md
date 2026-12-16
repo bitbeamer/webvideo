@@ -30,7 +30,7 @@ const { isDark } = useData()
 <section>
 <div>
 <h2>Browser-native primitives</h2>
-<p>Every visual layer is native <code>html</code>, <code>svg</code>, <code>image</code>, <code>video</code>, or a nested <code>webvideo</code> composition. Press play to watch 2,400 WebGL drones assemble the logo in real time, then choose how to shut down the swarm—<strong>Supernova Detonation</strong> or <strong>Aurora Sky Ascent</strong>—at the 20-second interactive pause.</p>
+<p>Every visual layer is native <code>html</code>, <code>svg</code>, <code>image</code>, <code>video</code>, or a nested <code>webvideo</code> composition. Press play to watch 2,400 WebGL drones lift off, choose at <code>0:07</code> whether they form your own 8-character message or the <code>webvideo.dev</code> logo, and pick the finale at <code>0:20</code>.</p>
 </div>
 <div>
 <h2>Keep the original assets</h2>
