@@ -30,12 +30,12 @@ Traditional MP4 exports flatten vector diagrams, typography, and live UI into co
 - **Static hosting** — A WebVideo is an ordinary folder of static files (`webvideo.json` + assets) playable from any static web host, CDN, or local directory without a media streaming server.
 
 <p align="center">
-  <a href="https://webvideo.dev/examples/dive/?chapter=labels&panel=1">
-    <img src="assets/preview.jpg" alt="Beneath the Surface running in WebVideo — compositing underwater video, photography, an SVG bell outline, live selectable HTML field notes, an interactive Zoom in hotspot, and a word-synced transcript" width="100%" />
+  <a href="https://webvideo.dev/examples/drones/">
+    <img src="assets/preview.jpg" alt="2,400 Drone Show running in WebVideo — Three.js WebGL drone swarm forming the webvideo.dev logo and wordmark with live custom text input, branching 5-second endings, and auto-opening Companion links" width="100%" />
   </a>
 </p>
 <p align="center">
-  <em><a href="https://webvideo.dev/examples/dive/?chapter=labels&panel=1"><strong>Beneath the Surface</strong></a> — underwater video, photography, a vector <code>svg</code> bell callout, selectable <code>html</code> field notes, a <code>Zoom in</code> hotspot, and a word-synced transcript composited live from one <code>webvideo.json</code> timeline.</em>
+  <em><a href="https://webvideo.dev/examples/drones/"><strong>2,400 Drone Show</strong></a> — a live Three.js WebGL HTML view synchronized to one <code>webvideo.json</code> timeline: type up to 8 characters at <code>0:07</code> for the swarm to draw in 3D, choose your 5-second finale at <code>0:20</code>, and let <code>companion.cues</code> open the Links panel at the end.</em>
 </p>
 
 ---
@@ -84,8 +84,9 @@ my-video/
 
 ### B. Examples (`examples/`)
 
-All seven reference and showcase WebVideo 1.0 bundles live directly under `examples/<slug>/` with their committed `webvideo.json` manifests and assets:
+All eight reference and showcase WebVideo 1.0 bundles live directly under `examples/<slug>/` with their committed `webvideo.json` manifests and assets:
 
+- **[`examples/drones/`](examples/drones/)** ([*2,400 Drone Show*](https://webvideo.dev/examples/drones/)) — Interactive Three.js WebGL HTML view: 2,400 luminous drones pause at `0:07` so viewers can type up to 8 characters or pick the `webvideo.dev` logo to draw live in 3D, branch into two 5-second endings at `0:20`, and auto-open the Companion Links tab via `companion.cues`.
 - **[`examples/dive/`](examples/dive/)** (*Beneath the Surface*) and **[`examples/totality/`](examples/totality/)** (*Totality*) — Full-featured interactive productions combining native primitives, procedural HTML/Canvas views, camera moves, vector effects, Web Audio ducking, cuts, thumbnails, and stage interactions.
 - **[`examples/nested/`](examples/nested/)** (*Nested Composition*) — Composes `dive`, `totality`, and `above-the-ridge` simultaneously as `kind: "webvideo"` layers on one synchronized master clock with a moving frosted-glass overlay.
 - **[`examples/after-hours/`](examples/after-hours/)**, **[`examples/above-the-ridge/`](examples/above-the-ridge/)**, **[`examples/interactive-tour/`](examples/interactive-tour/)**, and **[`examples/basic/`](examples/basic/)** — Focused reference bundles covering motion posters, multi-curve Catmull-Rom paths, `frames[]` + `cursor` tours with auto-pause interactions, and minimal SVG timelines.
@@ -114,7 +115,7 @@ For `<webvideo-player>` attributes, methods, events, self-hosting, UI controls, 
 
 ### D. `webvideo.dev` Documentation & Showcase Site (`site/`)
 
-VitePress source and showcase generators deployed to **[webvideo.dev](https://webvideo.dev/)**, including the hosted `/player/v1/` runtime modules, `/schemas/webvideo.v1.json`, `/play/` web launcher, specification reference, embedding guides, and five live reference examples (*Beneath the Surface*, *Totality*, *After Hours*, *Above the Ridge*, and *Interactive Dashboard Tour*).
+VitePress source and showcase generators deployed to **[webvideo.dev](https://webvideo.dev/)**, including the hosted `/player/v1/` runtime modules, `/schemas/webvideo.v1.json`, `/play/` web launcher, specification reference, embedding guides, and live reference examples (*2,400 Drone Show*, *Beneath the Surface*, *Totality*, *After Hours*, *Above the Ridge*, *Interactive Dashboard Tour*, and *Nested Composition*).
 
 See **[`site/README.md`](site/README.md)** for building, validating, and previewing the site locally.
 

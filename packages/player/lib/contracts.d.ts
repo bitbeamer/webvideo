@@ -385,6 +385,17 @@ export interface WebVideoInteraction {
     action?: WebVideoInteractionAction;
     choices?: WebVideoInteractionChoice[];
 }
+export type WebVideoCompanionTab = 'all' | 'chapters' | 'code' | 'links';
+export interface WebVideoCompanionCue {
+    at_ms: number;
+    open?: boolean;
+    tab?: WebVideoCompanionTab;
+}
+export interface WebVideoCompanionConfig {
+    open?: boolean;
+    tab?: WebVideoCompanionTab;
+    cues?: WebVideoCompanionCue[];
+}
 export interface WebVideoLocale {
     lang: string;
     label: string;
@@ -415,6 +426,7 @@ export interface WebVideoManifest {
     chapters?: WebVideoChapter[];
     cuts?: WebVideoCut[];
     interactions?: WebVideoInteraction[];
+    companion?: WebVideoCompanionConfig;
     locales?: WebVideoLocale[];
     fonts?: string;
     files?: WebVideoFileEntry[];
