@@ -9,12 +9,40 @@ export interface NormalizedBox {
     width: number;
     height: number;
 }
-export type TransitionType = 'fade' | 'scale' | 'slide-up' | 'slide-left';
+export type TransitionType = 'fade' | 'scale' | 'slide-up' | 'slide-down' | 'slide-left' | 'slide-right' | 'wipe-right' | 'wipe-left' | 'wipe-down' | 'wipe-up' | 'blur';
+export type CubicBezierTuple = [number, number, number, number];
+export type EasingName = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'spring';
+export type Easing = EasingName | CubicBezierTuple;
 export interface LayerTransition {
     type: TransitionType;
     duration_ms: number;
+    easing?: Easing;
 }
-export type EasingName = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out';
+export type BlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten' | 'plus-lighter';
+export interface VisualFilter {
+    blur?: number;
+    brightness?: number;
+    contrast?: number;
+    saturate?: number;
+    grayscale?: number;
+}
+export type VisualMask = {
+    kind: 'radial';
+    cx?: number;
+    cy?: number;
+    inner?: number;
+    outer?: number;
+    invert?: boolean;
+} | {
+    kind: 'linear';
+    angle_deg?: number;
+    start?: number;
+    end?: number;
+    invert?: boolean;
+} | {
+    kind: 'svg';
+    src: string;
+};
 export interface VisualMotionKeyframe {
     at_ms: number;
     box?: NormalizedBox;
@@ -25,7 +53,8 @@ export interface VisualMotionKeyframe {
     opacity?: number;
     scale?: number;
     rotation_deg?: number;
-    easing?: EasingName;
+    blur?: number;
+    easing?: Easing;
 }
 export interface VisualMotion {
     interpolation?: 'linear' | 'smooth';
@@ -45,6 +74,11 @@ export interface VisualLayerBase {
     radius?: number;
     shadow?: boolean;
     background?: string;
+    blend?: BlendMode;
+    filter?: VisualFilter;
+    backdrop_blur?: number;
+    mask?: VisualMask;
+    parent?: string;
     enter?: LayerTransition;
     exit?: LayerTransition;
     motion?: VisualMotion;
@@ -93,6 +127,10 @@ export interface VideoVisual extends VisualLayerBase {
     volume?: number;
 }
 export type WebVideoVisual = HtmlVisual | SvgVisual | ImageVisual | VideoVisual;
+export interface AudioGainKeyframe {
+    at_ms: number;
+    value: number;
+}
 export interface WebVideoAudioClip {
     id: string;
     kind?: 'speech' | 'sfx';
@@ -102,6 +140,10 @@ export interface WebVideoAudioClip {
     duration_ms: number;
     trim_start_ms?: number;
     volume?: number;
+    fade_in_ms?: number;
+    fade_out_ms?: number;
+    pan?: number;
+    gain?: AudioGainKeyframe[];
     speaker?: string;
     text?: string;
 }
@@ -150,7 +192,7 @@ export interface WebVideoCameraMove {
         y: number;
     };
     transition_ms?: number;
-    easing?: EasingName;
+    easing?: Easing;
 }
 export interface EffectBase {
     id: string;

@@ -162,13 +162,20 @@
       "end_ms": 29500,
       "z": 3,
       "enter": {
-        "type": "fade",
-        "duration_ms": 500
+        "type": "wipe-down",
+        "duration_ms": 650,
+        "easing": [
+          0.22,
+          1,
+          0.36,
+          1
+        ]
       },
       "exit": {
         "type": "fade",
         "duration_ms": 420
-      }
+      },
+      "blend": "screen"
     },
     {
       "id": "vector",
@@ -232,12 +239,19 @@
       "radius": 0.5,
       "shadow": true,
       "enter": {
-        "type": "fade",
-        "duration_ms": 400
+        "type": "scale",
+        "duration_ms": 480,
+        "easing": "spring"
       },
       "exit": {
-        "type": "fade",
-        "duration_ms": 580
+        "type": "blur",
+        "duration_ms": 580,
+        "easing": [
+          0.4,
+          0,
+          1,
+          1
+        ]
       },
       "motion": {
         "interpolation": "smooth",
@@ -288,8 +302,14 @@
       "z": 12,
       "space": "frame",
       "enter": {
-        "type": "fade",
-        "duration_ms": 500
+        "type": "wipe-up",
+        "duration_ms": 520,
+        "easing": [
+          0.22,
+          1,
+          0.36,
+          1
+        ]
       },
       "exit": {
         "type": "fade",
@@ -336,10 +356,16 @@
             "at_ms": 47300,
             "scale": 1.36,
             "opacity": 0,
-            "easing": "ease-out"
+            "easing": [
+              0.16,
+              1,
+              0.3,
+              1
+            ]
           }
         ]
-      }
+      },
+      "blend": "plus-lighter"
     },
     {
       "id": "pulse-1",
@@ -364,10 +390,16 @@
             "at_ms": 48110,
             "scale": 1.36,
             "opacity": 0,
-            "easing": "ease-out"
+            "easing": [
+              0.16,
+              1,
+              0.3,
+              1
+            ]
           }
         ]
-      }
+      },
+      "blend": "plus-lighter"
     },
     {
       "id": "pulse-2",
@@ -392,10 +424,16 @@
             "at_ms": 48920,
             "scale": 1.36,
             "opacity": 0,
-            "easing": "ease-out"
+            "easing": [
+              0.16,
+              1,
+              0.3,
+              1
+            ]
           }
         ]
-      }
+      },
+      "blend": "plus-lighter"
     },
     {
       "id": "bloom",
@@ -405,8 +443,14 @@
       "end_ms": 64600,
       "z": 1,
       "enter": {
-        "type": "fade",
-        "duration_ms": 1450
+        "type": "blur",
+        "duration_ms": 1450,
+        "easing": [
+          0.22,
+          1,
+          0.36,
+          1
+        ]
       },
       "exit": {
         "type": "fade",
@@ -470,7 +514,13 @@
       "space": "frame",
       "enter": {
         "type": "slide-up",
-        "duration_ms": 420
+        "duration_ms": 460,
+        "easing": [
+          0.22,
+          1,
+          0.36,
+          1
+        ]
       },
       "exit": {
         "type": "fade",
@@ -518,10 +568,6 @@
       "enter": {
         "type": "fade",
         "duration_ms": 360
-      },
-      "exit": {
-        "type": "fade",
-        "duration_ms": 400
       }
     }
   ],
@@ -533,7 +579,9 @@
       "duration_ms": 24000,
       "start_ms": 0,
       "end_ms": 24000,
-      "volume": 0.16
+      "volume": 0.16,
+      "fade_in_ms": 800,
+      "fade_out_ms": 120
     },
     {
       "kind": "speech",
@@ -575,7 +623,9 @@
       "duration_ms": 24000,
       "start_ms": 24000,
       "end_ms": 48000,
-      "volume": 0.16
+      "volume": 0.16,
+      "fade_in_ms": 120,
+      "fade_out_ms": 120
     },
     {
       "kind": "speech",
@@ -606,7 +656,8 @@
       "start_ms": 46050,
       "end_ms": 47300,
       "duration_ms": 1250,
-      "volume": 0.54
+      "volume": 0.54,
+      "pan": -0.25
     },
     {
       "id": "ping-1",
@@ -615,7 +666,8 @@
       "start_ms": 46860,
       "end_ms": 48110,
       "duration_ms": 1250,
-      "volume": 0.54
+      "volume": 0.54,
+      "pan": 0.2
     },
     {
       "id": "ping-2",
@@ -624,7 +676,8 @@
       "start_ms": 47670,
       "end_ms": 48920,
       "duration_ms": 1250,
-      "volume": 0.54
+      "volume": 0.54,
+      "pan": 0.65
     },
     {
       "id": "current-48000",
@@ -633,7 +686,9 @@
       "duration_ms": 24000,
       "start_ms": 48000,
       "end_ms": 72000,
-      "volume": 0.16
+      "volume": 0.16,
+      "fade_in_ms": 120,
+      "fade_out_ms": 120
     },
     {
       "kind": "speech",
@@ -675,7 +730,9 @@
       "duration_ms": 24000,
       "start_ms": 72000,
       "end_ms": 82500,
-      "volume": 0.16
+      "volume": 0.16,
+      "fade_in_ms": 120,
+      "fade_out_ms": 1400
     },
     {
       "kind": "speech",
@@ -982,7 +1039,7 @@
     {
       "id": "push",
       "start_ms": 32500,
-      "end_ms": 40500,
+      "end_ms": 36800,
       "transition_ms": 2650,
       "target": {
         "box": {
@@ -992,7 +1049,32 @@
           "height": 0.46
         }
       },
-      "easing": "ease-in-out"
+      "easing": [
+        0.33,
+        0,
+        0.2,
+        1
+      ]
+    },
+    {
+      "id": "drift",
+      "start_ms": 36800,
+      "end_ms": 40500,
+      "transition_ms": 2200,
+      "target": {
+        "box": {
+          "x": 0.44,
+          "y": 0.22,
+          "width": 0.5,
+          "height": 0.5
+        }
+      },
+      "easing": [
+        0.37,
+        0,
+        0.63,
+        1
+      ]
     }
   ],
   "chapters": [
@@ -2528,8 +2610,8 @@
     },
     {
       "path": "assets/end.svg",
-      "bytes": 758,
-      "sha256": "dc8a607ee76affe7f124309585b82fc089a28424a4283f728c492c49b5d0d86b"
+      "bytes": 983,
+      "sha256": "1abbac69f3cc80aaf8903a6e99fca086f176bc1bc717cd6e0fd2e033a2b1f931"
     },
     {
       "path": "assets/explore.svg",

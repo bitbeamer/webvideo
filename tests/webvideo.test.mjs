@@ -6,12 +6,17 @@ import Ajv from 'ajv';
 import { isWebVideoManifest } from '../dist/contracts.js';
 import { isWebVideoManifestFilename, parsePlaybackQuery, webVideoUrls } from '../dist/urls.js';
 import {
+  applyEasing,
+  evaluateAudioClipGain,
+  evaluateAudioClipPan,
   evaluateCamera,
   evaluateSoundtrackGain,
   evaluateVideoSegmentTime,
   evaluateVisualState,
+  formatMaskCss,
   nextCutTimestamp,
   resolveCutIntervals,
+  validateVisualParentGraph,
 } from '../dist/motion.js';
 
 async function compileWebVideoSchema() {
@@ -146,6 +151,307 @@ test('motion.ts evaluates smooth Catmull-Rom paths, transitions, camera, video s
   );
   assert.deepEqual(nextCutTimestamp(intervals, 2500), { timeMs: 5000, ended: false });
   assert.deepEqual(nextCutTimestamp(intervals, 8500), { timeMs: 8000, ended: true });
+});
+
+test('v1.1 easing: cubic-bezier solver and damped spring curve', () => {
+  // Endpoints and linear identity
+  assert.equal(applyEasing(0, [0.42, 0, 0.58, 1]), 0);
+  assert.equal(applyEasing(1, [0.42, 0, 0.58, 1]), 1);
+  assert.ok(Math.abs(applyEasing(0.35, [0, 0, 1, 1]) - 0.35) < 1e-5);
+  assert.ok(Math.abs(applyEasing(0.5, [0.42, 0, 0.58, 1]) - 0.5) < 1e-3);
+
+  // Overshoot cubic-bezier exceeds 1 in mid-flight
+  const overshoot = applyEasing(0.65, [0.34, 1.56, 0.64, 1]);
+  assert.ok(overshoot > 1.0, `Expected overshoot > 1, got ${overshoot}`);
+
+  // Spring starts at 0, overshoots gently in mid-flight, settles at 1
+  assert.equal(applyEasing(0, 'spring'), 0);
+  assert.equal(applyEasing(1, 'spring'), 1);
+  const springPeak = applyEasing(0.42, 'spring');
+  assert.ok(springPeak > 1.02 && springPeak < 1.15, `Expected gentle spring overshoot, got ${springPeak}`);
+});
+
+test('v1.1 transitions: editorial wipes, slides, blur dissolve, and keyframed blur', () => {
+  const wipeLayer = {
+    id: 'wipe',
+    start_ms: 0,
+    end_ms: 2000,
+    enter: { type: 'wipe-right', duration_ms: 400, easing: 'linear' },
+    exit: { type: 'wipe-down', duration_ms: 400, easing: 'linear' },
+  };
+  const enterMid = evaluateVisualState(wipeLayer, 200);
+  assert.ok(enterMid.clipInset);
+  assert.ok(Math.abs(enterMid.clipInset.right - 0.5) < 1e-6);
+  assert.equal(enterMid.clipInset.left, 0);
+
+  const settle = evaluateVisualState(wipeLayer, 1000);
+  assert.equal(settle.clipInset, undefined);
+
+  const exitMid = evaluateVisualState(wipeLayer, 1800);
+  assert.ok(exitMid.clipInset);
+  assert.ok(Math.abs(exitMid.clipInset.top - 0.5) < 1e-6);
+
+  // Blur-dissolve enter + keyframed rack-focus blur
+  const blurLayer = {
+    id: 'dof',
+    start_ms: 0,
+    end_ms: 3000,
+    filter: { blur: 2 },
+    enter: { type: 'blur', duration_ms: 500, easing: 'linear' },
+    motion: {
+      keyframes: [
+        { at_ms: 0, blur: 10 },
+        { at_ms: 2000, blur: 0, easing: [0.25, 0.1, 0.25, 1] },
+      ],
+    },
+  };
+  const atStart = evaluateVisualState(blurLayer, 0);
+  assert.equal(atStart.opacity, 0);
+  assert.ok(atStart.blur > 20, `Expected combined keyframe + transition blur, got ${atStart.blur}`);
+  const atMid = evaluateVisualState(blurLayer, 1000);
+  assert.ok(atMid.blur > 0 && atMid.blur < 10);
+  const atEnd = evaluateVisualState(blurLayer, 2500);
+  assert.equal(atEnd.blur, 0);
+
+  // Slide-down and slide-right directions
+  const slideLayer = {
+    id: 'slide',
+    start_ms: 0,
+    end_ms: 2000,
+    enter: { type: 'slide-down', duration_ms: 400, easing: 'linear' },
+    exit: { type: 'slide-right', duration_ms: 400, easing: 'linear' },
+  };
+  assert.ok(evaluateVisualState(slideLayer, 100).offsetY < 0);
+  assert.ok(evaluateVisualState(slideLayer, 1900).offsetX > 0);
+});
+
+test('v1.1 camera: smooth camera-to-camera handoff without snapping back to 1x', () => {
+  const moves = [
+    {
+      id: 'c1',
+      start_ms: 0,
+      end_ms: 2000,
+      transition_ms: 400,
+      easing: 'linear',
+      target: { box: { x: 0.0, y: 0.0, width: 0.4, height: 0.4 } },
+    },
+    {
+      id: 'c2',
+      start_ms: 2000,
+      end_ms: 4000,
+      transition_ms: 400,
+      easing: 'linear',
+      target: { box: { x: 0.6, y: 0.6, width: 0.4, height: 0.4 } },
+    },
+    {
+      id: 'c3',
+      start_ms: 5000,
+      end_ms: 7000,
+      transition_ms: 400,
+      easing: 'linear',
+      target: { box: { x: 0.25, y: 0.25, width: 0.5, height: 0.5 } },
+    },
+  ];
+  const resolveBox = m => m.target.box;
+
+  const endOfC1 = evaluateCamera(moves, 1999, resolveBox);
+  const startOfC2 = evaluateCamera(moves, 2000, resolveBox);
+  const midC2 = evaluateCamera(moves, 2200, resolveBox);
+  const settledC2 = evaluateCamera(moves, 2500, resolveBox);
+
+  // Contiguous handoff starts from c1's resolved transform instead of 1x
+  assert.ok(Math.abs(startOfC2.scale - endOfC1.scale) < 1e-6);
+  assert.ok(Math.abs(startOfC2.tx - endOfC1.tx) < 1e-6);
+  assert.ok(Math.abs(startOfC2.ty - endOfC1.ty) < 1e-6);
+
+  // Mid-handoff stays zoomed in and pans smoothly across center
+  assert.ok(midC2.scale > 1.8);
+  assert.ok(Math.abs(midC2.tx) < 1e-6);
+  assert.ok(Math.abs(midC2.ty) < 1e-6);
+  assert.ok(settledC2.tx < 0 && settledC2.ty < 0);
+
+  // Gap before c3 resets to 1x full stage before easing in
+  const startOfC3 = evaluateCamera(moves, 5000, resolveBox);
+  assert.equal(startOfC3.scale, 1);
+  assert.equal(startOfC3.tx, 0);
+
+  // Overlapping handoff also starts from outgoing camera's resolved state
+  const overlapping = [
+    { ...moves[0], end_ms: 2500 },
+    { ...moves[1], start_ms: 2000 },
+  ];
+  const overlapStart = evaluateCamera(overlapping, 2000, resolveBox);
+  assert.ok(Math.abs(overlapStart.scale - endOfC1.scale) < 1e-6);
+});
+
+test('v1.1 parent tracking, cycle rejection, cross-space rejection, and mask formatting', () => {
+  const parent = {
+    id: 'card',
+    start_ms: 0,
+    end_ms: 4000,
+    box: { x: 0.1, y: 0.2, width: 0.4, height: 0.4 },
+    motion: {
+      keyframes: [
+        { at_ms: 0, x: 0.1, y: 0.2, scale: 1, rotation_deg: 0 },
+        { at_ms: 2000, x: 0.4, y: 0.3, scale: 2, rotation_deg: 90 },
+      ],
+    },
+  };
+  const callout = {
+    id: 'badge',
+    parent: 'card',
+    start_ms: 0,
+    end_ms: 4000,
+    // Placed 0.1 to the right of card's base center (0.3, 0.4) => center at (0.4, 0.4)
+    box: { x: 0.35, y: 0.35, width: 0.1, height: 0.1 },
+  };
+  const all = [parent, callout];
+  validateVisualParentGraph(all);
+
+  // At t=2000: card center moved to (0.6, 0.5), scaled 2x, rotated 90deg CW.
+  // Relative vector (0.1, 0) scaled 2x => (0.2, 0), rotated 90deg => (0, 0.2) => new badge center (0.6, 0.7)
+  const st = evaluateVisualState(callout, 2000, all);
+  const badgeCx = st.box.x + st.offsetX + st.box.width / 2;
+  const badgeCy = st.box.y + st.offsetY + st.box.height / 2;
+  assert.ok(Math.abs(badgeCx - 0.6) < 1e-6, `Expected badgeCx=0.6, got ${badgeCx}`);
+  assert.ok(Math.abs(badgeCy - 0.7) < 1e-6, `Expected badgeCy=0.7, got ${badgeCy}`);
+  assert.equal(st.scale, 2);
+  assert.equal(st.rotationDeg, 90);
+
+  // Cycle rejection (direct & indirect)
+  const cyclic = [
+    { id: 'a', parent: 'b', start_ms: 0, end_ms: 1000 },
+    { id: 'b', parent: 'a', start_ms: 0, end_ms: 1000 },
+  ];
+  assert.throws(() => validateVisualParentGraph(cyclic), /cycle/i);
+  assert.throws(() => evaluateVisualState(cyclic[0], 500, cyclic), /cycle/i);
+  assert.equal(
+    isWebVideoManifest({ version: 1, viewport: { width: 1280, height: 720 }, duration_ms: 1000, visuals: cyclic }),
+    false,
+  );
+
+  // Cross-space parent rejection
+  const crossSpace = [
+    { id: 'stage-a', space: 'stage', start_ms: 0, end_ms: 1000 },
+    { id: 'frame-b', space: 'frame', parent: 'stage-a', start_ms: 0, end_ms: 1000 },
+  ];
+  assert.throws(() => validateVisualParentGraph(crossSpace), /space/i);
+  assert.equal(
+    isWebVideoManifest({ version: 1, viewport: { width: 1280, height: 720 }, duration_ms: 1000, visuals: crossSpace }),
+    false,
+  );
+
+  // Mask CSS formatting
+  assert.match(formatMaskCss({ kind: 'radial', cx: 0.5, cy: 0.5, inner: 0.3, outer: 0.7 }), /^radial-gradient\(circle at 50% 50%, #000 30%, transparent 70%\)$/);
+  assert.match(formatMaskCss({ kind: 'linear', angle_deg: 90, start: 0.2, end: 0.8, invert: true }), /^linear-gradient\(90deg, transparent 20%, #000 80%\)$/);
+  assert.equal(formatMaskCss({ kind: 'svg', src: 'assets/mask.svg' }, s => `/base/${s}`), 'url("/base/assets/mask.svg")');
+});
+
+test('v1.1 audio: clip fade_in_ms, fade_out_ms, gain[] automation, and stereo pan math', () => {
+  const clip = {
+    id: 'sfx-1',
+    kind: 'sfx',
+    src: 'assets/whoosh.wav',
+    start_ms: 1000,
+    end_ms: 5000,
+    duration_ms: 4000,
+    volume: 0.8,
+    fade_in_ms: 500,
+    fade_out_ms: 1000,
+    pan: -0.6,
+    gain: [
+      { at_ms: 1000, value: 1.0 },
+      { at_ms: 3000, value: 0.5 },
+      { at_ms: 5000, value: 1.0 },
+    ],
+  };
+  // At start: fade-in = 0
+  assert.equal(evaluateAudioClipGain(clip, 1000), 0);
+  // Halfway into fade-in (t=1250): fadeIn=0.5, env=0.9375, vol=0.8 => 0.375
+  assert.ok(Math.abs(evaluateAudioClipGain(clip, 1250) - 0.8 * 0.9375 * 0.5) < 1e-6);
+  // Midpoint (t=3000): no fade, env=0.5, vol=0.8 => 0.4
+  assert.ok(Math.abs(evaluateAudioClipGain(clip, 3000) - 0.4) < 1e-6);
+  // Halfway into fade-out (t=4500): fadeOut=0.5, env=0.875, vol=0.8 => 0.35
+  assert.ok(Math.abs(evaluateAudioClipGain(clip, 4500) - 0.8 * 0.875 * 0.5) < 1e-6);
+  // Pan clamped to [-1, 1]
+  assert.equal(evaluateAudioClipPan(clip), -0.6);
+  assert.equal(evaluateAudioClipPan({ ...clip, pan: 2.5 }), 1);
+});
+
+test('schemas/webvideo.v1.json validates v1.1 compositing, transitions, easing, mask, parent, and audio fields', async () => {
+  const validate = await compileWebVideoSchema();
+  const v11Manifest = {
+    version: 1,
+    viewport: { width: 1280, height: 720 },
+    duration_ms: 5000,
+    visuals: [
+      {
+        id: 'bg',
+        kind: 'svg',
+        src: 'assets/bg.svg',
+        start_ms: 0,
+        end_ms: 5000,
+        blend: 'screen',
+        filter: { blur: 4, brightness: 1.1, contrast: 1.05, saturate: 1.2, grayscale: 0.1 },
+        backdrop_blur: 12,
+        mask: { kind: 'radial', cx: 0.5, cy: 0.5, inner: 0.3, outer: 0.8 },
+        enter: { type: 'wipe-right', duration_ms: 400, easing: [0.34, 1.56, 0.64, 1] },
+        exit: { type: 'blur', duration_ms: 400, easing: 'spring' },
+        motion: {
+          keyframes: [
+            { at_ms: 0, blur: 8, easing: 'spring' },
+            { at_ms: 2000, blur: 0, easing: [0.22, 1, 0.36, 1] },
+          ],
+        },
+      },
+      {
+        id: 'callout',
+        kind: 'svg',
+        src: 'assets/callout.svg',
+        parent: 'bg',
+        start_ms: 500,
+        end_ms: 4500,
+        mask: { kind: 'svg', src: 'assets/mask.svg' },
+      },
+    ],
+    audio: [
+      {
+        id: 'a1',
+        kind: 'sfx',
+        src: 'assets/a1.wav',
+        start_ms: 0,
+        end_ms: 4000,
+        duration_ms: 4000,
+        fade_in_ms: 200,
+        fade_out_ms: 300,
+        pan: 0.5,
+        gain: [
+          { at_ms: 0, value: 1 },
+          { at_ms: 2000, value: 0.4 },
+        ],
+      },
+    ],
+    camera: [
+      {
+        id: 'cam1',
+        start_ms: 0,
+        end_ms: 2500,
+        easing: [0.42, 0, 0.58, 1],
+        target: { box: { x: 0.1, y: 0.1, width: 0.5, height: 0.5 } },
+      },
+    ],
+  };
+  assert.equal(validate(v11Manifest), true, JSON.stringify(validate.errors));
+
+  // Reject invalid cubic-bezier x1 > 1
+  const badBezier = structuredClone(v11Manifest);
+  badBezier.camera[0].easing = [1.5, 0, 0.5, 1];
+  assert.equal(validate(badBezier), false);
+
+  // Reject invalid pan > 1
+  const badPan = structuredClone(v11Manifest);
+  badPan.audio[0].pan = 1.5;
+  assert.equal(validate(badPan), false);
 });
 
 test('src/** and schemas/webvideo.v1.json contain zero authoring-tool leaks', async () => {

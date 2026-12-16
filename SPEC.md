@@ -6,7 +6,7 @@ WebVideo defines presentations strictly in terms of the four visual primitives a
 
 ## Directory layout and references
 
-Serve the video directory over HTTP or HTTPS. Resolve every relative path in `webvideo.json` (visual `src`, `frames[].src`, `audio[].src`, `soundtrack.src`, `captions[].vtt`, `chapters[].thumbnail`, `poster`, `fonts`, `locales[].src`, and `files[].path`) against the directory containing the active manifest. Asset paths must stay inside the video directory. Companion links and interaction links may point outside it.
+Serve the video directory over HTTP or HTTPS. Resolve every relative path in `webvideo.json` (visual `src`, `frames[].src`, `mask.src` when `kind: "svg"`, `audio[].src`, `soundtrack.src`, `captions[].vtt`, `chapters[].thumbnail`, `poster`, `fonts`, `locales[].src`, and `files[].path`) against the directory containing the active manifest. Asset paths must stay inside the video directory. Companion links and interaction links may point outside it.
 
 ```text
 webvideo.json
@@ -70,8 +70,15 @@ Every visual supports the same spatial, framing, and animation envelope:
 | `radius` | `0` | Corner radius normalized to `min(boxPxWidth, boxPxHeight)`; `0.5` produces a circle. |
 | `shadow` | `false` | Drop shadow for inset or picture-in-picture boxes. |
 | `background` | — | CSS hex backdrop fill behind transparent content. |
-| `enter`, `exit` | — | Layer transitions (`type`: `"fade"`, `"scale"`, `"slide-up"`, `"slide-left"`; `duration_ms`). |
-| `motion` | — | Keyframed layout and path animation (`interpolation`: `"linear"` or Catmull-Rom `"smooth"`, `keyframes[]` with `at_ms`, `box`, `x`, `y`, `crop`, `radius`, `opacity`, `scale`, `rotation_deg`, `easing`). |
+| `blend` | `"normal"` | CSS compositing blend mode (`"normal"`, `"multiply"`, `"screen"`, `"overlay"`, `"darken"`, `"lighten"`, `"plus-lighter"`). |
+| `filter` | — | CSS visual filter object (`{ blur, brightness, contrast, saturate, grayscale }`; `blur` in px, multipliers default to `1`, `grayscale` in `0..1`). |
+| `backdrop_blur` | — | Backdrop blur radius in pixels (`backdrop-filter: blur(...)`) for frosted-glass callout and HUD layers. |
+| `mask` | — | Layer alpha mask mapped to CSS `mask-image`: `{ kind: "radial", cx, cy, inner, outer, invert }`, `{ kind: "linear", angle_deg, start, end, invert }`, or `{ kind: "svg", src }`. |
+| `parent` | — | ID of another visual in the same `space`; inherits the parent's evaluated translation, scale, and rotation offset without duplicating keyframes. Parent cycles and cross-space parents are invalid. |
+| `enter`, `exit` | — | Layer transitions (`type`: `"fade"`, `"scale"`, `"slide-up"`, `"slide-down"`, `"slide-left"`, `"slide-right"`, `"wipe-right"`, `"wipe-left"`, `"wipe-down"`, `"wipe-up"`, `"blur"`; `duration_ms`; optional `easing` defaulting to `"ease-out"` on `enter` and `"ease-in"` on `exit`). |
+| `motion` | — | Keyframed layout and path animation (`interpolation`: `"linear"` or Catmull-Rom `"smooth"`, `keyframes[]` with `at_ms`, `box`, `x`, `y`, `crop`, `radius`, `opacity`, `scale`, `rotation_deg`, `blur`, `easing`). |
+
+`easing` across `motion.keyframes[]`, `camera[]`, and `enter` / `exit` accepts `"linear"`, `"ease-in"`, `"ease-out"`, `"ease-in-out"`, `"spring"` (normalized under-damped spring curve), or a 4-number CSS cubic-bezier tuple `[x1, y1, x2, y2]` (`0 <= x1, x2 <= 1`).
 
 ### The four visual primitives
 
@@ -99,13 +106,13 @@ Static HTML pages without JavaScript work automatically: the player reveals the 
 
 ## Audio, soundtrack ducking, and captions
 
-- **`audio[]`**: Discrete clips placed on the master clock (`id`, `kind: "speech" | "sfx"` defaulting to `"speech"`, `src`, `start_ms`, `end_ms`, `duration_ms`, optional `trim_start_ms`, `volume`, `speaker`, `text`).
+- **`audio[]`**: Discrete clips placed on the master clock (`id`, `kind: "speech" | "sfx"` defaulting to `"speech"`, `src`, `start_ms`, `end_ms`, `duration_ms`, optional `trim_start_ms`, `volume`, `fade_in_ms`, `fade_out_ms`, `pan` in `-1..1` for left-to-right stereo placement, `gain: [{ at_ms, value }]` keyframed automation envelope on the master clock, `speaker`, `text`).
 - **`soundtrack`**: Background music track (`src`, `duration_ms`, `volume`, `fade_in_ms`, `fade_out_ms`) with optional automatic **`ducking`** (`{ gain, attack_ms, release_ms }`) that attenuates the soundtrack during active `kind: "speech"` clips.
 - **`captions[]`**: Multi-language subtitle tracks (`lang`, `label`, optional `default`, `vtt`, `cues: [{ index, start_ms, end_ms, text, speaker }]`) sharing the master clock.
 
 ## Stage camera and vector effects
 
-- **`camera[]`**: Scheduled pans and zooms (`id`, `start_ms`, `end_ms`, optional `visual`, `target`, `padding`, `transition_ms`, `easing`) applied to all `space: "stage"` layers. Each move eases in over `transition_ms` from `start_ms` and holds its target framing until `end_ms` (without easing back out before a cut; add a full-stage camera move to explicitly ease back out).
+- **`camera[]`**: Scheduled pans and zooms (`id`, `start_ms`, `end_ms`, optional `visual`, `target`, `padding`, `transition_ms`, `easing`) applied to all `space: "stage"` layers. Each move eases in over `transition_ms` from `start_ms` and holds its target framing until `end_ms` (without easing back out before a cut; add a full-stage camera move to explicitly ease back out). When a camera move starts immediately at or overlaps the preceding move's `end_ms`, it interpolates smoothly from the outgoing camera's resolved `{ scale, tx, ty }` over `transition_ms` instead of snapping back to full stage.
 - **`effects[]`**: Time-resolved vector attention overlays supporting seven kinds: `highlight` (with optional `words[]` timed to `[start_ms, end_ms)` and optional `bottom_border`), `underline` (with optional `words[]` + wipe), `spotlight`, `laser`, `arrow`, `stamp`, and `cursor` (`samples[]` + `clicks[]`).
   - When `visual` is set, coordinates and selectors are local (`0..1`) to that visual's `box`, and the effect composites directly above that visual, inheriting its `z`, `space`, and motion transform.
   - When `visual` is omitted, coordinates are stage-wide (`0..1`) in `space: "stage"`, above stage visuals and below `space: "frame"` layers.

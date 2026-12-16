@@ -1,8 +1,10 @@
 import type {
-  EasingName,
+  CubicBezierTuple,
+  Easing,
   NormalizedBox,
   VideoPlaybackSegment,
   VisualLayerBase,
+  VisualMask,
   VisualMotionKeyframe,
   WebVideoAudioClip,
   WebVideoCameraMove,
@@ -21,8 +23,71 @@ export function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
-export function applyEasing(t: number, easing: EasingName = 'linear'): number {
+function solveCubicBezier(x: number, tuple: CubicBezierTuple): number {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const [x1, y1, x2, y2] = tuple;
+  if (x1 === y1 && x2 === y2) return x;
+
+  const cx = 3 * x1;
+  const bx = 3 * (x2 - x1) - cx;
+  const ax = 1 - cx - bx;
+
+  const cy = 3 * y1;
+  const by = 3 * (y2 - y1) - cy;
+  const ay = 1 - cy - by;
+
+  const sampleX = (u: number) => ((ax * u + bx) * u + cx) * u;
+  const sampleDerivX = (u: number) => (3 * ax * u + 2 * bx) * u + cx;
+  const sampleY = (u: number) => ((ay * u + by) * u + cy) * u;
+
+  // Newton-Raphson first
+  let u = x;
+  for (let i = 0; i < 8; i++) {
+    const err = sampleX(u) - x;
+    if (Math.abs(err) < 1e-6) return sampleY(u);
+    const d = sampleDerivX(u);
+    if (Math.abs(d) < 1e-6) break;
+    const next = u - err / d;
+    if (next < 0 || next > 1) break;
+    u = next;
+  }
+
+  // Fallback bisection on [0, 1]
+  let lo = 0;
+  let hi = 1;
+  u = x;
+  for (let i = 0; i < 20; i++) {
+    const err = sampleX(u) - x;
+    if (Math.abs(err) < 1e-6) break;
+    if (err < 0) lo = u;
+    else hi = u;
+    u = 0.5 * (lo + hi);
+  }
+  return sampleY(u);
+}
+
+const SPRING_ZETA = 0.65;
+const SPRING_OMEGA = 10;
+const SPRING_OMEGA_D = SPRING_OMEGA * Math.sqrt(1 - SPRING_ZETA * SPRING_ZETA);
+const SPRING_END_RAW = 1 - Math.exp(-SPRING_ZETA * SPRING_OMEGA) * (
+  Math.cos(SPRING_OMEGA_D) + (SPRING_ZETA * SPRING_OMEGA / SPRING_OMEGA_D) * Math.sin(SPRING_OMEGA_D)
+);
+
+function evaluateSpring(x: number): number {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const raw = 1 - Math.exp(-SPRING_ZETA * SPRING_OMEGA * x) * (
+    Math.cos(SPRING_OMEGA_D * x) + (SPRING_ZETA * SPRING_OMEGA / SPRING_OMEGA_D) * Math.sin(SPRING_OMEGA_D * x)
+  );
+  return raw / SPRING_END_RAW;
+}
+
+export function applyEasing(t: number, easing: Easing = 'linear'): number {
   const x = clamp(t, 0, 1);
+  if (Array.isArray(easing)) {
+    return solveCubicBezier(x, easing);
+  }
   switch (easing) {
     case 'ease-in':
       return x * x * x;
@@ -32,6 +97,8 @@ export function applyEasing(t: number, easing: EasingName = 'linear'): number {
     }
     case 'ease-in-out':
       return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+    case 'spring':
+      return evaluateSpring(x);
     case 'linear':
     default:
       return x;
@@ -49,6 +116,13 @@ export function catmullRom(p0: number, p1: number, p2: number, p3: number, t: nu
   );
 }
 
+export interface ClipInset {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
 export interface EvaluatedVisualState {
   box: NormalizedBox;
   crop?: NormalizedBox;
@@ -58,6 +132,8 @@ export interface EvaluatedVisualState {
   rotationDeg: number;
   offsetX: number;
   offsetY: number;
+  blur: number;
+  clipInset?: ClipInset;
 }
 
 interface ResolvedKeyframe {
@@ -68,8 +144,11 @@ interface ResolvedKeyframe {
   opacity: number;
   scale: number;
   rotationDeg: number;
-  easing: EasingName;
+  blur: number;
+  easing: Easing;
 }
+
+const TRANSITION_BLUR_PX = 16;
 
 function lerpBox(a: NormalizedBox, b: NormalizedBox, t: number): NormalizedBox {
   return {
@@ -85,6 +164,7 @@ function resolveKeyframes(layer: VisualLayerBase): ResolvedKeyframe[] {
   const baseCrop = layer.crop;
   const baseRadius = layer.radius ?? 0;
   const baseOpacity = layer.opacity ?? 1;
+  const baseBlur = layer.filter?.blur ?? 0;
   const raw = layer.motion?.keyframes;
   if (!raw || raw.length === 0) return [];
 
@@ -95,6 +175,7 @@ function resolveKeyframes(layer: VisualLayerBase): ResolvedKeyframe[] {
   let curOpacity = baseOpacity;
   let curScale = 1;
   let curRot = 0;
+  let curBlur = baseBlur;
 
   return sorted.map((kf: VisualMotionKeyframe) => {
     if (kf.box) {
@@ -111,6 +192,7 @@ function resolveKeyframes(layer: VisualLayerBase): ResolvedKeyframe[] {
     if (kf.opacity !== undefined) curOpacity = kf.opacity;
     if (kf.scale !== undefined) curScale = kf.scale;
     if (kf.rotation_deg !== undefined) curRot = kf.rotation_deg;
+    if (kf.blur !== undefined) curBlur = kf.blur;
     return {
       at_ms: kf.at_ms,
       box: { ...curBox },
@@ -119,12 +201,36 @@ function resolveKeyframes(layer: VisualLayerBase): ResolvedKeyframe[] {
       opacity: curOpacity,
       scale: curScale,
       rotationDeg: curRot,
+      blur: curBlur,
       easing: kf.easing ?? 'linear',
     };
   });
 }
 
-export function evaluateVisualState(layer: VisualLayerBase, elapsedMs: number): EvaluatedVisualState {
+export function validateVisualParentGraph(visuals: readonly VisualLayerBase[]): void {
+  const byId = new Map<string, VisualLayerBase>();
+  for (const v of visuals) byId.set(v.id, v);
+  for (const v of visuals) {
+    if (!v.parent) continue;
+    const childSpace = v.space ?? 'stage';
+    const visited = new Set<string>([v.id]);
+    let curParentId: string | undefined = v.parent;
+    while (curParentId) {
+      if (visited.has(curParentId)) {
+        throw new Error(`Visual parent cycle detected involving "${v.id}"`);
+      }
+      visited.add(curParentId);
+      const parent = byId.get(curParentId);
+      if (!parent) break;
+      if ((parent.space ?? 'stage') !== childSpace) {
+        throw new Error(`Visual "${v.id}" cannot parent to "${parent.id}" across different coordinate spaces`);
+      }
+      curParentId = parent.parent;
+    }
+  }
+}
+
+function evaluateOwnVisualState(layer: VisualLayerBase, elapsedMs: number): EvaluatedVisualState {
   const baseBox = layer.box ?? FULL_STAGE_BOX;
   let box: NormalizedBox = { ...baseBox };
   let crop: NormalizedBox | undefined = layer.crop ? { ...layer.crop } : undefined;
@@ -132,6 +238,7 @@ export function evaluateVisualState(layer: VisualLayerBase, elapsedMs: number): 
   let opacity = layer.opacity ?? 1;
   let scale = 1;
   let rotationDeg = 0;
+  let blur = layer.filter?.blur ?? 0;
 
   const kfs = resolveKeyframes(layer);
   if (kfs.length > 0) {
@@ -143,6 +250,7 @@ export function evaluateVisualState(layer: VisualLayerBase, elapsedMs: number): 
       opacity = k.opacity;
       scale = k.scale;
       rotationDeg = k.rotationDeg;
+      blur = k.blur;
     } else if (elapsedMs >= kfs[kfs.length - 1].at_ms) {
       const k = kfs[kfs.length - 1];
       box = { ...k.box };
@@ -151,6 +259,7 @@ export function evaluateVisualState(layer: VisualLayerBase, elapsedMs: number): 
       opacity = k.opacity;
       scale = k.scale;
       rotationDeg = k.rotationDeg;
+      blur = k.blur;
     } else {
       let i = 0;
       while (i < kfs.length - 1 && kfs[i + 1].at_ms <= elapsedMs) i++;
@@ -183,31 +292,61 @@ export function evaluateVisualState(layer: VisualLayerBase, elapsedMs: number): 
       opacity = lerp(k1.opacity, k2.opacity, t);
       scale = lerp(k1.scale, k2.scale, t);
       rotationDeg = lerp(k1.rotationDeg, k2.rotationDeg, t);
+      blur = lerp(k1.blur, k2.blur, t);
     }
   }
 
   let offsetX = 0;
   let offsetY = 0;
+  let clipTop = 0;
+  let clipRight = 0;
+  let clipBottom = 0;
+  let clipLeft = 0;
 
   if (layer.enter && layer.enter.duration_ms > 0) {
     const enterElapsed = elapsedMs - layer.start_ms;
     if (enterElapsed >= 0 && enterElapsed < layer.enter.duration_ms) {
-      const p = applyEasing(enterElapsed / layer.enter.duration_ms, 'ease-out');
+      const p = applyEasing(enterElapsed / layer.enter.duration_ms, layer.enter.easing ?? 'ease-out');
+      const cp = clamp(p, 0, 1);
       switch (layer.enter.type) {
         case 'fade':
-          opacity *= p;
+          opacity *= cp;
           break;
         case 'scale':
-          opacity *= p;
+          opacity *= cp;
           scale *= lerp(0.92, 1, p);
           break;
         case 'slide-up':
-          opacity *= p;
+          opacity *= cp;
           offsetY += lerp(0.06, 0, p);
           break;
+        case 'slide-down':
+          opacity *= cp;
+          offsetY -= lerp(0.06, 0, p);
+          break;
         case 'slide-left':
-          opacity *= p;
+          opacity *= cp;
           offsetX += lerp(0.06, 0, p);
+          break;
+        case 'slide-right':
+          opacity *= cp;
+          offsetX -= lerp(0.06, 0, p);
+          break;
+        case 'wipe-right':
+          clipRight = Math.max(clipRight, 1 - cp);
+          break;
+        case 'wipe-left':
+          clipLeft = Math.max(clipLeft, 1 - cp);
+          break;
+        case 'wipe-down':
+          clipBottom = Math.max(clipBottom, 1 - cp);
+          break;
+        case 'wipe-up':
+          clipTop = Math.max(clipTop, 1 - cp);
+          break;
+        case 'blur':
+          opacity *= cp;
+          blur += lerp(TRANSITION_BLUR_PX, 0, cp);
           break;
       }
     }
@@ -216,27 +355,53 @@ export function evaluateVisualState(layer: VisualLayerBase, elapsedMs: number): 
   if (layer.exit && layer.exit.duration_ms > 0) {
     const exitRemaining = layer.end_ms - elapsedMs;
     if (exitRemaining >= 0 && exitRemaining < layer.exit.duration_ms) {
-      const p = applyEasing(exitRemaining / layer.exit.duration_ms, 'ease-in');
+      const p = applyEasing(exitRemaining / layer.exit.duration_ms, layer.exit.easing ?? 'ease-in');
+      const cp = clamp(p, 0, 1);
       switch (layer.exit.type) {
         case 'fade':
-          opacity *= p;
+          opacity *= cp;
           break;
         case 'scale':
-          opacity *= p;
+          opacity *= cp;
           scale *= lerp(0.92, 1, p);
           break;
         case 'slide-up':
-          opacity *= p;
+          opacity *= cp;
           offsetY -= lerp(0.06, 0, p);
           break;
+        case 'slide-down':
+          opacity *= cp;
+          offsetY += lerp(0.06, 0, p);
+          break;
         case 'slide-left':
-          opacity *= p;
+          opacity *= cp;
           offsetX -= lerp(0.06, 0, p);
+          break;
+        case 'slide-right':
+          opacity *= cp;
+          offsetX += lerp(0.06, 0, p);
+          break;
+        case 'wipe-right':
+          clipLeft = Math.max(clipLeft, 1 - cp);
+          break;
+        case 'wipe-left':
+          clipRight = Math.max(clipRight, 1 - cp);
+          break;
+        case 'wipe-down':
+          clipTop = Math.max(clipTop, 1 - cp);
+          break;
+        case 'wipe-up':
+          clipBottom = Math.max(clipBottom, 1 - cp);
+          break;
+        case 'blur':
+          opacity *= cp;
+          blur += lerp(TRANSITION_BLUR_PX, 0, cp);
           break;
       }
     }
   }
 
+  const hasClip = clipTop > 0 || clipRight > 0 || clipBottom > 0 || clipLeft > 0;
   return {
     box,
     crop,
@@ -246,7 +411,91 @@ export function evaluateVisualState(layer: VisualLayerBase, elapsedMs: number): 
     rotationDeg,
     offsetX,
     offsetY,
+    blur: Math.max(0, blur),
+    ...(hasClip ? { clipInset: { top: clipTop, right: clipRight, bottom: clipBottom, left: clipLeft } } : {}),
   };
+}
+
+function evaluateWithParentChain(
+  layer: VisualLayerBase,
+  elapsedMs: number,
+  byId: ReadonlyMap<string, VisualLayerBase>,
+  visited: Set<string>,
+): EvaluatedVisualState {
+  const own = evaluateOwnVisualState(layer, elapsedMs);
+  if (!layer.parent) return own;
+  if (visited.has(layer.parent)) {
+    throw new Error(`Visual parent cycle detected involving "${layer.id}"`);
+  }
+  const parent = byId.get(layer.parent);
+  if (!parent) return own;
+  if ((parent.space ?? 'stage') !== (layer.space ?? 'stage')) {
+    throw new Error(`Visual "${layer.id}" cannot parent to "${parent.id}" across different coordinate spaces`);
+  }
+
+  visited.add(layer.parent);
+  const pState = evaluateWithParentChain(parent, elapsedMs, byId, visited);
+  const pBase = parent.box ?? FULL_STAGE_BOX;
+  const pBaseCx = pBase.x + pBase.width / 2;
+  const pBaseCy = pBase.y + pBase.height / 2;
+  const pCurCx = pState.box.x + pState.offsetX + pState.box.width / 2;
+  const pCurCy = pState.box.y + pState.offsetY + pState.box.height / 2;
+
+  const cCx = own.box.x + own.offsetX + own.box.width / 2;
+  const cCy = own.box.y + own.offsetY + own.box.height / 2;
+  const rx = (cCx - pBaseCx) * pState.scale;
+  const ry = (cCy - pBaseCy) * pState.scale;
+  const rad = (pState.rotationDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const newCx = pCurCx + (rx * cos - ry * sin);
+  const newCy = pCurCy + (rx * sin + ry * cos);
+
+  return {
+    ...own,
+    offsetX: own.offsetX + (newCx - cCx),
+    offsetY: own.offsetY + (newCy - cCy),
+    scale: own.scale * pState.scale,
+    rotationDeg: own.rotationDeg + pState.rotationDeg,
+  };
+}
+
+export function evaluateVisualState(
+  layer: VisualLayerBase,
+  elapsedMs: number,
+  allVisuals?: readonly VisualLayerBase[] | ReadonlyMap<string, VisualLayerBase>,
+): EvaluatedVisualState {
+  if (!layer.parent || !allVisuals) {
+    return evaluateOwnVisualState(layer, elapsedMs);
+  }
+  const byId: ReadonlyMap<string, VisualLayerBase> = allVisuals instanceof Map
+    ? allVisuals
+    : new Map((allVisuals as readonly VisualLayerBase[]).map(v => [v.id, v]));
+  return evaluateWithParentChain(layer, elapsedMs, byId, new Set([layer.id]));
+}
+
+export function formatMaskCss(
+  mask: VisualMask | undefined,
+  resolveSrc: (src: string) => string = src => src,
+): string {
+  if (!mask) return '';
+  if (mask.kind === 'svg') {
+    const safeUrl = resolveSrc(mask.src).replace(/"/g, '\\"');
+    return `url("${safeUrl}")`;
+  }
+  if (mask.kind === 'radial') {
+    const cx = clamp(mask.cx ?? 0.5, 0, 1) * 100;
+    const cy = clamp(mask.cy ?? 0.5, 0, 1) * 100;
+    const inner = clamp(mask.inner ?? 0.4, 0, 2) * 100;
+    const outer = clamp(mask.outer ?? 0.7, 0, 2) * 100;
+    const [a, b] = mask.invert ? ['transparent', '#000'] : ['#000', 'transparent'];
+    return `radial-gradient(circle at ${cx}% ${cy}%, ${a} ${inner}%, ${b} ${outer}%)`;
+  }
+  const angle = mask.angle_deg ?? 180;
+  const start = clamp(mask.start ?? 0, 0, 1) * 100;
+  const end = clamp(mask.end ?? 1, 0, 1) * 100;
+  const [a, b] = mask.invert ? ['transparent', '#000'] : ['#000', 'transparent'];
+  return `linear-gradient(${angle}deg, ${a} ${start}%, ${b} ${end}%)`;
 }
 
 export interface CameraTransform {
@@ -254,6 +503,61 @@ export interface CameraTransform {
   /** Normalized pan translation in stage coordinates (applied before/with scale). */
   tx: number;
   ty: number;
+}
+
+function resolveCameraTarget(
+  move: WebVideoCameraMove,
+  resolveBox: (move: WebVideoCameraMove) => NormalizedBox,
+): CameraTransform {
+  const rawBox = resolveBox(move);
+  const padX = move.padding?.x ?? 0.04;
+  const padY = move.padding?.y ?? 0.04;
+  const w = clamp(rawBox.width + padX * 2, 0.08, 1);
+  const h = clamp(rawBox.height + padY * 2, 0.08, 1);
+  const scale = clamp(Math.min(1 / w, 1 / h), 1, 6);
+  const cx = clamp(rawBox.x + rawBox.width / 2, 0, 1);
+  const cy = clamp(rawBox.y + rawBox.height / 2, 0, 1);
+  const maxPan = (scale - 1) / (2 * scale);
+  return {
+    scale,
+    tx: clamp(0.5 - cx, -maxPan, maxPan),
+    ty: clamp(0.5 - cy, -maxPan, maxPan),
+  };
+}
+
+function evaluateCameraMoveAt(
+  ordered: WebVideoCameraMove[],
+  idx: number,
+  atMs: number,
+  resolveBox: (move: WebVideoCameraMove) => NormalizedBox,
+): CameraTransform {
+  const move = ordered[idx];
+  const target = resolveCameraTarget(move, resolveBox);
+  const transMs = Math.max(0, move.transition_ms ?? 350);
+  const into = atMs - move.start_ms;
+  if (transMs <= 0 || into >= transMs) {
+    return target;
+  }
+
+  const weight = applyEasing(into / transMs, move.easing ?? 'ease-in-out');
+
+  // Smooth handoff from an immediately preceding contiguous or overlapping move
+  let prevIdx = -1;
+  for (let j = idx - 1; j >= 0; j--) {
+    if (ordered[j].start_ms <= move.start_ms && ordered[j].end_ms >= move.start_ms) {
+      prevIdx = j;
+      break;
+    }
+  }
+  const from: CameraTransform = prevIdx >= 0
+    ? evaluateCameraMoveAt(ordered, prevIdx, move.start_ms, resolveBox)
+    : { scale: 1, tx: 0, ty: 0 };
+
+  const scale = clamp(lerp(from.scale, target.scale, weight), 1, 6);
+  const maxPan = (scale - 1) / (2 * scale);
+  const tx = clamp(lerp(from.tx, target.tx, weight), -maxPan, maxPan);
+  const ty = clamp(lerp(from.ty, target.ty, weight), -maxPan, maxPan);
+  return { scale, tx, ty };
 }
 
 export function evaluateCamera(
@@ -265,42 +569,23 @@ export function evaluateCamera(
     return { scale: 1, tx: 0, ty: 0 };
   }
 
-  let active: WebVideoCameraMove | undefined;
-  for (const m of moves) {
+  const ordered = moves
+    .map((m, i) => ({ m, i }))
+    .sort((a, b) => a.m.start_ms - b.m.start_ms || a.i - b.i)
+    .map(entry => entry.m);
+
+  let activeIdx = -1;
+  for (let i = 0; i < ordered.length; i++) {
+    const m = ordered[i];
     if (elapsedMs >= m.start_ms && elapsedMs < m.end_ms) {
-      active = m;
+      activeIdx = i;
     }
   }
-  if (!active) {
+  if (activeIdx < 0) {
     return { scale: 1, tx: 0, ty: 0 };
   }
 
-  const rawBox = resolveBox(active);
-  const padX = active.padding?.x ?? 0.04;
-  const padY = active.padding?.y ?? 0.04;
-  const w = clamp(rawBox.width + padX * 2, 0.08, 1);
-  const h = clamp(rawBox.height + padY * 2, 0.08, 1);
-  const targetScale = clamp(Math.min(1 / w, 1 / h), 1, 6);
-  const cx = clamp(rawBox.x + rawBox.width / 2, 0, 1);
-  const cy = clamp(rawBox.y + rawBox.height / 2, 0, 1);
-
-  const transMs = Math.max(0, active.transition_ms ?? 350);
-  const easing = active.easing ?? 'ease-in-out';
-  let weight = 1;
-  if (transMs > 0) {
-    const into = elapsedMs - active.start_ms;
-    if (into < transMs) weight = applyEasing(into / transMs, easing);
-  }
-
-  const scale = lerp(1, targetScale, weight);
-  // Compute clamped center pan so stage edges never reveal empty letterbox space
-  const maxPan = (scale - 1) / (2 * scale);
-  const rawTx = 0.5 - cx;
-  const rawTy = 0.5 - cy;
-  const tx = clamp(rawTx * weight, -maxPan, maxPan);
-  const ty = clamp(rawTy * weight, -maxPan, maxPan);
-
-  return { scale, tx, ty };
+  return evaluateCameraMoveAt(ordered, activeIdx, elapsedMs, resolveBox);
 }
 
 export interface EvaluatedVideoSegment {
@@ -372,6 +657,51 @@ export function evaluateVideoSegmentTime(
     muted: true,
     volume: 0,
   };
+}
+
+export function evaluateAudioClipGain(clip: WebVideoAudioClip, elapsedMs: number): number {
+  let gain = clamp(clip.volume ?? 1, 0, 2);
+
+  if (clip.gain && clip.gain.length > 0) {
+    const sorted = [...clip.gain].sort((a, b) => a.at_ms - b.at_ms);
+    let env: number;
+    if (elapsedMs <= sorted[0].at_ms) {
+      env = sorted[0].value;
+    } else if (elapsedMs >= sorted[sorted.length - 1].at_ms) {
+      env = sorted[sorted.length - 1].value;
+    } else {
+      let i = 0;
+      while (i < sorted.length - 1 && sorted[i + 1].at_ms <= elapsedMs) i++;
+      const k1 = sorted[i];
+      const k2 = sorted[i + 1];
+      const span = Math.max(1, k2.at_ms - k1.at_ms);
+      const t = clamp((elapsedMs - k1.at_ms) / span, 0, 1);
+      env = lerp(k1.value, k2.value, t);
+    }
+    gain *= clamp(env, 0, 2);
+  }
+
+  const fadeIn = clip.fade_in_ms ?? 0;
+  if (fadeIn > 0) {
+    const into = elapsedMs - clip.start_ms;
+    if (into < fadeIn) {
+      gain *= clamp(into / fadeIn, 0, 1);
+    }
+  }
+
+  const fadeOut = clip.fade_out_ms ?? 0;
+  if (fadeOut > 0) {
+    const remaining = clip.end_ms - elapsedMs;
+    if (remaining < fadeOut) {
+      gain *= clamp(remaining / fadeOut, 0, 1);
+    }
+  }
+
+  return clamp(gain, 0, 2);
+}
+
+export function evaluateAudioClipPan(clip: WebVideoAudioClip): number {
+  return clamp(clip.pan ?? 0, -1, 1);
 }
 
 export function evaluateSoundtrackGain(

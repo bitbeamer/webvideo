@@ -7,6 +7,28 @@ function isWebVideoManifest(value) {
 	if (typeof candidate.duration_ms !== "number" || !(candidate.duration_ms > 0)) return false;
 	const vp = candidate.viewport;
 	if (!vp || typeof vp.width !== "number" || typeof vp.height !== "number" || vp.width <= 0 || vp.height <= 0) return false;
+	const byId = /* @__PURE__ */ new Map();
+	for (const item of candidate.visuals) {
+		if (!item || typeof item !== "object") return false;
+		const v = item;
+		if (typeof v.id === "string") byId.set(v.id, {
+			space: typeof v.space === "string" ? v.space : "stage",
+			parent: typeof v.parent === "string" ? v.parent : void 0
+		});
+	}
+	for (const [id, info] of byId) {
+		if (!info.parent) continue;
+		const visited = /* @__PURE__ */ new Set([id]);
+		let curId = info.parent;
+		while (curId) {
+			if (visited.has(curId)) return false;
+			visited.add(curId);
+			const parentInfo = byId.get(curId);
+			if (!parentInfo) break;
+			if (parentInfo.space !== info.space) return false;
+			curId = parentInfo.parent;
+		}
+	}
 	return true;
 }
 // dist/motion.js
@@ -22,8 +44,54 @@ function clamp(value, min, max) {
 function lerp(a, b, t) {
 	return a + (b - a) * t;
 }
+function solveCubicBezier(x, tuple) {
+	if (x <= 0) return 0;
+	if (x >= 1) return 1;
+	const [x1, y1, x2, y2] = tuple;
+	if (x1 === y1 && x2 === y2) return x;
+	const cx = 3 * x1;
+	const bx = 3 * (x2 - x1) - cx;
+	const ax = 1 - cx - bx;
+	const cy = 3 * y1;
+	const by = 3 * (y2 - y1) - cy;
+	const ay = 1 - cy - by;
+	const sampleX = (u) => ((ax * u + bx) * u + cx) * u;
+	const sampleDerivX = (u) => (3 * ax * u + 2 * bx) * u + cx;
+	const sampleY = (u) => ((ay * u + by) * u + cy) * u;
+	let u = x;
+	for (let i = 0; i < 8; i++) {
+		const err = sampleX(u) - x;
+		if (Math.abs(err) < 1e-6) return sampleY(u);
+		const d = sampleDerivX(u);
+		if (Math.abs(d) < 1e-6) break;
+		const next = u - err / d;
+		if (next < 0 || next > 1) break;
+		u = next;
+	}
+	let lo = 0;
+	let hi = 1;
+	u = x;
+	for (let i = 0; i < 20; i++) {
+		const err = sampleX(u) - x;
+		if (Math.abs(err) < 1e-6) break;
+		if (err < 0) lo = u;
+		else hi = u;
+		u = .5 * (lo + hi);
+	}
+	return sampleY(u);
+}
+const SPRING_ZETA = .65;
+const SPRING_OMEGA = 10;
+const SPRING_OMEGA_D = SPRING_OMEGA * Math.sqrt(1 - SPRING_ZETA * SPRING_ZETA);
+const SPRING_END_RAW = 1 - Math.exp(-.65 * SPRING_OMEGA) * (Math.cos(SPRING_OMEGA_D) + SPRING_ZETA * SPRING_OMEGA / SPRING_OMEGA_D * Math.sin(SPRING_OMEGA_D));
+function evaluateSpring(x) {
+	if (x <= 0) return 0;
+	if (x >= 1) return 1;
+	return (1 - Math.exp(-.65 * SPRING_OMEGA * x) * (Math.cos(SPRING_OMEGA_D * x) + SPRING_ZETA * SPRING_OMEGA / SPRING_OMEGA_D * Math.sin(SPRING_OMEGA_D * x))) / SPRING_END_RAW;
+}
 function applyEasing(t, easing = "linear") {
 	const x = clamp(t, 0, 1);
+	if (Array.isArray(easing)) return solveCubicBezier(x, easing);
 	switch (easing) {
 		case "ease-in": return x * x * x;
 		case "ease-out": {
@@ -31,6 +99,7 @@ function applyEasing(t, easing = "linear") {
 			return 1 - inv * inv * inv;
 		}
 		case "ease-in-out": return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+		case "spring": return evaluateSpring(x);
 		default: return x;
 	}
 }
@@ -39,6 +108,7 @@ function catmullRom(p0, p1, p2, p3, t) {
 	const t3 = t2 * t;
 	return .5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
 }
+const TRANSITION_BLUR_PX = 16;
 function lerpBox(a, b, t) {
 	return {
 		x: lerp(a.x, b.x, t),
@@ -52,6 +122,7 @@ function resolveKeyframes(layer) {
 	const baseCrop = layer.crop;
 	const baseRadius = layer.radius ?? 0;
 	const baseOpacity = layer.opacity ?? 1;
+	const baseBlur = layer.filter?.blur ?? 0;
 	const raw = layer.motion?.keyframes;
 	if (!raw || raw.length === 0) return [];
 	const sorted = [...raw].sort((a, b) => a.at_ms - b.at_ms);
@@ -61,6 +132,7 @@ function resolveKeyframes(layer) {
 	let curOpacity = baseOpacity;
 	let curScale = 1;
 	let curRot = 0;
+	let curBlur = baseBlur;
 	return sorted.map((kf) => {
 		if (kf.box) curBox = { ...kf.box };
 		else if (kf.x !== void 0 || kf.y !== void 0) curBox = {
@@ -73,6 +145,7 @@ function resolveKeyframes(layer) {
 		if (kf.opacity !== void 0) curOpacity = kf.opacity;
 		if (kf.scale !== void 0) curScale = kf.scale;
 		if (kf.rotation_deg !== void 0) curRot = kf.rotation_deg;
+		if (kf.blur !== void 0) curBlur = kf.blur;
 		return {
 			at_ms: kf.at_ms,
 			box: { ...curBox },
@@ -81,17 +154,37 @@ function resolveKeyframes(layer) {
 			opacity: curOpacity,
 			scale: curScale,
 			rotationDeg: curRot,
+			blur: curBlur,
 			easing: kf.easing ?? "linear"
 		};
 	});
 }
-function evaluateVisualState(layer, elapsedMs) {
+function validateVisualParentGraph(visuals) {
+	const byId = /* @__PURE__ */ new Map();
+	for (const v of visuals) byId.set(v.id, v);
+	for (const v of visuals) {
+		if (!v.parent) continue;
+		const childSpace = v.space ?? "stage";
+		const visited = /* @__PURE__ */ new Set([v.id]);
+		let curParentId = v.parent;
+		while (curParentId) {
+			if (visited.has(curParentId)) throw new Error(`Visual parent cycle detected involving "${v.id}"`);
+			visited.add(curParentId);
+			const parent = byId.get(curParentId);
+			if (!parent) break;
+			if ((parent.space ?? "stage") !== childSpace) throw new Error(`Visual "${v.id}" cannot parent to "${parent.id}" across different coordinate spaces`);
+			curParentId = parent.parent;
+		}
+	}
+}
+function evaluateOwnVisualState(layer, elapsedMs) {
 	let box = { ...layer.box ?? FULL_STAGE_BOX };
 	let crop = layer.crop ? { ...layer.crop } : void 0;
 	let radius = layer.radius ?? 0;
 	let opacity = layer.opacity ?? 1;
 	let scale = 1;
 	let rotationDeg = 0;
+	let blur = layer.filter?.blur ?? 0;
 	const kfs = resolveKeyframes(layer);
 	if (kfs.length > 0) {
 		if (elapsedMs <= kfs[0].at_ms) {
@@ -102,6 +195,7 @@ function evaluateVisualState(layer, elapsedMs) {
 			opacity = k.opacity;
 			scale = k.scale;
 			rotationDeg = k.rotationDeg;
+			blur = k.blur;
 		} else if (elapsedMs >= kfs[kfs.length - 1].at_ms) {
 			const k = kfs[kfs.length - 1];
 			box = { ...k.box };
@@ -110,6 +204,7 @@ function evaluateVisualState(layer, elapsedMs) {
 			opacity = k.opacity;
 			scale = k.scale;
 			rotationDeg = k.rotationDeg;
+			blur = k.blur;
 		} else {
 			let i = 0;
 			while (i < kfs.length - 1 && kfs[i + 1].at_ms <= elapsedMs) i++;
@@ -133,54 +228,110 @@ function evaluateVisualState(layer, elapsedMs) {
 			opacity = lerp(k1.opacity, k2.opacity, t);
 			scale = lerp(k1.scale, k2.scale, t);
 			rotationDeg = lerp(k1.rotationDeg, k2.rotationDeg, t);
+			blur = lerp(k1.blur, k2.blur, t);
 		}
 	}
 	let offsetX = 0;
 	let offsetY = 0;
+	let clipTop = 0;
+	let clipRight = 0;
+	let clipBottom = 0;
+	let clipLeft = 0;
 	if (layer.enter && layer.enter.duration_ms > 0) {
 		const enterElapsed = elapsedMs - layer.start_ms;
 		if (enterElapsed >= 0 && enterElapsed < layer.enter.duration_ms) {
-			const p = applyEasing(enterElapsed / layer.enter.duration_ms, "ease-out");
+			const p = applyEasing(enterElapsed / layer.enter.duration_ms, layer.enter.easing ?? "ease-out");
+			const cp = clamp(p, 0, 1);
 			switch (layer.enter.type) {
 				case "fade":
-					opacity *= p;
+					opacity *= cp;
 					break;
 				case "scale":
-					opacity *= p;
+					opacity *= cp;
 					scale *= lerp(.92, 1, p);
 					break;
 				case "slide-up":
-					opacity *= p;
+					opacity *= cp;
 					offsetY += lerp(.06, 0, p);
 					break;
+				case "slide-down":
+					opacity *= cp;
+					offsetY -= lerp(.06, 0, p);
+					break;
 				case "slide-left":
-					opacity *= p;
+					opacity *= cp;
 					offsetX += lerp(.06, 0, p);
+					break;
+				case "slide-right":
+					opacity *= cp;
+					offsetX -= lerp(.06, 0, p);
+					break;
+				case "wipe-right":
+					clipRight = Math.max(clipRight, 1 - cp);
+					break;
+				case "wipe-left":
+					clipLeft = Math.max(clipLeft, 1 - cp);
+					break;
+				case "wipe-down":
+					clipBottom = Math.max(clipBottom, 1 - cp);
+					break;
+				case "wipe-up":
+					clipTop = Math.max(clipTop, 1 - cp);
+					break;
+				case "blur":
+					opacity *= cp;
+					blur += lerp(TRANSITION_BLUR_PX, 0, cp);
 			}
 		}
 	}
 	if (layer.exit && layer.exit.duration_ms > 0) {
 		const exitRemaining = layer.end_ms - elapsedMs;
 		if (exitRemaining >= 0 && exitRemaining < layer.exit.duration_ms) {
-			const p = applyEasing(exitRemaining / layer.exit.duration_ms, "ease-in");
+			const p = applyEasing(exitRemaining / layer.exit.duration_ms, layer.exit.easing ?? "ease-in");
+			const cp = clamp(p, 0, 1);
 			switch (layer.exit.type) {
 				case "fade":
-					opacity *= p;
+					opacity *= cp;
 					break;
 				case "scale":
-					opacity *= p;
+					opacity *= cp;
 					scale *= lerp(.92, 1, p);
 					break;
 				case "slide-up":
-					opacity *= p;
+					opacity *= cp;
 					offsetY -= lerp(.06, 0, p);
 					break;
+				case "slide-down":
+					opacity *= cp;
+					offsetY += lerp(.06, 0, p);
+					break;
 				case "slide-left":
-					opacity *= p;
+					opacity *= cp;
 					offsetX -= lerp(.06, 0, p);
+					break;
+				case "slide-right":
+					opacity *= cp;
+					offsetX += lerp(.06, 0, p);
+					break;
+				case "wipe-right":
+					clipLeft = Math.max(clipLeft, 1 - cp);
+					break;
+				case "wipe-left":
+					clipRight = Math.max(clipRight, 1 - cp);
+					break;
+				case "wipe-down":
+					clipTop = Math.max(clipTop, 1 - cp);
+					break;
+				case "wipe-up":
+					clipBottom = Math.max(clipBottom, 1 - cp);
+					break;
+				case "blur":
+					opacity *= cp;
+					blur += lerp(TRANSITION_BLUR_PX, 0, cp);
 			}
 		}
 	}
+	const hasClip = clipTop > 0 || clipRight > 0 || clipBottom > 0 || clipLeft > 0;
 	return {
 		box,
 		crop,
@@ -189,7 +340,107 @@ function evaluateVisualState(layer, elapsedMs) {
 		scale,
 		rotationDeg,
 		offsetX,
-		offsetY
+		offsetY,
+		blur: Math.max(0, blur),
+		...hasClip ? { clipInset: {
+			top: clipTop,
+			right: clipRight,
+			bottom: clipBottom,
+			left: clipLeft
+		} } : {}
+	};
+}
+function evaluateWithParentChain(layer, elapsedMs, byId, visited) {
+	const own = evaluateOwnVisualState(layer, elapsedMs);
+	if (!layer.parent) return own;
+	if (visited.has(layer.parent)) throw new Error(`Visual parent cycle detected involving "${layer.id}"`);
+	const parent = byId.get(layer.parent);
+	if (!parent) return own;
+	if ((parent.space ?? "stage") !== (layer.space ?? "stage")) throw new Error(`Visual "${layer.id}" cannot parent to "${parent.id}" across different coordinate spaces`);
+	visited.add(layer.parent);
+	const pState = evaluateWithParentChain(parent, elapsedMs, byId, visited);
+	const pBase = parent.box ?? FULL_STAGE_BOX;
+	const pBaseCx = pBase.x + pBase.width / 2;
+	const pBaseCy = pBase.y + pBase.height / 2;
+	const pCurCx = pState.box.x + pState.offsetX + pState.box.width / 2;
+	const pCurCy = pState.box.y + pState.offsetY + pState.box.height / 2;
+	const cCx = own.box.x + own.offsetX + own.box.width / 2;
+	const cCy = own.box.y + own.offsetY + own.box.height / 2;
+	const rx = (cCx - pBaseCx) * pState.scale;
+	const ry = (cCy - pBaseCy) * pState.scale;
+	const rad = pState.rotationDeg * Math.PI / 180;
+	const cos = Math.cos(rad);
+	const sin = Math.sin(rad);
+	const newCx = pCurCx + (rx * cos - ry * sin);
+	const newCy = pCurCy + (rx * sin + ry * cos);
+	return {
+		...own,
+		offsetX: own.offsetX + (newCx - cCx),
+		offsetY: own.offsetY + (newCy - cCy),
+		scale: own.scale * pState.scale,
+		rotationDeg: own.rotationDeg + pState.rotationDeg
+	};
+}
+function evaluateVisualState(layer, elapsedMs, allVisuals) {
+	if (!layer.parent || !allVisuals) return evaluateOwnVisualState(layer, elapsedMs);
+	return evaluateWithParentChain(layer, elapsedMs, allVisuals instanceof Map ? allVisuals : new Map(allVisuals.map((v) => [v.id, v])), /* @__PURE__ */ new Set([layer.id]));
+}
+function formatMaskCss(mask, resolveSrc = (src) => src) {
+	if (!mask) return "";
+	if (mask.kind === "svg") return `url("${resolveSrc(mask.src).replace(/"/g, "\\\"")}")`;
+	if (mask.kind === "radial") {
+		const cx = clamp(mask.cx ?? .5, 0, 1) * 100;
+		const cy = clamp(mask.cy ?? .5, 0, 1) * 100;
+		const inner = clamp(mask.inner ?? .4, 0, 2) * 100;
+		const outer = clamp(mask.outer ?? .7, 0, 2) * 100;
+		const [a, b] = mask.invert ? ["transparent", "#000"] : ["#000", "transparent"];
+		return `radial-gradient(circle at ${cx}% ${cy}%, ${a} ${inner}%, ${b} ${outer}%)`;
+	}
+	const angle = mask.angle_deg ?? 180;
+	const start = clamp(mask.start ?? 0, 0, 1) * 100;
+	const end = clamp(mask.end ?? 1, 0, 1) * 100;
+	const [a, b] = mask.invert ? ["transparent", "#000"] : ["#000", "transparent"];
+	return `linear-gradient(${angle}deg, ${a} ${start}%, ${b} ${end}%)`;
+}
+function resolveCameraTarget(move, resolveBox) {
+	const rawBox = resolveBox(move);
+	const padX = move.padding?.x ?? .04;
+	const padY = move.padding?.y ?? .04;
+	const w = clamp(rawBox.width + padX * 2, .08, 1);
+	const h = clamp(rawBox.height + padY * 2, .08, 1);
+	const scale = clamp(Math.min(1 / w, 1 / h), 1, 6);
+	const cx = clamp(rawBox.x + rawBox.width / 2, 0, 1);
+	const cy = clamp(rawBox.y + rawBox.height / 2, 0, 1);
+	const maxPan = (scale - 1) / (2 * scale);
+	return {
+		scale,
+		tx: clamp(.5 - cx, -maxPan, maxPan),
+		ty: clamp(.5 - cy, -maxPan, maxPan)
+	};
+}
+function evaluateCameraMoveAt(ordered, idx, atMs, resolveBox) {
+	const move = ordered[idx];
+	const target = resolveCameraTarget(move, resolveBox);
+	const transMs = Math.max(0, move.transition_ms ?? 350);
+	const into = atMs - move.start_ms;
+	if (transMs <= 0 || into >= transMs) return target;
+	const weight = applyEasing(into / transMs, move.easing ?? "ease-in-out");
+	let prevIdx = -1;
+	for (let j = idx - 1; j >= 0; j--) if (ordered[j].start_ms <= move.start_ms && ordered[j].end_ms >= move.start_ms) {
+		prevIdx = j;
+		break;
+	}
+	const from = prevIdx >= 0 ? evaluateCameraMoveAt(ordered, prevIdx, move.start_ms, resolveBox) : {
+		scale: 1,
+		tx: 0,
+		ty: 0
+	};
+	const scale = clamp(lerp(from.scale, target.scale, weight), 1, 6);
+	const maxPan = (scale - 1) / (2 * scale);
+	return {
+		scale,
+		tx: clamp(lerp(from.tx, target.tx, weight), -maxPan, maxPan),
+		ty: clamp(lerp(from.ty, target.ty, weight), -maxPan, maxPan)
 	};
 }
 function evaluateCamera(moves, elapsedMs, resolveBox) {
@@ -198,37 +449,21 @@ function evaluateCamera(moves, elapsedMs, resolveBox) {
 		tx: 0,
 		ty: 0
 	};
-	let active;
-	for (const m of moves) if (elapsedMs >= m.start_ms && elapsedMs < m.end_ms) active = m;
-	if (!active) return {
+	const ordered = moves.map((m, i) => ({
+		m,
+		i
+	})).sort((a, b) => a.m.start_ms - b.m.start_ms || a.i - b.i).map((entry) => entry.m);
+	let activeIdx = -1;
+	for (let i = 0; i < ordered.length; i++) {
+		const m = ordered[i];
+		if (elapsedMs >= m.start_ms && elapsedMs < m.end_ms) activeIdx = i;
+	}
+	if (activeIdx < 0) return {
 		scale: 1,
 		tx: 0,
 		ty: 0
 	};
-	const rawBox = resolveBox(active);
-	const padX = active.padding?.x ?? .04;
-	const padY = active.padding?.y ?? .04;
-	const w = clamp(rawBox.width + padX * 2, .08, 1);
-	const h = clamp(rawBox.height + padY * 2, .08, 1);
-	const targetScale = clamp(Math.min(1 / w, 1 / h), 1, 6);
-	const cx = clamp(rawBox.x + rawBox.width / 2, 0, 1);
-	const cy = clamp(rawBox.y + rawBox.height / 2, 0, 1);
-	const transMs = Math.max(0, active.transition_ms ?? 350);
-	const easing = active.easing ?? "ease-in-out";
-	let weight = 1;
-	if (transMs > 0) {
-		const into = elapsedMs - active.start_ms;
-		if (into < transMs) weight = applyEasing(into / transMs, easing);
-	}
-	const scale = lerp(1, targetScale, weight);
-	const maxPan = (scale - 1) / (2 * scale);
-	const rawTx = .5 - cx;
-	const rawTy = .5 - cy;
-	return {
-		scale,
-		tx: clamp(rawTx * weight, -maxPan, maxPan),
-		ty: clamp(rawTy * weight, -maxPan, maxPan)
-	};
+	return evaluateCameraMoveAt(ordered, activeIdx, elapsedMs, resolveBox);
 }
 function evaluateVideoSegmentTime(segments, layerStartMs, elapsedMs, isPlaying, masterRate, defaultMuted, defaultVolume) {
 	if (!segments || segments.length === 0) return {
@@ -272,6 +507,39 @@ function evaluateVideoSegmentTime(segments, layerStartMs, elapsedMs, isPlaying, 
 		muted: true,
 		volume: 0
 	};
+}
+function evaluateAudioClipGain(clip, elapsedMs) {
+	let gain = clamp(clip.volume ?? 1, 0, 2);
+	if (clip.gain && clip.gain.length > 0) {
+		const sorted = [...clip.gain].sort((a, b) => a.at_ms - b.at_ms);
+		let env;
+		if (elapsedMs <= sorted[0].at_ms) env = sorted[0].value;
+		else if (elapsedMs >= sorted[sorted.length - 1].at_ms) env = sorted[sorted.length - 1].value;
+		else {
+			let i = 0;
+			while (i < sorted.length - 1 && sorted[i + 1].at_ms <= elapsedMs) i++;
+			const k1 = sorted[i];
+			const k2 = sorted[i + 1];
+			const span = Math.max(1, k2.at_ms - k1.at_ms);
+			const t = clamp((elapsedMs - k1.at_ms) / span, 0, 1);
+			env = lerp(k1.value, k2.value, t);
+		}
+		gain *= clamp(env, 0, 2);
+	}
+	const fadeIn = clip.fade_in_ms ?? 0;
+	if (fadeIn > 0) {
+		const into = elapsedMs - clip.start_ms;
+		if (into < fadeIn) gain *= clamp(into / fadeIn, 0, 1);
+	}
+	const fadeOut = clip.fade_out_ms ?? 0;
+	if (fadeOut > 0) {
+		const remaining = clip.end_ms - elapsedMs;
+		if (remaining < fadeOut) gain *= clamp(remaining / fadeOut, 0, 1);
+	}
+	return clamp(gain, 0, 2);
+}
+function evaluateAudioClipPan(clip) {
+	return clamp(clip.pan ?? 0, -1, 1);
 }
 function evaluateSoundtrackGain(soundtrack, audioClips, elapsedMs, totalDurationMs) {
 	let gain = clamp(soundtrack.volume ?? 1, 0, 2);
@@ -1766,6 +2034,7 @@ async function mountWebVideoPlayer(root) {
 		if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url.href}`);
 		const data = await res.json();
 		if (!isWebVideoManifest(data)) throw new Error("Manifest is not a valid WebVideo 1.0 document");
+		validateVisualParentGraph(data.visuals);
 		return data;
 	}
 	try {
@@ -2072,6 +2341,7 @@ async function mountWebVideoPlayer(root) {
 			} catch {}
 			active.source.disconnect();
 			active.gain.disconnect();
+			active.panner?.disconnect();
 		}
 		activeAudioSources.clear();
 		if (soundtrackSource) {
@@ -2125,10 +2395,12 @@ async function mountWebVideoPlayer(root) {
 					} catch {}
 					existing.source.disconnect();
 					existing.gain.disconnect();
+					existing.panner?.disconnect();
 					activeAudioSources.delete(clip.id);
 				}
 				continue;
 			}
+			const targetClipGain = evaluateAudioClipGain(clip, nowMs);
 			if (!existing) {
 				const buf = audioBufferCache.get(assetUrl(clip.src));
 				if (!buf) continue;
@@ -2138,9 +2410,16 @@ async function mountWebVideoPlayer(root) {
 				src.buffer = buf;
 				src.playbackRate.value = playbackRate;
 				const gain = ctx.createGain();
-				gain.gain.value = clamp(clip.volume ?? 1, 0, 2);
+				gain.gain.value = targetClipGain;
 				src.connect(gain);
-				gain.connect(masterGain);
+				const panValue = evaluateAudioClipPan(clip);
+				let panner;
+				if (panValue !== 0 && typeof ctx.createStereoPanner === "function") {
+					panner = ctx.createStereoPanner();
+					panner.pan.value = panValue;
+					gain.connect(panner);
+					panner.connect(masterGain);
+				} else gain.connect(masterGain);
 				const remainingSec = Math.max(.01, (clip.end_ms - nowMs) / 1e3);
 				src.start(0, Math.max(0, offsetSec), remainingSec);
 				src.onended = () => {
@@ -2149,9 +2428,13 @@ async function mountWebVideoPlayer(root) {
 				activeAudioSources.set(clip.id, {
 					clip,
 					source: src,
-					gain
+					gain,
+					panner
 				});
-			} else existing.source.playbackRate.value = playbackRate;
+			} else {
+				existing.source.playbackRate.value = playbackRate;
+				existing.gain.gain.setTargetAtTime(targetClipGain, ctx.currentTime, .015);
+			}
 		}
 		if (manifest.soundtrack && soundtrackBuffer) {
 			const targetGain = evaluateSoundtrackGain(manifest.soundtrack, manifest.audio, nowMs, manifest.duration_ms) * (musicMuted ? 0 : musicVolume);
@@ -2248,6 +2531,14 @@ async function mountWebVideoPlayer(root) {
 	});
 	if (query.panel === "open") setPanelOpen(true);
 	if (query.tab) companion.setTab(query.tab);
+	let resizeRafId;
+	function scheduleResize() {
+		if (resizeRafId !== void 0) return;
+		resizeRafId = requestAnimationFrame(() => {
+			resizeRafId = void 0;
+			resizeStage();
+		});
+	}
 	function resizeStage() {
 		const rect = stageWrap.getBoundingClientRect();
 		if (rect.width <= 0 || rect.height <= 0) return;
@@ -2258,17 +2549,28 @@ async function mountWebVideoPlayer(root) {
 			h = rect.height;
 			w = h * aspect;
 		}
-		stagePxW = Math.max(1, Math.round(w));
-		stagePxH = Math.max(1, Math.round(h));
+		const nextW = Math.max(1, Math.round(w));
+		const nextH = Math.max(1, Math.round(h));
+		const dpr = Math.min(window.devicePixelRatio || 1, 2);
+		const nextCw = Math.max(1, Math.round(nextW * dpr));
+		const nextCh = Math.max(1, Math.round(nextH * dpr));
+		const sizeChanged = nextW !== stagePxW || nextH !== stagePxH;
+		const canvasChanged = stageEffectsCanvas.width !== nextCw || stageEffectsCanvas.height !== nextCh;
+		if (!sizeChanged && !canvasChanged) return;
+		stagePxW = nextW;
+		stagePxH = nextH;
 		stageEl.style.width = `${stagePxW}px`;
 		stageEl.style.height = `${stagePxH}px`;
-		const dpr = Math.min(window.devicePixelRatio || 1, 2);
-		stageEffectsCanvas.width = Math.round(stagePxW * dpr);
-		stageEffectsCanvas.height = Math.round(stagePxH * dpr);
-		for (const entry of htmlPool) if (entry.loaded && entry.assignedVisualId) requestHtmlMeasurements(entry, entry.assignedVisualId);
+		if (canvasChanged) {
+			stageEffectsCanvas.width = nextCw;
+			stageEffectsCanvas.height = nextCh;
+		}
+		if (sizeChanged) {
+			for (const entry of htmlPool) if (entry.loaded && entry.assignedVisualId) requestHtmlMeasurements(entry, entry.assignedVisualId);
+		}
 		renderFrame(elapsedMs, false);
 	}
-	new ResizeObserver(resizeStage).observe(stageWrap);
+	new ResizeObserver(scheduleResize).observe(stageWrap);
 	function applyAccent() {
 		const accent = normalizeHexColor(customAccent) ?? normalizeHexColor(query.accent) ?? normalizeHexColor(manifest.accent);
 		const resolved = accent ?? "#60a5fa";
@@ -2457,6 +2759,8 @@ async function mountWebVideoPlayer(root) {
 		wrapper.style.display = "none";
 		const effectCanvas = document.createElement("canvas");
 		effectCanvas.className = "wv-effect-canvas";
+		effectCanvas.width = 1;
+		effectCanvas.height = 1;
 		effectCanvas.style.zIndex = String(z);
 		effectCanvas.style.display = "none";
 		const parent = space === "frame" ? frameGroup : stageGroup;
@@ -2467,7 +2771,13 @@ async function mountWebVideoPlayer(root) {
 			effectCanvas
 		};
 	}
+	const visualsById = /* @__PURE__ */ new Map();
+	const visualsWithEffects = /* @__PURE__ */ new Set();
 	function buildLayers() {
+		visualsById.clear();
+		visualsWithEffects.clear();
+		for (const v of manifest.visuals) visualsById.set(v.id, v);
+		for (const eff of manifest.effects ?? []) if (eff.visual) visualsWithEffects.add(eff.visual);
 		for (const item of htmlPool) {
 			item.wrapper.remove();
 			item.effectCanvas.remove();
@@ -2674,7 +2984,7 @@ async function mountWebVideoPlayer(root) {
 		preloadAudio(audioLoadGeneration);
 	}
 	function applyLayerTransform(wrapper, effectCanvas, visual, nowMs, innerCrop) {
-		const st = evaluateVisualState(visual, nowMs);
+		const st = evaluateVisualState(visual, nowMs, visualsById);
 		const leftPx = (st.box.x + st.offsetX) * stagePxW;
 		const topPx = (st.box.y + st.offsetY) * stagePxH;
 		const widthPx = st.box.width * stagePxW;
@@ -2686,6 +2996,10 @@ async function mountWebVideoPlayer(root) {
 			parent.appendChild(effectCanvas);
 		}
 		const z = visual.z ?? 0;
+		const styleRec = wrapper.style;
+		const setIfChanged = (rec, prop, val) => {
+			if (rec[prop] !== val) rec[prop] = val;
+		};
 		wrapper.style.display = "block";
 		wrapper.style.zIndex = String(z);
 		wrapper.style.left = `${leftPx}px`;
@@ -2696,6 +3010,31 @@ async function mountWebVideoPlayer(root) {
 		wrapper.style.borderRadius = `${radiusPx}px`;
 		wrapper.style.background = visual.background ?? "transparent";
 		wrapper.classList.toggle("wv-shadow", Boolean(visual.shadow));
+		setIfChanged(styleRec, "mixBlendMode", visual.blend && visual.blend !== "normal" ? visual.blend : "");
+		const filters = [];
+		if (st.blur > .001) filters.push(`blur(${st.blur.toFixed(2)}px)`);
+		if (visual.filter?.brightness !== void 0 && visual.filter.brightness !== 1) filters.push(`brightness(${visual.filter.brightness})`);
+		if (visual.filter?.contrast !== void 0 && visual.filter.contrast !== 1) filters.push(`contrast(${visual.filter.contrast})`);
+		if (visual.filter?.saturate !== void 0 && visual.filter.saturate !== 1) filters.push(`saturate(${visual.filter.saturate})`);
+		if (visual.filter?.grayscale !== void 0 && visual.filter.grayscale > 0) filters.push(`grayscale(${visual.filter.grayscale})`);
+		setIfChanged(styleRec, "filter", filters.length > 0 ? filters.join(" ") : "");
+		const bf = visual.backdrop_blur !== void 0 && visual.backdrop_blur > 0 ? `blur(${visual.backdrop_blur}px)` : "";
+		setIfChanged(styleRec, "backdropFilter", bf);
+		setIfChanged(styleRec, "webkitBackdropFilter", bf);
+		const clipCss = st.clipInset ? `inset(${(st.clipInset.top * 100).toFixed(3)}% ${(st.clipInset.right * 100).toFixed(3)}% ${(st.clipInset.bottom * 100).toFixed(3)}% ${(st.clipInset.left * 100).toFixed(3)}%)` : "";
+		setIfChanged(styleRec, "clipPath", clipCss);
+		const maskCss = formatMaskCss(visual.mask, assetUrl);
+		setIfChanged(styleRec, "maskImage", maskCss);
+		setIfChanged(styleRec, "webkitMaskImage", maskCss);
+		const maskSize = maskCss ? "100% 100%" : "";
+		const maskRepeat = maskCss ? "no-repeat" : "";
+		const maskPos = maskCss ? "center" : "";
+		setIfChanged(styleRec, "maskSize", maskSize);
+		setIfChanged(styleRec, "webkitMaskSize", maskSize);
+		setIfChanged(styleRec, "maskRepeat", maskRepeat);
+		setIfChanged(styleRec, "webkitMaskRepeat", maskRepeat);
+		setIfChanged(styleRec, "maskPosition", maskPos);
+		setIfChanged(styleRec, "webkitMaskPosition", maskPos);
 		const transforms = [];
 		if (st.scale !== 1) transforms.push(`scale(${st.scale})`);
 		if (st.rotationDeg !== 0) transforms.push(`rotate(${st.rotationDeg}deg)`);
@@ -2708,19 +3047,23 @@ async function mountWebVideoPlayer(root) {
 				innerCrop.style.transform = `scale(${sx}, ${sy}) translate(${-st.crop.x * 100}%, ${-st.crop.y * 100}%)`;
 			} else innerCrop.style.transform = "";
 		}
-		effectCanvas.style.zIndex = String(z);
-		effectCanvas.style.left = `${leftPx}px`;
-		effectCanvas.style.top = `${topPx}px`;
-		effectCanvas.style.width = `${widthPx}px`;
-		effectCanvas.style.height = `${heightPx}px`;
-		effectCanvas.style.opacity = String(st.opacity);
-		effectCanvas.style.transform = wrapper.style.transform;
-		const dpr = Math.min(window.devicePixelRatio || 1, 2);
-		const cw = Math.max(1, Math.round(widthPx * dpr));
-		const ch = Math.max(1, Math.round(heightPx * dpr));
-		if (effectCanvas.width !== cw || effectCanvas.height !== ch) {
-			effectCanvas.width = cw;
-			effectCanvas.height = ch;
+		if (visualsWithEffects.has(visual.id)) {
+			const effStyleRec = effectCanvas.style;
+			effectCanvas.style.zIndex = String(z);
+			effectCanvas.style.left = `${leftPx}px`;
+			effectCanvas.style.top = `${topPx}px`;
+			effectCanvas.style.width = `${widthPx}px`;
+			effectCanvas.style.height = `${heightPx}px`;
+			effectCanvas.style.opacity = String(st.opacity);
+			effectCanvas.style.transform = wrapper.style.transform;
+			setIfChanged(effStyleRec, "clipPath", clipCss);
+			const dpr = Math.min(window.devicePixelRatio || 1, 2);
+			const cw = Math.max(1, Math.round(widthPx * dpr));
+			const ch = Math.max(1, Math.round(heightPx * dpr));
+			if (effectCanvas.width !== cw || effectCanvas.height !== ch) {
+				effectCanvas.width = cw;
+				effectCanvas.height = ch;
+			}
 		}
 	}
 	const resolveGeometry = (effectId, target, visualId) => {
@@ -2755,15 +3098,17 @@ async function mountWebVideoPlayer(root) {
 			const list = vid ? byVisual.get(vid) ?? [] : [];
 			const hasActive = list.some((e) => nowMs >= e.start_ms && nowMs < e.end_ms);
 			entry.effectCanvas.style.display = hasActive ? "block" : "none";
+			if (!hasActive) continue;
 			const ctx = entry.effectCanvas.getContext("2d");
-			if (ctx) paintWebVideoEffects(ctx, entry.effectCanvas.width, entry.effectCanvas.height, hasActive ? list : [], nowMs, resolveGeometry);
+			if (ctx) paintWebVideoEffects(ctx, entry.effectCanvas.width, entry.effectCanvas.height, list, nowMs, resolveGeometry);
 		}
 		for (const [vid, item] of mediaLayers.entries()) {
 			const list = byVisual.get(vid) ?? [];
 			const hasActive = list.some((e) => nowMs >= e.start_ms && nowMs < e.end_ms) && item.wrapper.style.display !== "none";
 			item.effectCanvas.style.display = hasActive ? "block" : "none";
+			if (!hasActive) continue;
 			const ctx = item.effectCanvas.getContext("2d");
-			if (ctx) paintWebVideoEffects(ctx, item.effectCanvas.width, item.effectCanvas.height, hasActive ? list : [], nowMs, resolveGeometry);
+			if (ctx) paintWebVideoEffects(ctx, item.effectCanvas.width, item.effectCanvas.height, list, nowMs, resolveGeometry);
 		}
 	}
 	function renderCaptions(nowMs) {
@@ -2817,12 +3162,12 @@ async function mountWebVideoPlayer(root) {
 				height: 0
 			};
 			if (inter.visual) {
-				const vis = manifest.visuals.find((v) => v.id === inter.visual);
+				const vis = visualsById.get(inter.visual);
 				if (vis) {
-					const vs = evaluateVisualState(vis, nowMs);
+					const vs = evaluateVisualState(vis, nowMs, visualsById);
 					box = {
-						x: vs.box.x + box.x * vs.box.width,
-						y: vs.box.y + box.y * vs.box.height,
+						x: vs.box.x + vs.offsetX + box.x * vs.box.width,
+						y: vs.box.y + vs.offsetY + box.y * vs.box.height,
 						width: box.width * vs.box.width,
 						height: box.height * vs.box.height
 					};
@@ -2920,12 +3265,12 @@ async function mountWebVideoPlayer(root) {
 		const cam = evaluateCamera(manifest.camera, visualNowMs, (move) => {
 			if (move.target?.box) {
 				if (move.visual) {
-					const vis = manifest.visuals.find((v) => v.id === move.visual);
+					const vis = visualsById.get(move.visual);
 					if (vis) {
-						const vs = evaluateVisualState(vis, visualNowMs);
+						const vs = evaluateVisualState(vis, visualNowMs, visualsById);
 						return {
-							x: vs.box.x + move.target.box.x * vs.box.width,
-							y: vs.box.y + move.target.box.y * vs.box.height,
+							x: vs.box.x + vs.offsetX + move.target.box.x * vs.box.width,
+							y: vs.box.y + vs.offsetY + move.target.box.y * vs.box.height,
 							width: move.target.box.width * vs.box.width,
 							height: move.target.box.height * vs.box.height
 						};
@@ -3259,24 +3604,48 @@ async function mountWebVideoPlayer(root) {
 	});
 	langSelect.addEventListener("change", () => void switchLocale(langSelect.value));
 	panelBtn.addEventListener("click", () => setPanelOpen(!workspace.classList.contains("panel-open")));
+	let fullscreenBusy = false;
+	let fullscreenBusyTimer;
+	const clearFullscreenBusy = () => {
+		fullscreenBusy = false;
+		if (fullscreenBusyTimer !== void 0) {
+			clearTimeout(fullscreenBusyTimer);
+			fullscreenBusyTimer = void 0;
+		}
+	};
+	const runFullscreenOp = (fn) => {
+		if (!fn) return Promise.resolve();
+		try {
+			const res = fn();
+			if (res && typeof res.then === "function") return res.catch(() => {});
+		} catch {}
+		return Promise.resolve();
+	};
 	const toggleFullscreenTarget = (target) => {
+		if (fullscreenBusy) return;
 		const doc = document;
 		const el = target;
 		const active = doc.fullscreenElement ?? doc.webkitFullscreenElement;
-		if (active === target) (doc.exitFullscreen ? doc.exitFullscreen() : doc.webkitExitFullscreen?.())?.catch(() => {});
-		else if (active) (doc.exitFullscreen ? doc.exitFullscreen() : doc.webkitExitFullscreen?.())?.then(() => {
-			(el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen?.())?.catch(() => {});
-		}).catch(() => {});
-		else (el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen?.())?.catch(() => {});
+		const exitFn = doc.exitFullscreen ? () => doc.exitFullscreen() : doc.webkitExitFullscreen ? () => doc.webkitExitFullscreen() : void 0;
+		const enterFn = el.requestFullscreen ? () => el.requestFullscreen() : el.webkitRequestFullscreen ? () => el.webkitRequestFullscreen() : void 0;
+		fullscreenBusy = true;
+		fullscreenBusyTimer = window.setTimeout(clearFullscreenBusy, 600);
+		if (active === target) runFullscreenOp(exitFn);
+		else if (active) {
+			if (typeof doc.exitFullscreen === "function" && typeof el.requestFullscreen === "function") runFullscreenOp(exitFn).then(() => runFullscreenOp(enterFn));
+			else runFullscreenOp(exitFn);
+		} else runFullscreenOp(enterFn);
 	};
 	fsBtn.addEventListener("click", () => toggleFullscreenTarget(root));
 	fsStageBtn.addEventListener("click", () => toggleFullscreenTarget(stageWrap));
 	const syncFullscreenButtons = () => {
+		clearFullscreenBusy();
 		const doc = document;
 		const active = doc.fullscreenElement ?? doc.webkitFullscreenElement;
 		fsBtn.classList.toggle("alt", active === root);
 		fsStageBtn.classList.toggle("alt", active === stageWrap);
-		requestAnimationFrame(resizeStage);
+		scheduleResize();
+		window.setTimeout(scheduleResize, 120);
 	};
 	document.addEventListener("fullscreenchange", syncFullscreenButtons);
 	document.addEventListener("webkitfullscreenchange", syncFullscreenButtons);
