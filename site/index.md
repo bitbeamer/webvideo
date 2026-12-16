@@ -18,10 +18,10 @@ const { isDark } = useData()
 <p>Build interactive video with HTML, SVG, images, and clips. Sync audio, captions, and vector effects on one JSON timeline.</p>
 </div>
 <nav aria-label="Get started">
-<a href="/examples/dive/">Watch the demo</a>
-<a href="/spec.html">Read the specification</a>
+<a href="/start.html">Get started</a>
 <a href="/examples.html">Browse live examples</a>
-<a href="/embed.html">Embed a video</a>
+<a href="/spec.html">Format specification</a>
+<a href="/player.html">Player API</a>
 </nav>
 </header>
 

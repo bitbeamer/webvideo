@@ -1,12 +1,12 @@
 import { defineConfig } from 'vitepress'
 
-const reference = [
-  { text: 'Format specification', link: '/spec' },
-  { text: 'Reference examples', link: '/examples' },
-  { text: 'Player API', link: '/player' },
-  { text: 'Embedding guide', link: '/embed' },
-  { text: 'Command line', link: '/cli' },
-]
+const group = (text: string, pages: Record<string, string>) => ({
+  text,
+  items: Object.entries(pages).map(([link, label]) => ({
+    text: label,
+    link: link.startsWith('/') ? link : '/' + link,
+  })),
+})
 const SITE_URL = 'https://webvideo.dev'
 const DEFAULT_DESCRIPTION = 'An open, browser-native JSON format and player for timed, interactive video with live HTML, SVG, media, Web Audio, captions, and chapters.'
 
@@ -87,14 +87,33 @@ export default defineConfig({
     search: { provider: 'local' },
     nav: [
       { text: 'Specification', link: '/spec' },
+      { text: 'Guides', link: '/start', activeMatch: '^/(start|layers|audio|effects|html-views|player|embed|cli)' },
       { text: 'Examples', link: '/examples' },
-      { text: 'Player', link: '/player' },
-      { text: 'Embed', link: '/embed' },
-      { text: 'CLI', link: '/cli' },
       { text: 'Open a video', link: 'https://webvideo.dev/play/' },
     ],
     sidebar: [
-      { text: 'WebVideo 1.0', items: reference },
+      group('Get started', {
+        start: 'Quick start',
+        examples: 'Reference examples',
+      }),
+      group('Author the format', {
+        layers: 'Visual layers & compositing',
+        audio: 'Audio, ducking & captions',
+        effects: 'Camera, effects & interactions',
+        'html-views': 'HTML views & bridge',
+      }),
+      group('Player & publishing', {
+        player: 'Player API',
+        embed: 'Embedding & self-hosting',
+        cli: 'CLI launcher',
+      }),
+      {
+        text: 'Format reference',
+        items: [
+          { text: 'WebVideo 1.0 specification', link: '/spec' },
+          { text: 'JSON Schema (v1)', link: 'https://webvideo.dev/schemas/webvideo.v1.json' },
+        ],
+      },
     ],
     footer: { message: '<a href="/privacy.html">Privacy</a> · <a href="/impressum.html">Imprint</a>' },
     socialLinks: [{ icon: 'github', link: 'https://github.com/bitbeamer/webvideo' }],

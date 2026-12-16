@@ -1,0 +1,74 @@
+---
+title: Visual Layers & Compositing
+description: Compose html, svg, image, video, and nested webvideo layers with normalized boxes, blend modes, CSS filters, masks, parent tracking, transitions, and custom easing.
+---
+
+# Visual layers & compositing
+
+Every visual in `visuals[]` renders natively in the browser and shares one spatial, compositing, and motion envelope. Overlapping intervals are encouraged—stack video, photos, vector graphics, interactive HTML, and nested WebVideos freely.
+
+## Visual primitives
+
+| `kind` | Best for | Key fields |
+| --- | --- | --- |
+| `html` | Live interactive pages, animated Canvas/CSS views, selectable text | `src`, `view`, `steps[]`, `media[]`, `interactive_on_pause` |
+| `svg` | Crisp titles, diagrams, HUD badges, vector overlays | `src` |
+| `image` | Still photography or timed frame sequences | `src` or `frames: [{ at_ms, src }]` |
+| `video` | Background loops, screen captures, picture-in-picture clips | `src`, `segments[]`, `muted`, `volume` |
+| `webvideo` | Synchronized sub-compositions on the shared master clock | `src`, `cut`, `lang`, `segments[]`, `muted`, `volume`, `soundtrack` |
+
+## Geometry & coordinate spaces
+
+All placement uses normalized `0..1` coordinates relative to `viewport` (`{ x, y, width, height }`):
+
+- **`space: "stage"`** *(default)*: Pans and zooms with scheduled `camera[]` moves.
+- **`space: "frame"`**: Stays pinned to the viewport frame (titles, corner logos, HUD overlays, picture-in-picture).
+
+Use `z` to control stacking order within each space, `fit: "contain" | "cover"` to frame media, `crop` for normalized source cropping, `radius` (`0..0.5`, where `0.5` is a circle), and `shadow: true` for depth.
+
+## Compositing: `blend`, `filter`, `backdrop_blur` & `mask`
+
+Layers map directly onto hardware-accelerated CSS compositing:
+
+```json
+{
+  "id": "glass-callout",
+  "kind": "svg",
+  "src": "assets/callout.svg",
+  "start_ms": 1800,
+  "end_ms": 12000,
+  "space": "frame",
+  "z": 30,
+  "box": { "x": 0.06, "y": 0.66, "width": 0.34, "height": 0.08 },
+  "radius": 0.48,
+  "backdrop_blur": 12,
+  "blend": "normal",
+  "filter": { "brightness": 1.05, "contrast": 1.05 }
+}
+```
+
+- **`blend`**: `"normal"`, `"multiply"`, `"screen"`, `"overlay"`, `"darken"`, `"lighten"`, `"plus-lighter"`.
+- **`filter`**: `{ blur, brightness, contrast, saturate, grayscale }`.
+- **`backdrop_blur`**: Frosted-glass blur radius in pixels behind translucent layers.
+- **`mask`**: Alpha mask mapped to CSS `mask-image`:
+  - `{ "kind": "radial", "cx": 0.5, "cy": 0.5, "inner": 0.35, "outer": 0.75, "invert": false }`
+  - `{ "kind": "linear", "angle_deg": 180, "start": 0.2, "end": 0.9, "invert": false }`
+  - `{ "kind": "svg", "src": "assets/mask.svg" }`
+
+## Transitions, keyframes & custom easing
+
+Every layer supports `enter` and `exit` transitions (`type`: `"fade"`, `"scale"`, `"slide-up"`, `"slide-down"`, `"slide-left"`, `"slide-right"`, `"wipe-right"`, `"wipe-left"`, `"wipe-down"`, `"wipe-up"`, `"blur"`; `duration_ms`; optional `easing`).
+
+For continuous motion, add `motion.keyframes[]` with `"interpolation": "linear"` or Catmull-Rom `"smooth"`. Keyframes animate `box`, `x`, `y`, `crop`, `radius`, `opacity`, `scale`, `rotation_deg`, and `blur` (for deterministic rack-focus pulls).
+
+`easing` across `motion.keyframes[]`, `camera[]`, and `enter`/`exit` accepts:
+- Named curves: `"linear"`, `"ease-in"`, `"ease-out"`, `"ease-in-out"`, `"spring"`
+- Custom CSS cubic-bezier 4-tuples: `[x1, y1, x2, y2]` (`0 <= x1, x2 <= 1`), e.g. `[0.22, 1, 0.36, 1]`
+
+## Parent tracking (`parent`)
+
+Set `parent` to the `id` of another visual in the same `space` to inherit its evaluated translation, scale, and rotation offset without duplicating keyframes. Parent cycles and cross-space parents are rejected at load time.
+
+## Nested `kind: "webvideo"` compositions
+
+Compose one WebVideo inside another stage-only (no nested chrome) on the shared master clock. Use `segments[]` to trim, change playback `rate`, or create freeze-hold pause gaps while the outer video keeps playing, and `cut` to play a named cut of the child manifest. See the [Nested Composition example](/examples#nested-composition) and [Format specification](/spec#visual-primitives).
