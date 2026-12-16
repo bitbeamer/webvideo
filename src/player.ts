@@ -134,11 +134,13 @@ html.wv-transparent, .wv-transparent body, .wv-transparent #wv-workspace, .wv-tr
 .wv-menu { position:absolute; right:12px; bottom:52px; width:min(280px,calc(100vw - 24px)); background:var(--wv-surface); color:var(--wv-ink); border:1px solid var(--wv-line); border-radius:12px; padding:10px; box-shadow:0 12px 36px rgba(0,0,0,0.45); z-index:70; display:flex; flex-direction:column; gap:6px }
 .wv-menu[hidden] { display:none }
 .wv-menu label { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:13px; padding:4px 6px }
-.wv-menu label:has(select[hidden]) { display:none }
+.wv-menu label[hidden], .wv-menu label:has(select[hidden]) { display:none }
 .wv-menu input[type=text] { width:100%; padding:6px 8px; border-radius:7px; border:1px solid var(--wv-line); background:var(--wv-canvas); color:inherit; font:12px/1.4 ui-monospace,monospace }
 .wv-menu input[type=range] { width:120px; accent-color:var(--wv-accent) }
 .wv-menu input[type=color] { width:32px; height:26px; border:1px solid var(--wv-line); border-radius:6px; background:transparent; padding:1px; cursor:pointer }
 .wv-menu-primary { width:100%; background:var(--wv-accent)!important; color:var(--wv-accent-ink)!important; font-weight:700!important }
+.wv-menu-brand { display:flex; align-items:center; justify-content:center; gap:6px; margin-top:4px; padding:8px 6px 2px; border-top:1px solid var(--wv-line); color:inherit; text-decoration:none; font:600 12px/1 system-ui,sans-serif; opacity:.72; transition:opacity .12s }
+.wv-menu-brand:hover { opacity:1 }
 #wv-guide { background:var(--wv-surface); color:var(--wv-ink); border:1px solid var(--wv-line); border-radius:14px; padding:18px 20px; width:min(420px,calc(100vw - 32px)); box-shadow:0 20px 50px rgba(0,0,0,0.55) }
 #wv-guide::backdrop { background:rgba(5,9,18,0.65); backdrop-filter:blur(3px) }
 #wv-guide h2 { margin:0 0 12px; font:700 16px/1.3 system-ui,sans-serif; display:flex; align-items:center; justify-content:space-between }
@@ -350,9 +352,10 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       <label><input id="wv-music-mute" type="checkbox"> <span>Mute music</span></label>
     </div>
     <div id="wv-share-menu" class="wv-menu" hidden>
+      <label>Chapter <select id="wv-share-chapter" aria-label="Share chapter" hidden></select></label>
       <label><input id="wv-share-time" type="checkbox"> <span id="wv-share-time-label">Start at 0:00</span></label>
-      <label><input id="wv-share-panel" type="checkbox"> <span id="wv-share-panel-label">Companion</span></label>
-      <label><input id="wv-share-captions" type="checkbox"> <span id="wv-share-captions-label">Captions</span></label>
+      <label><input id="wv-share-panel" type="checkbox"> <span>Open companion</span></label>
+      <label id="wv-share-captions-row"><input id="wv-share-captions" type="checkbox"> <span>Enable captions</span></label>
       <label>Cut <select id="wv-share-cut" aria-label="Share cut" hidden></select></label>
       <input id="wv-share-url" type="text" readonly aria-label="Shareable URL">
       <button id="wv-share-copy" class="wv-menu-primary" type="button">Copy link</button>
@@ -363,6 +366,10 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       <label>Theme <select id="wv-theme-select"><option value="dark">Dark</option><option value="light">Light</option></select></label>
       <label>Accent <input id="wv-accent-input" type="color" value="#60a5fa" aria-label="Accent color"></label>
       <button id="wv-guide-btn" type="button">Keyboard shortcuts (?)</button>
+      <a class="wv-menu-brand" href="https://webvideo.dev/" target="_blank" rel="noopener noreferrer" aria-label="WebVideo">
+        <svg viewBox="0 0 160 100" width="18" height="11" aria-hidden="true"><path fill="#2563EB" d="M2 50 43 9 56 22 28 50 56 78 43 91Z M158 50 117 9 104 22 132 50 104 78 117 91Z"/><path fill="#00A572" d="M64 19 115 50 64 81Z"/></svg>
+        <span>WebVideo</span>
+      </a>
     </div>
   </footer>
   <dialog id="wv-guide" aria-label="Keyboard shortcuts">
@@ -417,12 +424,12 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   const fsStageBtn = root.querySelector('#wv-fs-stage-btn') as HTMLButtonElement;
   const fsBtn = root.querySelector('#wv-fs-btn') as HTMLButtonElement;
   const shareMenu = root.querySelector('#wv-share-menu') as HTMLElement;
+  const shareChapterSelect = root.querySelector('#wv-share-chapter') as HTMLSelectElement;
   const shareTimeCheck = root.querySelector('#wv-share-time') as HTMLInputElement;
   const shareTimeLabel = root.querySelector('#wv-share-time-label') as HTMLElement;
   const sharePanelCheck = root.querySelector('#wv-share-panel') as HTMLInputElement;
-  const sharePanelLabel = root.querySelector('#wv-share-panel-label') as HTMLElement;
+  const shareCaptionsRow = root.querySelector('#wv-share-captions-row') as HTMLElement;
   const shareCaptionsCheck = root.querySelector('#wv-share-captions') as HTMLInputElement;
-  const shareCaptionsLabel = root.querySelector('#wv-share-captions-label') as HTMLElement;
   const shareCutSelect = root.querySelector('#wv-share-cut') as HTMLSelectElement;
   const shareUrlInput = root.querySelector('#wv-share-url') as HTMLInputElement;
   const shareCopyBtn = root.querySelector('#wv-share-copy') as HTMLButtonElement;
@@ -800,9 +807,10 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const nextCw = Math.max(1, Math.round(nextW * dpr));
     const nextCh = Math.max(1, Math.round(nextH * dpr));
+    const initialized = Boolean(stageEl.style.width && stageEl.style.height);
     const sizeChanged = nextW !== stagePxW || nextH !== stagePxH;
     const canvasChanged = stageEffectsCanvas.width !== nextCw || stageEffectsCanvas.height !== nextCh;
-    if (!sizeChanged && !canvasChanged) return;
+    if (initialized && !sizeChanged && !canvasChanged) return;
 
     stagePxW = nextW;
     stagePxH = nextH;
@@ -1210,11 +1218,12 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       ccBtn.setAttribute('aria-pressed', captionsEnabled ? 'true' : 'false');
     }
 
-    // Cuts selector (rendered inside Companion -> Chapters tab & Share menu)
+    // Chapters & Cuts selectors in Share menu
     const cuts = manifest.cuts ?? [];
     activeCut = query.cut ? cuts.find(c => c.id === query.cut) : undefined;
     activeCutIntervals = resolveCutIntervals(manifest.chapters, activeCut);
     companion.setCuts(cuts, activeCut?.id);
+    shareCaptionsRow.hidden = (manifest.captions ?? []).length === 0;
     shareCutSelect.hidden = cuts.length === 0;
     shareCutSelect.innerHTML = '';
     if (cuts.length > 0) {
@@ -1230,6 +1239,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       }
       shareCutSelect.value = activeCut?.id ?? '';
     }
+    populateShareChapters(activeCut);
 
     // Locales selector
     const locales = manifest.locales ?? [];
@@ -1256,7 +1266,8 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     nowMs: number,
     innerCrop?: HTMLDivElement,
   ): void {
-    const st = evaluateVisualState(visual, nowMs, visualsById);
+    const stageAspect = manifest.viewport.width / manifest.viewport.height;
+    const st = evaluateVisualState(visual, nowMs, visualsById, stageAspect);
     const leftPx = (st.box.x + st.offsetX) * stagePxW;
     const topPx = (st.box.y + st.offsetY) * stagePxH;
     const widthPx = st.box.width * stagePxW;
@@ -1483,7 +1494,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       if (inter.visual) {
         const vis = visualsById.get(inter.visual);
         if (vis) {
-          const vs = evaluateVisualState(vis, nowMs, visualsById);
+          const vs = evaluateVisualState(vis, nowMs, visualsById, manifest.viewport.width / manifest.viewport.height);
           box = {
             x: vs.box.x + vs.offsetX + box.x * vs.box.width,
             y: vs.box.y + vs.offsetY + box.y * vs.box.height,
@@ -1570,12 +1581,13 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     const visualNowMs = nowMs >= endBoundary ? Math.max(0, endBoundary - 1) : nowMs;
 
     // 1. Stage camera
-    const cam = evaluateCamera(manifest.camera, visualNowMs, move => {
+    const stageAspect = manifest.viewport.width / manifest.viewport.height;
+    const cam = evaluateCamera(manifest.camera, visualNowMs, (move, atMs) => {
       if (move.target?.box) {
         if (move.visual) {
           const vis = visualsById.get(move.visual);
           if (vis) {
-            const vs = evaluateVisualState(vis, visualNowMs, visualsById);
+            const vs = evaluateVisualState(vis, atMs, visualsById, stageAspect);
             return {
               x: vs.box.x + vs.offsetX + move.target.box.x * vs.box.width,
               y: vs.box.y + vs.offsetY + move.target.box.y * vs.box.height,
@@ -2020,37 +2032,59 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   document.addEventListener('fullscreenchange', syncFullscreenButtons);
   document.addEventListener('webkitfullscreenchange', syncFullscreenButtons);
 
+  function populateShareChapters(cut: WebVideoCut | undefined): void {
+    const allChapters = manifest.chapters ?? [];
+    const allowed = cut ? allChapters.filter(ch => cut.chapters.includes(ch.id)) : allChapters;
+    const prev = shareChapterSelect.value;
+    shareChapterSelect.hidden = allowed.length === 0;
+    shareChapterSelect.innerHTML = '';
+    if (allowed.length === 0) return;
+    const startOpt = document.createElement('option');
+    startOpt.value = '';
+    startOpt.textContent = 'Beginning';
+    shareChapterSelect.appendChild(startOpt);
+    for (const ch of allowed) {
+      const opt = document.createElement('option');
+      opt.value = ch.id;
+      opt.textContent = `${ch.index}. ${ch.title}`;
+      shareChapterSelect.appendChild(opt);
+    }
+    shareChapterSelect.value = allowed.some(ch => ch.id === prev) ? prev : '';
+  }
+
+  function isTimeInCut(timeMs: number, cut: WebVideoCut | undefined): boolean {
+    if (!cut) return true;
+    return resolveCutIntervals(manifest.chapters, cut).some(seg => timeMs >= seg.startMs && timeMs < seg.endMs);
+  }
+
   function updateShareUrl(): void {
     const u = new URL(location.href);
     const sec = Math.floor(elapsedMs / 1000);
     shareTimeLabel.textContent = `Start at ${formatTimeMs(elapsedMs)}`;
-    const panelOpenNow = workspace.classList.contains('panel-open');
-    const tabNow = companion.getTab();
-    sharePanelLabel.textContent = panelOpenNow ? `Companion (Open · ${tabNow})` : 'Companion (Closed)';
-    shareCaptionsLabel.textContent = captionsEnabled ? 'Captions (On)' : 'Captions (Off)';
 
     const chosenCutId = shareCutSelect.hidden ? '' : shareCutSelect.value;
     const chosenCut = chosenCutId ? (manifest.cuts ?? []).find(c => c.id === chosenCutId) : undefined;
-    const chapterInCut = !chosenCut || (lastChapterId ? chosenCut.chapters.includes(lastChapterId) : false);
+    const chosenChapterId = shareChapterSelect.hidden ? '' : shareChapterSelect.value;
+    const chapterInCut = !chosenCut || (chosenChapterId ? chosenCut.chapters.includes(chosenChapterId) : true);
+    const timeInCut = isTimeInCut(elapsedMs, chosenCut);
 
-    if (lastChapterId && chapterInCut) u.searchParams.set('chapter', lastChapterId);
+    if (chosenChapterId && chapterInCut) u.searchParams.set('chapter', chosenChapterId);
     else u.searchParams.delete('chapter');
 
-    const activeCh = companion.getActiveChapter();
-    const atChapterStart = activeCh && Math.abs(elapsedMs - activeCh.start_ms) < 1000;
-    if (shareTimeCheck.checked && sec > 0 && !atChapterStart && chapterInCut) u.searchParams.set('t', String(sec));
+    if (shareTimeCheck.checked && sec > 0 && timeInCut) u.searchParams.set('t', String(sec));
     else u.searchParams.delete('t');
 
     if (sharePanelCheck.checked) {
-      u.searchParams.set('panel', panelOpenNow ? '1' : '0');
-      if (panelOpenNow && tabNow !== 'all') u.searchParams.set('tab', tabNow);
+      u.searchParams.set('panel', '1');
+      const tabNow = companion.getTab();
+      if (tabNow !== 'all') u.searchParams.set('tab', tabNow);
       else u.searchParams.delete('tab');
     } else {
       u.searchParams.delete('panel');
       u.searchParams.delete('tab');
     }
 
-    if (shareCaptionsCheck.checked) u.searchParams.set('captions', captionsEnabled ? '1' : '0');
+    if (!shareCaptionsRow.hidden && shareCaptionsCheck.checked) u.searchParams.set('captions', '1');
     else u.searchParams.delete('captions');
 
     if (chosenCut) u.searchParams.set('cut', chosenCut.id);
@@ -2066,15 +2100,32 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     shareMenu.hidden = nextHidden;
     shareBtn.setAttribute('aria-expanded', nextHidden ? 'false' : 'true');
     if (!shareMenu.hidden) {
-      shareTimeCheck.checked = elapsedMs >= 1000;
       shareCutSelect.value = activeCut?.id ?? '';
+      populateShareChapters(activeCut);
+      shareChapterSelect.value = lastChapterId && (!activeCut || activeCut.chapters.includes(lastChapterId)) ? lastChapterId : '';
+      shareTimeCheck.checked = elapsedMs >= 1000 && isTimeInCut(elapsedMs, activeCut);
+      sharePanelCheck.checked = workspace.classList.contains('panel-open');
+      shareCaptionsCheck.checked = captionsEnabled;
       updateShareUrl();
     }
+  });
+  shareChapterSelect.addEventListener('change', () => {
+    if (shareChapterSelect.value !== (lastChapterId ?? '')) {
+      shareTimeCheck.checked = false;
+    }
+    updateShareUrl();
   });
   shareTimeCheck.addEventListener('change', updateShareUrl);
   sharePanelCheck.addEventListener('change', updateShareUrl);
   shareCaptionsCheck.addEventListener('change', updateShareUrl);
-  shareCutSelect.addEventListener('change', updateShareUrl);
+  shareCutSelect.addEventListener('change', () => {
+    const chosenCut = shareCutSelect.value ? (manifest.cuts ?? []).find(c => c.id === shareCutSelect.value) : undefined;
+    populateShareChapters(chosenCut);
+    if (!isTimeInCut(elapsedMs, chosenCut) || shareCutSelect.value !== (activeCut?.id ?? '')) {
+      shareTimeCheck.checked = false;
+    }
+    updateShareUrl();
+  });
   shareUrlInput.addEventListener('click', () => shareUrlInput.select());
   shareCopyBtn.addEventListener('click', () => {
     void copyText(shareUrlInput.value).then(ok => {

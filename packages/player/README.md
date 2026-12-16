@@ -110,7 +110,7 @@ The reference player (`player.js`) implements a complete interactive viewing int
   - **Code** — Copyable `code` and `>_` `terminal` snippets (supporting `copy_text`).
   - **Links** — Sanitized external reference links with auto-pause on click.
 - **Audio, Captions & Locale Controls** — Master volume/mute, independent background music mixer (`♫`) when `soundtrack` is present, multi-track `captions[]` selector, and live `locales[]` language switcher. In embedded or narrow (`<=720px`) layouts, secondary dropdowns compact automatically into Settings (`⚙`).
-- **Share & Settings Popovers** — Deep-link builder (current time, chapter, cut, companion state, captions) and Settings menu (Cinema mode with auto-hiding controls, Dark/Light theme, custom Accent color picker, keyboard shortcuts modal, and `localStorage` preference persistence).
+- **Share & Settings Popovers** — Deep-link builder with an explicit **Chapter** selector (`Beginning` or any chapter in the active cut), **Start at `M:SS`** timestamp toggle (automatically untoggled when switching to a different chapter or cut so `t` never overrides the selected target), enable-only **Open companion** (`panel=1`) and **Enable captions** (`captions=1`) toggles pre-populated from current player state, and **Cut** selector (which filters available chapters and untoggles out-of-cut timestamps); plus the Settings menu (Cinema mode with auto-hiding controls, Dark/Light theme, custom Accent color picker, keyboard shortcuts modal, and `localStorage` preference persistence).
 
 ### Keyboard Shortcuts
 

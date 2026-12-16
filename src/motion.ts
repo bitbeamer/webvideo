@@ -403,11 +403,23 @@ function evaluateOwnVisualState(layer: VisualLayerBase, elapsedMs: number): Eval
 
   const hasClip = clipTop > 0 || clipRight > 0 || clipBottom > 0 || clipLeft > 0;
   return {
-    box,
-    crop,
+    box: {
+      x: box.x,
+      y: box.y,
+      width: Math.max(0.001, box.width),
+      height: Math.max(0.001, box.height),
+    },
+    crop: crop
+      ? {
+          x: crop.x,
+          y: crop.y,
+          width: Math.max(0.001, crop.width),
+          height: Math.max(0.001, crop.height),
+        }
+      : undefined,
     radius: clamp(radius, 0, 0.5),
     opacity: clamp(opacity, 0, 1),
-    scale,
+    scale: Math.max(0.001, scale),
     rotationDeg,
     offsetX,
     offsetY,
@@ -421,6 +433,7 @@ function evaluateWithParentChain(
   elapsedMs: number,
   byId: ReadonlyMap<string, VisualLayerBase>,
   visited: Set<string>,
+  aspect: number,
 ): EvaluatedVisualState {
   const own = evaluateOwnVisualState(layer, elapsedMs);
   if (!layer.parent) return own;
@@ -434,7 +447,7 @@ function evaluateWithParentChain(
   }
 
   visited.add(layer.parent);
-  const pState = evaluateWithParentChain(parent, elapsedMs, byId, visited);
+  const pState = evaluateWithParentChain(parent, elapsedMs, byId, visited, aspect);
   const pBase = parent.box ?? FULL_STAGE_BOX;
   const pBaseCx = pBase.x + pBase.width / 2;
   const pBaseCy = pBase.y + pBase.height / 2;
@@ -443,12 +456,13 @@ function evaluateWithParentChain(
 
   const cCx = own.box.x + own.offsetX + own.box.width / 2;
   const cCy = own.box.y + own.offsetY + own.box.height / 2;
-  const rx = (cCx - pBaseCx) * pState.scale;
+  const safeAspect = aspect > 0 ? aspect : 1;
+  const rx = (cCx - pBaseCx) * pState.scale * safeAspect;
   const ry = (cCy - pBaseCy) * pState.scale;
   const rad = (pState.rotationDeg * Math.PI) / 180;
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
-  const newCx = pCurCx + (rx * cos - ry * sin);
+  const newCx = pCurCx + (rx * cos - ry * sin) / safeAspect;
   const newCy = pCurCy + (rx * sin + ry * cos);
 
   return {
@@ -464,6 +478,7 @@ export function evaluateVisualState(
   layer: VisualLayerBase,
   elapsedMs: number,
   allVisuals?: readonly VisualLayerBase[] | ReadonlyMap<string, VisualLayerBase>,
+  aspect = 1,
 ): EvaluatedVisualState {
   if (!layer.parent || !allVisuals) {
     return evaluateOwnVisualState(layer, elapsedMs);
@@ -471,7 +486,7 @@ export function evaluateVisualState(
   const byId: ReadonlyMap<string, VisualLayerBase> = allVisuals instanceof Map
     ? allVisuals
     : new Map((allVisuals as readonly VisualLayerBase[]).map(v => [v.id, v]));
-  return evaluateWithParentChain(layer, elapsedMs, byId, new Set([layer.id]));
+  return evaluateWithParentChain(layer, elapsedMs, byId, new Set([layer.id]), aspect);
 }
 
 export function formatMaskCss(
@@ -507,9 +522,10 @@ export interface CameraTransform {
 
 function resolveCameraTarget(
   move: WebVideoCameraMove,
-  resolveBox: (move: WebVideoCameraMove) => NormalizedBox,
+  atMs: number,
+  resolveBox: (move: WebVideoCameraMove, atMs: number) => NormalizedBox,
 ): CameraTransform {
-  const rawBox = resolveBox(move);
+  const rawBox = resolveBox(move, atMs);
   const padX = move.padding?.x ?? 0.04;
   const padY = move.padding?.y ?? 0.04;
   const w = clamp(rawBox.width + padX * 2, 0.08, 1);
@@ -529,10 +545,10 @@ function evaluateCameraMoveAt(
   ordered: WebVideoCameraMove[],
   idx: number,
   atMs: number,
-  resolveBox: (move: WebVideoCameraMove) => NormalizedBox,
+  resolveBox: (move: WebVideoCameraMove, atMs: number) => NormalizedBox,
 ): CameraTransform {
   const move = ordered[idx];
-  const target = resolveCameraTarget(move, resolveBox);
+  const target = resolveCameraTarget(move, atMs, resolveBox);
   const transMs = Math.max(0, move.transition_ms ?? 350);
   const into = atMs - move.start_ms;
   if (transMs <= 0 || into >= transMs) {
@@ -563,7 +579,7 @@ function evaluateCameraMoveAt(
 export function evaluateCamera(
   moves: WebVideoCameraMove[] | undefined,
   elapsedMs: number,
-  resolveBox: (move: WebVideoCameraMove) => NormalizedBox,
+  resolveBox: (move: WebVideoCameraMove, atMs: number) => NormalizedBox,
 ): CameraTransform {
   if (!moves || moves.length === 0) {
     return { scale: 1, tx: 0, ty: 0 };

@@ -169,6 +169,24 @@ test('v1.1 easing: cubic-bezier solver and damped spring curve', () => {
   assert.equal(applyEasing(1, 'spring'), 1);
   const springPeak = applyEasing(0.42, 'spring');
   assert.ok(springPeak > 1.02 && springPeak < 1.15, `Expected gentle spring overshoot, got ${springPeak}`);
+
+  // Overshooting spring must keep dimensions/scale positive while preserving position overshoot
+  const shrinkLayer = {
+    id: 'shrink',
+    start_ms: 0,
+    end_ms: 1000,
+    motion: {
+      keyframes: [
+        { at_ms: 0, box: { x: 0, y: 0, width: 1, height: 1 }, scale: 1 },
+        { at_ms: 1000, box: { x: 0.5, y: 0.5, width: 0.01, height: 0.01 }, scale: 0.01, easing: 'spring' },
+      ],
+    },
+  };
+  const midShrink = evaluateVisualState(shrinkLayer, 420);
+  assert.ok(midShrink.box.x > 0.5, `Expected position overshoot > 0.5, got ${midShrink.box.x}`);
+  assert.ok(midShrink.box.width > 0, `Expected positive width, got ${midShrink.box.width}`);
+  assert.ok(midShrink.box.height > 0, `Expected positive height, got ${midShrink.box.height}`);
+  assert.ok(midShrink.scale > 0, `Expected positive scale, got ${midShrink.scale}`);
 });
 
 test('v1.1 transitions: editorial wipes, slides, blur dissolve, and keyframed blur', () => {
@@ -282,6 +300,17 @@ test('v1.1 camera: smooth camera-to-camera handoff without snapping back to 1x',
   ];
   const overlapStart = evaluateCamera(overlapping, 2000, resolveBox);
   assert.ok(Math.abs(overlapStart.scale - endOfC1.scale) < 1e-6);
+
+  // Outgoing camera targeting an animated visual must freeze its geometry at handoff time (move.start_ms)
+  const animatedResolver = (m, atMs) => m.id === 'c1'
+    ? { x: atMs / 10000, y: 0, width: 0.4, height: 0.4 }
+    : m.target.box;
+  const handoffSeenTimestamps = [];
+  evaluateCamera(moves, 2200, (m, atMs) => {
+    handoffSeenTimestamps.push([m.id, atMs]);
+    return animatedResolver(m, atMs);
+  });
+  assert.deepEqual(handoffSeenTimestamps, [['c2', 2200], ['c1', 2000]]);
 });
 
 test('v1.1 parent tracking, cycle rejection, cross-space rejection, and mask formatting', () => {
@@ -317,6 +346,13 @@ test('v1.1 parent tracking, cycle rejection, cross-space rejection, and mask for
   assert.ok(Math.abs(badgeCy - 0.7) < 1e-6, `Expected badgeCy=0.7, got ${badgeCy}`);
   assert.equal(st.scale, 2);
   assert.equal(st.rotationDeg, 90);
+
+  // Non-square stage (1280x720): 0.1 stage-width right (128px) rotated 90deg CW with scale 2 moves 256px (256/720) down
+  const st16x9 = evaluateVisualState(callout, 2000, all, 1280 / 720);
+  const badgeCx16x9 = st16x9.box.x + st16x9.offsetX + st16x9.box.width / 2;
+  const badgeCy16x9 = st16x9.box.y + st16x9.offsetY + st16x9.box.height / 2;
+  assert.ok(Math.abs(badgeCx16x9 - 0.6) < 1e-6);
+  assert.ok(Math.abs(badgeCy16x9 - (0.5 + 0.2 * (1280 / 720))) < 1e-6);
 
   // Cycle rejection (direct & indirect)
   const cyclic = [

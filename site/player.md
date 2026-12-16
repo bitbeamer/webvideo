@@ -64,3 +64,5 @@ The element dispatches bubbling, composed `CustomEvent` objects. Read the payloa
 <a href="/play/" target="_blank">Open a public video</a> or construct a link with `new URL('/play/', 'https://webvideo.dev')` and set `url.searchParams.set('url', manifestUrl)`. The browser fetches the files from the video host. The address appears in access logs. Use a public URL without credentials or private tokens.
 
 The standalone module [player.js](/player/v1/player.js) mounts the full player in its own document. See [self-hosting](/embed#self-hosting) to run it beside the assets.
+
+The built-in **Share** popover builds playback URLs with an explicit **Chapter** selector, a **Start at** timestamp toggle (untoggled automatically when switching chapters or cuts so `t` does not override the chosen target), enable-only **Open companion** (`panel=1`) and **Enable captions** (`captions=1`) toggles initialized from the current player state, and a **Cut** selector that filters available chapters to the selected cut.
