@@ -14,6 +14,6 @@ if (new URLSearchParams(location.search).get('url')?.trim()) {
       <button>Open video</button>
     </form>
     <p>The address appears in the page URL and access logs. Use a public link without private tokens.</p>
-    <a href="/examples/minimal/">Play the example</a> · <a href="/player.html">Player reference</a>
+    <a href="/examples/dive/">Play the example</a> · <a href="/player.html">Player reference</a>
   </main>`
 }

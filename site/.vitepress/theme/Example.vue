@@ -15,7 +15,7 @@ onMounted(() => {
 
 const props = defineProps({
   featured: Boolean,
-  src: { type: String, default: '/examples/minimal/webvideo.json' },
+  src: { type: String, default: '/examples/dive/webvideo.json' },
   title: { type: String, default: 'From point to triangle' },
   panel: { type: String, default: 'closed' },
   lang: { type: String, default: '' },
