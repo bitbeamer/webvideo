@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "title": "webvideo.dev — 2,400 Drone Show",
+  "description": "A 20-second single-scene Three.js WebVideo where 2,400 luminous drones launch, converge in a tense vortex, and lock into the webvideo.dev logo and crisp typography.",
+  "lang": "en",
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "duration_ms": 20000,
+  "background": "#030712",
+  "accent": "#60a5fa",
+  "generated_at": "2026-12-16T20:46:47.047Z",
+  "visuals": [
+    {
+      "id": "drone-swarm",
+      "kind": "html",
+      "src": "views/drones/index.html",
+      "title": "2,400-Drone Three.js Formation",
+      "start_ms": 0,
+      "end_ms": 20000,
+      "z": 0,
+      "interactive_on_pause": true
+    }
+  ],
+  "soundtrack": {
+    "src": "assets/audio/tension-score.mp3",
+    "duration_ms": 20000,
+    "volume": 0.85,
+    "fade_in_ms": 200,
+    "fade_out_ms": 1200
+  },
+  "chapters": [
+    {
+      "id": "drone-formation",
+      "index": 1,
+      "title": "2,400 Drones — webvideo.dev",
+      "start_ms": 0,
+      "end_ms": 20000,
+      "transcript": [],
+      "snippets": [],
+      "links": [
+        {
+          "label": "webvideo.dev — Home",
+          "url": "https://webvideo.dev/"
+        },
+        {
+          "label": "Get Started",
+          "url": "https://webvideo.dev/start"
+        },
+        {
+          "label": "Interactive Examples",
+          "url": "https://webvideo.dev/examples"
+        },
+        {
+          "label": "HTML & 3D Views Guide",
+          "url": "https://webvideo.dev/html-views"
+        },
+        {
+          "label": "WebVideo 1.0 Specification",
+          "url": "https://webvideo.dev/spec"
+        }
+      ]
+    }
+  ],
+  "files": [
+    {
+      "path": "assets/audio/tension-score.mp3",
+      "bytes": 481581,
+      "sha256": "13c42f567737f0389b8f0eeb7bf509c160d8f185f0931d8795a987bc85d541fe"
+    },
+    {
+      "path": "views/drones/index.html",
+      "bytes": 19154,
+      "sha256": "1d5a5c148d824a1cfeff25feed518c9d6c1cb55388284616fd3531f78e361f51"
+    },
+    {
+      "path": "views/drones/three.core.min.js",
+      "bytes": 366322,
+      "sha256": "85c74c0fe8f35a348282bc1b2c099aa1e29a0ebf453c9df1c5ba68ea7d6d43f5"
+    },
+    {
+      "path": "views/drones/three.module.min.js",
+      "bytes": 339437,
+      "sha256": "7700815c10cddde77e717bc9186f3f9b0fa64034c76622efc5f895459d2c305e"
+    }
+  ],
+  "interactions": [
+    {
+      "id": "cta-webvideo-home",
+      "kind": "cta",
+      "start_ms": 14000,
+      "end_ms": 20000,
+      "label": "Explore webvideo.dev →",
+      "target": {
+        "box": {
+          "x": 0.3,
+          "y": 0.85,
+          "width": 0.2,
+          "height": 0.075
+        }
+      },
+      "action": {
+        "type": "link",
+        "url": "https://webvideo.dev/"
+      }
+    },
+    {
+      "id": "cta-webvideo-start",
+      "kind": "cta",
+      "start_ms": 14500,
+      "end_ms": 20000,
+      "label": "Get Started →",
+      "target": {
+        "box": {
+          "x": 0.52,
+          "y": 0.85,
+          "width": 0.16,
+          "height": 0.075
+        }
+      },
+      "action": {
+        "type": "link",
+        "url": "https://webvideo.dev/start"
+      }
+    }
+  ]
+}

@@ -10,6 +10,14 @@ import Example from './.vitepress/theme/Example.vue'
 
 Every example below is a live, schema-validated WebVideo 1.0 bundle running directly in `<webvideo-player>` with its own `webvideo.json` manifest.
 
+## 2,400 Drone Show
+
+A single-scene 20-second Three.js WebGL HTML view synchronized deterministically to `webvideo:step`'s `elapsedMs`. 2,400 luminous drones lift off from a ground grid, converge in a counter-rotating vortex to a suspenseful soundtrack, and lock into the `webvideo.dev` emblem and wordmark with clickable stage CTAs and companion links.
+
+<Example src="/examples/drones/webvideo.json" title="2,400 Drone Show" featured />
+
+[Open the full player](/examples/drones/) · [Jump to the formation lock](/examples/drones/?t=14) · [Inspect the manifest](/examples/drones/webvideo.json)
+
 ## Beneath the Surface
 
 Explore WebVideo through an underwater field guide combining MP4 video, photography, SVG overlays, live selectable HTML, camera zoom, macro PiP, Web Audio ducking, cuts, and stage interactions.

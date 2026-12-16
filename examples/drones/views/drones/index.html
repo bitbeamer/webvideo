@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WebVideo.dev — 1,600 Drone Formation</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #030712;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    color: #e2e8f0;
+  }
+  canvas#stage {
+    position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+  }
+  .hud {
+    position: fixed; inset: 0; pointer-events: none;
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding: 24px 32px;
+  }
+  .top-row {
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .pill {
+    display: inline-flex; align-items: center; gap: 10px;
+    padding: 7px 14px; border-radius: 999px;
+    background: rgba(6, 12, 28, 0.72);
+    border: 1px solid rgba(96, 165, 250, 0.32);
+    backdrop-filter: blur(8px);
+    font-size: 12px; letter-spacing: 1.8px; font-weight: 700; color: #cbd5e1;
+  }
+  .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #f59e0b; box-shadow: 0 0 10px #f59e0b;
+  }
+  .dot.locked {
+    background: #10b981; box-shadow: 0 0 12px #10b981;
+  }
+  .bottom-row {
+    display: flex; justify-content: space-between; align-items: flex-end;
+    font-size: 11px; letter-spacing: 1.6px; color: rgba(148, 163, 184, 0.78);
+  }
+  .phase-bar {
+    width: 220px; height: 3px; border-radius: 99px;
+    background: rgba(148, 163, 184, 0.18); overflow: hidden; margin-top: 6px;
+  }
+  .phase-fill {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, #f59e0b, #60a5fa, #10b981);
+  }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div class="hud">
+  <div class="top-row">
+    <div class="pill"><span class="dot" id="status-dot"></span><span id="status-text">SWARM LAUNCH // 2,400 UNITS</span></div>
+    <div class="pill" id="alt-readout">ALT 000m · SYNC 00%</div>
+  </div>
+  <div class="bottom-row">
+    <div>
+      <div id="phase-label">PHASE 01 · LIFTOFF</div>
+      <div class="phase-bar"><div class="phase-fill" id="phase-fill"></div></div>
+    </div>
+    <div id="clock-readout">T+00.00s / 20.00s</div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from './three.module.min.js';
+
+const DURATION_MS = 20000;
+const DRONE_COUNT = 2400;
+
+// Deterministic PRNG (Mulberry32) so every frame & reload is 100% identical
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const rand = mulberry32(20261216);
+
+// Helper math
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
+const smoothstep = (e0, e1, x) => {
+  const t = clamp01((x - e0) / (e1 - e0));
+  return t * t * (3 - 2 * t);
+};
+const easeOutBack = (t) => {
+  const c1 = 1.25;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+};
+
+// Sample exact target points for:
+// 1. Official WebVideo < ▶ > logo (blue chevrons #60a5fa, emerald triangle #10b981)
+// 2. Crisp, wide-tracked "webvideo.dev" text below (#f8fafc for "webvideo", #38bdf8 for ".dev")
+function buildFormationTargets() {
+  const W = 1400;
+  const H = 760;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d');
+
+  // --- Layer 1: Left & Right Blue Chevrons (exact logo.svg viewBox 160x100 scaled to 464x290) ---
+  ctx.clearRect(0, 0, W, H);
+  ctx.save();
+  ctx.translate(W / 2 - 232, 36);
+  ctx.scale(2.9, 2.9);
+  ctx.fillStyle = '#ffffff';
+  // Left chevron <
+  ctx.beginPath();
+  ctx.moveTo(2, 50); ctx.lineTo(43, 9); ctx.lineTo(56, 22);
+  ctx.lineTo(28, 50); ctx.lineTo(56, 78); ctx.lineTo(43, 91);
+  ctx.closePath();
+  ctx.fill();
+  // Right chevron >
+  ctx.beginPath();
+  ctx.moveTo(158, 50); ctx.lineTo(117, 9); ctx.lineTo(104, 22);
+  ctx.lineTo(132, 50); ctx.lineTo(104, 78); ctx.lineTo(117, 91);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  const chevronPts = sampleGrid(ctx, W, H, 460, 0, [0.38, 0.68, 1.0]); // luminous #60a5fa
+
+  // --- Layer 2: Center Emerald Play Triangle ---
+  ctx.clearRect(0, 0, W, H);
+  ctx.save();
+  ctx.translate(W / 2 - 232, 36);
+  ctx.scale(2.9, 2.9);
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.moveTo(64, 19); ctx.lineTo(115, 50); ctx.lineTo(64, 81);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  const playPts = sampleGrid(ctx, W, H, 240, 1, [0.06, 0.88, 0.60]); // radiant #10e099
+
+  // --- Layer 3 & 4: Crisp wide-tracked "webvideo.dev" ---
+  // Draw character-by-character with generous tracking so every glyph stays distinct and super legible
+  const fontSpec = '800 156px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.font = fontSpec;
+  ctx.textBaseline = 'middle';
+  const chars = 'webvideo.dev'.split('');
+  const tracking = 14;
+  const widths = chars.map((ch) => ctx.measureText(ch).width);
+  const totalW = widths.reduce((a, b) => a + b, 0) + tracking * (chars.length - 1);
+  const textStartX = (W - totalW) / 2;
+  const textY = 515;
+
+  // Draw "webvideo" (indices 0..7)
+  ctx.clearRect(0, 0, W, H);
+  ctx.font = fontSpec;
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffffff';
+  let cx = textStartX;
+  for (let i = 0; i < 8; i++) {
+    ctx.fillText(chars[i], cx, textY);
+    cx += widths[i] + tracking;
+  }
+  const webvideoPts = sampleGrid(ctx, W, H, 1180, 2, [0.97, 0.99, 1.0]); // crisp white
+
+  // Draw ".dev" (indices 8..11)
+  ctx.clearRect(0, 0, W, H);
+  ctx.font = fontSpec;
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffffff';
+  for (let i = 8; i < chars.length; i++) {
+    ctx.fillText(chars[i], cx, textY);
+    cx += widths[i] + tracking;
+  }
+  const devPts = sampleGrid(ctx, W, H, 520, 2, [0.22, 0.82, 1.0]); // bright cyan #38d2ff
+
+  const all = [...chevronPts, ...playPts, ...webvideoPts, ...devPts];
+  while (all.length < DRONE_COUNT) {
+    const src = all[Math.floor(rand() * all.length)];
+    all.push({ ...src, x: src.x + (rand() - 0.5) * 0.12, y: src.y + (rand() - 0.5) * 0.12 });
+  }
+  return all.slice(0, DRONE_COUNT);
+}
+
+// Evenly spaced grid sampling (no random gaps/clumps in letterforms!)
+function sampleGrid(ctx, W, H, targetCount, group, rgb) {
+  const img = ctx.getImageData(0, 0, W, H).data;
+  // First count solid pixels at stride 2 to pick exact uniform step
+  let solid = 0;
+  for (let y = 0; y < H; y += 2) {
+    for (let x = 0; x < W; x += 2) {
+      if (img[(y * W + x) * 4 + 3] > 140) solid++;
+    }
+  }
+  const areaPerDrone = Math.max(4, (solid * 4) / Math.max(1, targetCount));
+  const step = Math.max(2, Math.sqrt(areaPerDrone));
+
+  const pts = [];
+  for (let y = step * 0.5; y < H; y += step) {
+    for (let x = step * 0.5; x < W; x += step) {
+      const ix = Math.floor(x);
+      const iy = Math.floor(y);
+      if (img[(iy * W + ix) * 4 + 3] > 140) {
+        const wx = ((x / W) - 0.5) * 46;
+        const wy = (0.5 - (y / H)) * 25 + 6.4;
+        const wz = group === 1 ? 0.9 : group === 0 ? 0.25 : 0.0;
+        pts.push({ x: wx, y: wy, z: wz, group, r: rgb[0], g: rgb[1], b: rgb[2] });
+      }
+    }
+  }
+
+  // Uniformly thin if slightly over targetCount (preserving even spatial distribution)
+  if (pts.length > targetCount) {
+    const out = [];
+    const ratio = pts.length / targetCount;
+    for (let i = 0; i < targetCount; i++) {
+      out.push(pts[Math.floor(i * ratio)]);
+    }
+    return out;
+  }
+  return pts;
+}
+
+// --- Three.js Setup ---
+const canvas = document.getElementById('stage');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setClearColor(0x030712, 1);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x030712, 0.0115);
+
+const camera = new THREE.PerspectiveCamera(48, 16 / 9, 0.1, 300);
+
+// Subtle starry sky backdrop (600 distant stars)
+{
+  const starGeo = new THREE.BufferGeometry();
+  const starPos = new Float32Array(600 * 3);
+  for (let i = 0; i < 600; i++) {
+    const theta = rand() * Math.PI * 2;
+    const phi = rand() * Math.PI * 0.48;
+    const rad = 115 + rand() * 55;
+    starPos[i * 3] = rad * Math.sin(phi) * Math.cos(theta);
+    starPos[i * 3 + 1] = rad * Math.cos(phi) - 10;
+    starPos[i * 3 + 2] = rad * Math.sin(phi) * Math.sin(theta);
+  }
+  starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+  const starMat = new THREE.PointsMaterial({ color: 0x94a3b8, size: 0.55, transparent: true, opacity: 0.45 });
+  scene.add(new THREE.Points(starGeo, starMat));
+}
+
+// Launchpad ground grid
+const grid = new THREE.GridHelper(90, 36, 0x1e3a8a, 0x0f172a);
+grid.position.y = -11.5;
+grid.material.transparent = true;
+grid.material.opacity = 0.55;
+scene.add(grid);
+
+// Build drone data after fonts are ready
+let targets = [];
+let drones = [];
+let geometry, material, points;
+
+function initDrones() {
+  targets = buildFormationTargets();
+
+  const positions = new Float32Array(DRONE_COUNT * 3);
+  const colors = new Float32Array(DRONE_COUNT * 3);
+  const sizes = new Float32Array(DRONE_COUNT);
+
+  const side = Math.ceil(Math.sqrt(DRONE_COUNT)); // 40x40 grid
+  drones = targets.map((t, i) => {
+    const gx = ((i % side) - side / 2) * 1.15;
+    const gz = (Math.floor(i / side) - side / 2) * 1.15;
+    const distFromCenter = Math.hypot(gx, gz) / (side * 0.65);
+    const ring = i % 2 === 0 ? 1 : -1;
+    const baseAngle = rand() * Math.PI * 2;
+    const orbitRadius = 11 + rand() * 14;
+    const orbitY = -4 + rand() * 20;
+    const phase = rand() * Math.PI * 2;
+    const delay = distFromCenter * 0.35 + rand() * 0.15;
+    return {
+      gx, gy: -11.3, gz,
+      ring, baseAngle, orbitRadius, orbitY,
+      phase, delay,
+      tx: t.x, ty: t.y, tz: t.z,
+      group: t.group,
+      tr: t.r, tg: t.g, tb: t.b
+    };
+  });
+
+  geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('aColor', new THREE.BufferAttribute(colors, 3));
+  geometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+
+  // Crisp glowing LED quadcopter drone shader (bright core + smooth radial halo)
+  material = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uPixelRatio: { value: renderer.getPixelRatio() }
+    },
+    vertexShader: `
+      attribute vec3 aColor;
+      attribute float aSize;
+      varying vec3 vColor;
+      uniform float uPixelRatio;
+      void main() {
+        vColor = aColor;
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = aSize * uPixelRatio * (260.0 / max(10.0, -mvPosition.z));
+        gl_Position = projectionMatrix * mvPosition;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vColor;
+      void main() {
+        float d = length(gl_PointCoord - vec2(0.5));
+        if (d > 0.5) discard;
+        float core = exp(-d * d * 56.0);
+        float halo = exp(-d * d * 15.0) * 0.42;
+        float alpha = clamp(core + halo, 0.0, 1.0);
+        vec3 col = vColor * (0.9 + core * 1.3) + vec3(core * 0.38);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `
+  });
+
+  points = new THREE.Points(geometry, material);
+  scene.add(points);
+}
+
+const statusDot = document.getElementById('status-dot');
+const statusText = document.getElementById('status-text');
+const altReadout = document.getElementById('alt-readout');
+const phaseLabel = document.getElementById('phase-label');
+const phaseFill = document.getElementById('phase-fill');
+const clockReadout = document.getElementById('clock-readout');
+
+function renderAt(elapsedMs) {
+  if (!geometry) return;
+  const ms = Math.max(0, Math.min(DURATION_MS, elapsedMs));
+  const t = ms / 1000; // 0..20 seconds
+
+  const posArr = geometry.attributes.position.array;
+  const colArr = geometry.attributes.aColor.array;
+  const sizeArr = geometry.attributes.aSize.array;
+
+  // Global phase weights
+  const pVortex = smoothstep(4.2, 8.8, t);
+  const shimmerX = ((t - 13.8) / 4.2) * 56 - 28; // sweeping highlight wave across locked logo
+
+  for (let i = 0; i < DRONE_COUNT; i++) {
+    const d = drones[i];
+
+    // 1) Liftoff (0..4.8s): staggered vertical climb with gentle spiral drift
+    const liftT = smoothstep(0.15 + d.delay * 2.2, 4.4 + d.delay * 1.4, t);
+    const lx = d.gx * (1 - liftT * 0.35) + Math.cos(d.baseAngle + liftT * 1.6) * liftT * 3.5;
+    const ly = d.gy + liftT * (14.5 + (d.orbitY + 4) * 0.45);
+    const lz = d.gz * (1 - liftT * 0.35) + Math.sin(d.baseAngle + liftT * 1.6) * liftT * 3.5;
+
+    // 2) Counter-rotating tension vortex (4.5..10.5s)
+    const spinSpeed = 1.15 + smoothstep(4.0, 10.0, t) * 1.5;
+    const ang = d.baseAngle + t * spinSpeed * d.ring;
+    const compress = 1 - smoothstep(7.2, 10.6, t) * 0.42;
+    const rad = d.orbitRadius * compress;
+    const vx = Math.cos(ang) * rad;
+    const vy = 6.5 + Math.sin(ang * 2.0 + d.phase) * 5.2 + (d.orbitY - 6.0) * 0.32;
+    const vz = Math.sin(ang) * rad * 0.72;
+
+    // Blend Liftoff -> Vortex
+    let x = lx + (vx - lx) * pVortex;
+    let y = ly + (vy - ly) * pVortex;
+    let z = lz + (vz - lz) * pVortex;
+
+    // 3) Staggered Precision Lock-in (9.2..13.8s)
+    // Group 0 (< > brackets): 9.2..11.6s
+    // Group 1 (▶ play):       10.4..12.4s
+    // Group 2 (webvideo.dev): 11.2..13.8s
+    const gStart = d.group === 0 ? 9.2 : d.group === 1 ? 10.4 : 11.2;
+    const gEnd = d.group === 0 ? 11.6 : d.group === 1 ? 12.4 : 13.8;
+    const rawLock = clamp01((t - (gStart + d.delay * 0.65)) / (gEnd - gStart - 0.35));
+    const lock = rawLock > 0 ? (rawLock < 1 ? easeOutBack(rawLock) : 1) : 0;
+
+    // Subtle organic hover micro-motion when locked (extra tight on text for razor legibility)
+    const hoverAmp = (d.group === 2 ? 0.025 : 0.07) * smoothstep(11.5, 14.2, t);
+    const hx = d.tx + Math.sin(t * 2.1 + d.phase) * hoverAmp;
+    const hy = d.ty + Math.cos(t * 2.6 + d.phase * 1.3) * hoverAmp;
+    const hz = d.tz + Math.sin(t * 1.7 + d.phase * 0.7) * hoverAmp * 1.2;
+
+    x = x + (hx - x) * lock;
+    y = y + (hy - y) * lock;
+    z = z + (hz - z) * lock;
+
+    posArr[i * 3] = x;
+    posArr[i * 3 + 1] = y;
+    posArr[i * 3 + 2] = z;
+
+    // Color choreography:
+    // Tense pulsing amber-red/indigo during swarm -> radiant brand colors on lock!
+    const pulse = 0.55 + 0.45 * Math.sin(t * 6.5 + d.phase);
+    const warnR = 0.98 * pulse + 0.15;
+    const warnG = (0.38 + 0.25 * pVortex) * pulse;
+    const warnB = (0.18 + 0.75 * pVortex) * (0.7 + 0.3 * pulse);
+
+    const colorLock = smoothstep(0.15, 0.95, rawLock);
+    let r = warnR + (d.tr - warnR) * colorLock;
+    let g = warnG + (d.tg - warnG) * colorLock;
+    let b = warnB + (d.tb - warnB) * colorLock;
+
+    // Sweeping shimmer wave once locked (13.8..19.5s)
+    let boost = 1.0;
+    if (t > 13.5) {
+      const distWave = Math.abs(x - shimmerX);
+      const wave = Math.exp(-distWave * distWave * 0.08) * 0.55;
+      r = Math.min(1.0, r + wave);
+      g = Math.min(1.0, g + wave);
+      b = Math.min(1.0, b + wave);
+      boost = 1.0 + wave * 0.8;
+    }
+
+    colArr[i * 3] = r;
+    colArr[i * 3 + 1] = g;
+    colArr[i * 3 + 2] = b;
+
+    const baseSize = d.group === 1 ? 1.55 : d.group === 0 ? 1.45 : 1.02;
+    sizeArr[i] = (1.05 + 0.45 * liftT + (baseSize - 1.05) * colorLock) * boost;
+  }
+
+  geometry.attributes.position.needsUpdate = true;
+  geometry.attributes.aColor.needsUpdate = true;
+  geometry.attributes.aSize.needsUpdate = true;
+
+  // Deterministic cinematic camera choreography
+  // 0..9.5s: dramatic low-to-high orbital sweep around the rising vortex
+  // 9.5..14.0s: glides cleanly to front hero framing
+  // 14.0..20.0s: subtle majestic hero arc showcasing 3D depth of the drone formation
+  const camToHero = smoothstep(8.2, 13.4, t);
+  const orbitAngle = -0.95 + t * 0.28;
+  const orbitCamX = Math.sin(orbitAngle) * 34;
+  const orbitCamY = -5.5 + smoothstep(0, 9.0, t) * 16.5;
+  const orbitCamZ = Math.cos(orbitAngle) * 34 + 12;
+
+  const heroArc = (t - 13.4) * 0.075;
+  const heroCamX = Math.sin(heroArc) * 4.2 * smoothstep(13.0, 15.0, t);
+  const heroCamY = 6.2 + Math.cos(heroArc * 1.2) * 0.9;
+  const heroCamZ = 36.5 - smoothstep(13.4, 20.0, t) * 2.4;
+
+  camera.position.set(
+    orbitCamX + (heroCamX - orbitCamX) * camToHero,
+    orbitCamY + (heroCamY - orbitCamY) * camToHero,
+    orbitCamZ + (heroCamZ - orbitCamZ) * camToHero
+  );
+  camera.lookAt(0, 6.4, 0);
+
+  // Fade launchpad grid down gently during hero reveal
+  grid.material.opacity = 0.55 * (1 - smoothstep(10.0, 14.0, t) * 0.68);
+
+  renderer.render(scene, camera);
+
+  // Update telemetry HUD
+  const pct = Math.round((t / 20) * 100);
+  const alt = Math.round(smoothstep(0, 10, t) * 140);
+  const sync = Math.round(smoothstep(9.0, 13.8, t) * 100);
+  phaseFill.style.width = `${pct}%`;
+  clockReadout.textContent = `T+${t.toFixed(2).padStart(5, '0')}s / 20.00s`;
+  altReadout.textContent = `ALT ${String(alt).padStart(3, '0')}m · SYNC ${String(sync).padStart(2, '0')}%`;
+
+  if (t < 4.5) {
+    statusDot.classList.remove('locked');
+    statusText.textContent = 'SWARM LAUNCH // 2,400 DRONES';
+    phaseLabel.textContent = 'PHASE 01 · LIFTOFF & ASCENT';
+  } else if (t < 9.5) {
+    statusDot.classList.remove('locked');
+    statusText.textContent = 'CONVERGENCE // ORBITAL VORTEX';
+    phaseLabel.textContent = 'PHASE 02 · TENSION BUILD';
+  } else if (t < 13.8) {
+    statusDot.classList.remove('locked');
+    statusText.textContent = 'VECTOR LOCK // ALIGNING MATRIX';
+    phaseLabel.textContent = 'PHASE 03 · FORMATION SNAP';
+  } else {
+    statusDot.classList.add('locked');
+    statusText.textContent = 'FORMATION LOCKED // 2,400 DRONES';
+    phaseLabel.textContent = 'PHASE 04 · WEBVIDEO.DEV';
+  }
+}
+
+function resize() {
+  const w = window.innerWidth || 1280;
+  const h = window.innerHeight || 720;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  if (material) material.uniforms.uPixelRatio.value = renderer.getPixelRatio();
+}
+
+window.addEventListener('resize', () => {
+  resize();
+  renderAt(lastElapsedMs);
+});
+
+let lastElapsedMs = 0;
+let ready = false;
+
+window.addEventListener('message', (event) => {
+  const msg = event.data;
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.type === 'webvideo:step') {
+    lastElapsedMs = Number(msg.elapsedMs || 0);
+    if (ready) {
+      renderAt(lastElapsedMs);
+      window.parent.postMessage({ type: 'webvideo:applied', view: msg.view, step: msg.step }, '*');
+    }
+  }
+});
+
+window.addEventListener('keydown', (e) => {
+  if (['Space', 'BracketLeft', 'BracketRight', 'KeyT', 'KeyF', 'Slash'].includes(e.code)) {
+    window.parent.postMessage({ type: 'webvideo:key', key: e.key, code: e.code }, '*');
+  }
+});
+
+(async () => {
+  if (document.fonts && document.fonts.ready) {
+    await document.fonts.ready;
+  }
+  resize();
+  initDrones();
+  ready = true;
+  renderAt(lastElapsedMs);
+  window.parent.postMessage({ type: 'webvideo:applied', view: 'drones', step: 0 }, '*');
+})();
+</script>
+</body>
+</html>
