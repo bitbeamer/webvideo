@@ -15,6 +15,7 @@ import type {
   WebVideoVisual,
 } from './contracts.js';
 import { isWebVideoManifest, validateWebVideoManifest } from './contracts.js';
+import { resolveHttpUrl, resolveSameOriginHtmlUrl } from './urls.js';
 import {
   assertValidSubVideoNesting,
   clamp,
@@ -120,6 +121,7 @@ export interface WebVideoStageHost {
 export interface WebVideoStageOptions {
   manifest: WebVideoManifest;
   manifestUrl: URL;
+  proxyOrigin?: string;
   stageEl: HTMLElement;
   stageGroup?: HTMLElement;
   frameGroup?: HTMLElement;
@@ -255,6 +257,12 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
   }
 
   const assetUrl = (rel: string): string => new URL(rel, manifestUrl).href;
+  const allowedProxyOrigin = (
+    options.proxyOrigin
+    && typeof window !== 'undefined'
+    && manifestUrl.origin === window.location.origin
+  ) ? options.proxyOrigin : undefined;
+  const htmlViewUrl = (rel: string): string | undefined => resolveSameOriginHtmlUrl(rel, manifestUrl, allowedProxyOrigin)?.href;
 
   function createLayerDom(space: 'stage' | 'frame', wrapperZ: number, effectZ: number): { wrapper: HTMLDivElement; effectCanvas: HTMLCanvasElement } {
     const wrapper = document.createElement('div');
@@ -334,10 +342,17 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
   async function loadSubVideo(sub: SubVideoEntry): Promise<void> {
     const v = sub.visual;
     try {
-      let childUrl = new URL(v.src, manifestUrl);
+      let childUrl = resolveHttpUrl(v.src, manifestUrl);
+      if (!childUrl) throw new Error(`Unsupported nested WebVideo URL: ${v.src}`);
       let canonical = assertValidSubVideoNesting(childUrl.href, ancestorUrls, depth + 1, maxDepth);
       const res = await fetch(childUrl.href);
       if (!res.ok) throw new Error(`HTTP ${res.status} loading ${childUrl.href}`);
+      if (res.url) {
+        const resolvedFinal = resolveHttpUrl(res.url, childUrl);
+        if (!resolvedFinal) throw new Error(`Unsupported redirected nested WebVideo URL: ${res.url}`);
+        childUrl = resolvedFinal;
+        canonical = assertValidSubVideoNesting(childUrl.href, ancestorUrls, depth + 1, maxDepth);
+      }
       const data: unknown = await res.json();
       const validationErr = validateWebVideoManifest(data);
       if (validationErr || !isWebVideoManifest(data)) {
@@ -347,10 +362,18 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       if (v.lang && childManifest.locales && v.lang.toLowerCase() !== (childManifest.lang ?? '').toLowerCase()) {
         const loc = childManifest.locales.find(l => l.lang.toLowerCase() === v.lang!.toLowerCase());
         if (loc) {
-          childUrl = new URL(loc.src, childUrl);
+          const nextChildUrl = resolveHttpUrl(loc.src, childUrl);
+          if (!nextChildUrl) throw new Error(`Unsupported nested locale URL: ${loc.src}`);
+          childUrl = nextChildUrl;
           canonical = assertValidSubVideoNesting(childUrl.href, ancestorUrls, depth + 1, maxDepth);
           const locRes = await fetch(childUrl.href);
           if (!locRes.ok) throw new Error(`HTTP ${locRes.status} loading ${childUrl.href}`);
+          if (locRes.url) {
+            const resolvedLocFinal = resolveHttpUrl(locRes.url, childUrl);
+            if (!resolvedLocFinal) throw new Error(`Unsupported redirected nested locale URL: ${locRes.url}`);
+            childUrl = resolvedLocFinal;
+            canonical = assertValidSubVideoNesting(childUrl.href, ancestorUrls, depth + 1, maxDepth);
+          }
           const locData: unknown = await locRes.json();
           const locErr = validateWebVideoManifest(locData);
           if (locErr || !isWebVideoManifest(locData)) {
@@ -371,6 +394,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       const childStage = createWebVideoStage({
         manifest: childManifest,
         manifestUrl: childUrl,
+        proxyOrigin: allowedProxyOrigin,
         stageEl: sub.subStageEl,
         ancestorUrls: nextAncestors,
         depth: depth + 1,
@@ -490,11 +514,12 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     return a.start_ms - b.start_ms;
   });
 
-  // Pooled HTML iframes
+  // Pooled HTML iframes (restricted to the declaring manifest's own HTTP(S) origin)
   const htmlVisuals = sortedVisuals.filter((v): v is HtmlVisual => v.kind === 'html');
   const htmlBySrc = new Map<string, HtmlVisual[]>();
   for (const hv of htmlVisuals) {
-    const u = assetUrl(hv.src);
+    const u = htmlViewUrl(hv.src);
+    if (!u) continue;
     const list = htmlBySrc.get(u) ?? [];
     list.push(hv);
     htmlBySrc.set(u, list);
@@ -520,9 +545,13 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       iframe.title = sample.title ?? sample.id;
       iframe.style.opacity = '0';
       iframe.style.transition = 'opacity 120ms ease';
+      const expectedOrigin = parseExpectedOrigin(src);
+      if (expectedOrigin && typeof window !== 'undefined' && expectedOrigin !== window.location.origin) {
+        iframe.sandbox.add('allow-scripts', 'allow-same-origin', 'allow-forms', 'allow-popups', 'allow-popups-to-escape-sandbox');
+      }
       const entry: HtmlPoolEntry = {
         src,
-        expectedOrigin: parseExpectedOrigin(src),
+        expectedOrigin,
         iframe,
         wrapper,
         effectCanvas,
@@ -968,7 +997,8 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     );
     const usedPool = new Set<HtmlPoolEntry>();
     for (const hv of activeHtml) {
-      const src = assetUrl(hv.src);
+      const src = htmlViewUrl(hv.src);
+      if (!src) continue;
       let entry = htmlPool.find(e => !usedPool.has(e) && e.src === src && e.assignedVisualId === hv.id)
         ?? htmlPool.find(e => !usedPool.has(e) && e.src === src);
       if (!entry) continue;
@@ -1460,7 +1490,9 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
 
     const entry = htmlPool.find(item => item.iframe.contentWindow === event.source);
     if (entry) {
-      if (!isAllowedMessageOrigin(event.origin, entry.expectedOrigin, { allowOpaque: true })) {
+      const originOk = isAllowedMessageOrigin(event.origin, entry.expectedOrigin, { allowOpaque: true })
+        || Boolean(allowedProxyOrigin && event.origin === allowedProxyOrigin);
+      if (!originOk) {
         return true;
       }
       switch (msg.type) {
@@ -1501,7 +1533,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
           if (!nav) break;
           const matchingVisual = manifest.visuals.find(v =>
             v.kind === 'html'
-            && assetUrl(v.src) === entry.src
+            && htmlViewUrl(v.src) === entry.src
             && (nav.view === undefined || String(v.view ?? '') === String(nav.view)),
           ) as HtmlVisual | undefined;
           if (matchingVisual) {

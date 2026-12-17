@@ -63,3 +63,7 @@ Add these fields to the English manifest. In the German manifest set `lang` to `
 ```
 
 Validate both files and try `?lang=de`. If only the subtitles change, add [caption tracks](/audio#multi-track-captions-captions) to one manifest.
+
+### Origin boundaries when switching languages
+
+Each localized manifest is evaluated in its own HTTP(S) origin context: relative assets and `kind: "html"` views resolve against the loaded locale manifest URL, and `kind: "html"` views stay restricted to that manifest’s own origin. Switching languages preserves embedding restrictions and never transfers host or parent permissions to a different publisher. If a localized manifest cannot load, the player emits an error and leaves the currently active manifest intact.

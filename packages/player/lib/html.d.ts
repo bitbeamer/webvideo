@@ -2,6 +2,7 @@ import type { Viewport } from './contracts.js';
 export interface PlayerHtmlOptions {
     playerScriptUrl?: string;
     bundleUrl?: string;
+    proxyOrigin?: string;
     description?: string;
     canonicalUrl?: string;
     posterUrl?: string;

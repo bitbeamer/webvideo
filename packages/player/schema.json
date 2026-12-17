@@ -187,7 +187,12 @@
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "kind": { "const": "html" },
-        "src": { "type": "string", "minLength": 1 },
+        "src": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?:[Hh][Tt][Tt][Pp][Ss]?://|(?![A-Za-z][A-Za-z0-9+.-]*:))\\S",
+          "description": "Relative path or HTTP(S) URL for the HTML view; must resolve to an http: or https: URL on the declaring manifest's own origin."
+        },
         "start_ms": { "type": "number", "minimum": 0 },
         "end_ms": { "type": "number", "minimum": 0 },
         "title": { "type": "string" },
@@ -369,7 +374,12 @@
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "kind": { "const": "webvideo" },
-        "src": { "type": "string", "minLength": 1 },
+        "src": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?:[Hh][Tt][Tt][Pp][Ss]?://|(?![A-Za-z][A-Za-z0-9+.-]*:))\\S",
+          "description": "Relative path or HTTP(S) URL for the nested WebVideo manifest; must resolve to an http: or https: URL."
+        },
         "cut": { "type": "string", "minLength": 1 },
         "lang": { "type": "string", "minLength": 2 },
         "segments": {
@@ -930,7 +940,12 @@
       "properties": {
         "lang": { "type": "string", "minLength": 2 },
         "label": { "type": "string", "minLength": 1 },
-        "src": { "type": "string", "minLength": 1 }
+        "src": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?:[Hh][Tt][Tt][Pp][Ss]?://|(?![A-Za-z][A-Za-z0-9+.-]*:))\\S",
+          "description": "Relative path or HTTP(S) URL for the localized manifest; must resolve to an http: or https: URL."
+        }
       }
     },
     "CompanionCue": {

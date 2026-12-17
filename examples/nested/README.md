@@ -21,3 +21,23 @@ npm --prefix site run preview -- --host 0.0.0.0 --port 4173
 ```
 
 Open [the local example](http://localhost:4173/examples/nested/).
+
+## Cross-Origin Nested Composition & Failure Isolation
+
+A `kind: "webvideo"` layer can also reference a child manifest hosted on another HTTPS origin (with CORS enabled on the child manifest and any fetched assets):
+
+```json
+{
+  "id": "partner-demo",
+  "kind": "webvideo",
+  "src": "https://partner.example/demos/card/webvideo.json",
+  "lang": "de",
+  "muted": true,
+  "start_ms": 0,
+  "end_ms": 12000,
+  "box": { "x": 0.62, "y": 0.14, "width": 0.34, "height": 0.34 }
+}
+```
+
+- **Own origin context**: Relative assets and `kind: "html"` views declared by `partner.example` resolve against `https://partner.example/demos/card/webvideo.json` and stay on `partner.example` in a sandboxed iframe—preserving embedding restrictions without transferring the parent or host page’s origin permissions to the child publisher.
+- **Graceful child failure**: If `partner.example` is unreachable, blocked by CORS, or serves an invalid manifest, only that nested layer stays empty; the outer video’s audio, captions, seeking, and remaining layers continue working normally.

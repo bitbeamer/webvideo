@@ -25,6 +25,22 @@ export function localWebVideo(path: string): { rootDir: string; bundlePath: stri
   return undefined;
 }
 
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const RESERVED_ROOT_ROUTES = new Set(['', 'index.html', '404.html', 'player.js', 'embed.js']);
+
+function isScopedRemoteUrl(url: URL, baseUrl: URL): boolean {
+  return (url.protocol === 'http:' || url.protocol === 'https:')
+    && url.origin === baseUrl.origin
+    && url.pathname.startsWith(baseUrl.pathname);
+}
+
+function toLocalProxyPath(url: URL, proxyRootUrl: URL): string | undefined {
+  if (!isScopedRemoteUrl(url, proxyRootUrl)) return undefined;
+  const relPath = url.pathname.slice(proxyRootUrl.pathname.length);
+  if (RESERVED_ROOT_ROUTES.has(relPath)) return url.href;
+  return `/${relPath}${url.search}${url.hash}`;
+}
+
 export function normalizeRemoteWebVideoUrl(rawUrl: string): { baseUrl: string; bundleUrl: string } {
   const { manifest } = webVideoUrls(new URL(rawUrl.trim()));
   return { baseUrl: new URL('./', manifest).href, bundleUrl: manifest.href };
@@ -151,6 +167,7 @@ export async function serveWebVideo(
   const title = parsed.title?.trim() || 'WebVideo';
   const playerHtml = buildWebVideoPlayerHtml(title, viewport, {
     bundleUrl: `./${manifestName}`,
+    proxyOrigin: effectiveBaseUrl?.origin,
     lang: parsed.lang,
     offline: true,
   });
@@ -169,7 +186,13 @@ export async function serveWebVideo(
         return;
       }
       const isHead = req.method === 'HEAD';
-      const wirePathname = (req.url ?? '/').split(/[?#]/)[0] || '/';
+      const rawReqUrl = req.url ?? '/';
+      const qIdx = rawReqUrl.indexOf('?');
+      const hashIdx = rawReqUrl.indexOf('#');
+      const wirePathname = rawReqUrl.split(/[?#]/)[0] || '/';
+      const wireSearch = qIdx >= 0 && (hashIdx < 0 || qIdx < hashIdx)
+        ? rawReqUrl.slice(qIdx, hashIdx >= 0 ? hashIdx : undefined)
+        : '';
       const rawRelPath = wirePathname === '/' ? 'index.html' : wirePathname.replace(/^\/+/, '');
       const decodedSegments: string[] = [];
       const encodedSegments: string[] = [];
@@ -252,14 +275,40 @@ export async function serveWebVideo(
         let upstreamTarget = encodedSegments.join('/');
         if (upstreamTarget.endsWith('/')) upstreamTarget += 'index.html';
         const upstreamUrl = new URL(upstreamTarget, effectiveBaseUrl);
-        if (upstreamUrl.origin !== effectiveBaseUrl.origin || !upstreamUrl.pathname.startsWith(effectiveBaseUrl.pathname)) {
+        if (wireSearch) upstreamUrl.search = wireSearch;
+        if (!isScopedRemoteUrl(upstreamUrl, effectiveBaseUrl)) {
           res.writeHead(403);
           res.end('Forbidden');
           return;
         }
         const headers: Record<string, string> = {};
         if (typeof req.headers.range === 'string') headers.Range = req.headers.range;
-        const upRes = await fetch(upstreamUrl, { method: isHead ? 'HEAD' : 'GET', headers, redirect: 'follow' });
+        const upRes = await fetch(upstreamUrl, {
+          method: isHead ? 'HEAD' : 'GET',
+          headers,
+          redirect: 'manual',
+        });
+        if (REDIRECT_STATUSES.has(upRes.status)) {
+          const location = upRes.headers.get('location');
+          upRes.body?.cancel().catch(() => {});
+          if (location) {
+            let nextUrl: URL | undefined;
+            try {
+              nextUrl = new URL(location, upstreamUrl);
+            } catch {
+              nextUrl = undefined;
+            }
+            const localLocation = nextUrl ? toLocalProxyPath(nextUrl, effectiveBaseUrl) : undefined;
+            if (!localLocation) {
+              res.writeHead(403);
+              res.end('Forbidden');
+              return;
+            }
+            res.writeHead(upRes.status, { Location: localLocation, 'Cache-Control': 'no-cache' });
+            res.end();
+            return;
+          }
+        }
         const upType = upRes.headers.get('content-type');
         const inferredMime = staticMime(decodeURIComponent(upstreamUrl.pathname));
         const contentType = (!upType || upType.startsWith('application/octet-stream')) && inferredMime !== 'application/octet-stream'

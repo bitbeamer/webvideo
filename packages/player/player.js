@@ -1181,6 +1181,87 @@ function parseWebVtt(input) {
 	}
 	return cues;
 }
+// dist/urls.js
+function parsePlaybackQuery(search) {
+	const params = new URLSearchParams(search);
+	const out = {};
+	const chapter = params.get("chapter")?.trim();
+	if (chapter) out.chapter = chapter;
+	const tRaw = params.get("t")?.trim();
+	if (tRaw !== null && tRaw !== void 0 && tRaw !== "") {
+		const tNum = Number(tRaw);
+		if (Number.isFinite(tNum) && tNum >= 0) out.startSec = tNum;
+	}
+	const lang = params.get("lang")?.trim();
+	if (lang) out.lang = lang;
+	const cut = params.get("cut")?.trim();
+	if (cut) out.cut = cut;
+	const panel = params.get("panel")?.trim().toLowerCase();
+	if (panel === "1" || panel === "open" || panel === "true") out.panel = "open";
+	else if (panel === "0" || panel === "closed" || panel === "false") out.panel = "closed";
+	const tab = params.get("tab")?.trim().toLowerCase();
+	if (tab === "all" || tab === "chapters" || tab === "code" || tab === "links") out.tab = tab;
+	const captions = params.get("captions")?.trim().toLowerCase();
+	if (captions === "1" || captions === "on" || captions === "true") out.captions = true;
+	else if (captions === "0" || captions === "off" || captions === "false") out.captions = false;
+	if (params.get("autoplay") === "1" || params.get("autoplay") === "true") out.autoplay = true;
+	if (params.get("muted") === "1" || params.get("muted") === "true") out.muted = true;
+	if (params.get("loop") === "1" || params.get("loop") === "true") out.loop = true;
+	const rateRaw = params.get("rate");
+	if (rateRaw) {
+		const r = Number(rateRaw);
+		if (Number.isFinite(r) && r >= .25 && r <= 4) out.rate = r;
+	}
+	const volRaw = params.get("volume");
+	if (volRaw) {
+		const v = Number(volRaw);
+		if (Number.isFinite(v) && v >= 0 && v <= 1) out.volume = v;
+	}
+	const theme = params.get("theme")?.trim().toLowerCase();
+	if (theme === "dark" || theme === "light") out.theme = theme;
+	const accent = params.get("accent")?.trim();
+	if (accent && /^#?[0-9a-fA-F]{6}$/.test(accent)) out.accent = accent.startsWith("#") ? accent : `#${accent}`;
+	const bg = params.get("background")?.trim();
+	if (bg) out.background = bg;
+	const controls = params.get("controls")?.trim().toLowerCase();
+	if (controls === "hidden" || controls === "0") out.controls = "hidden";
+	if (params.get("embed") === "1" || params.get("embed") === "true") out.embed = true;
+	const url = params.get("url")?.trim();
+	if (url) out.url = url;
+	return out;
+}
+function normalizeHexColor(value) {
+	if (!value) return void 0;
+	const trimmed = value.trim();
+	if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed;
+	if (/^[0-9a-fA-F]{6}$/.test(trimmed)) return `#${trimmed}`;
+}
+/**
+* Resolves a manifest, locale, nested WebVideo, or media reference against `base`
+* and allows only `http:` and `https:` URLs.
+*/
+function resolveHttpUrl(raw, base) {
+	try {
+		const resolved = new URL(raw, base);
+		if (resolved.protocol !== "http:" && resolved.protocol !== "https:") return void 0;
+		return resolved;
+	} catch {
+		return;
+	}
+}
+/**
+* Resolves a `kind: "html"` view URL against the declaring manifest URL and
+* requires it to stay on that manifest's own HTTP(S) origin (or an optional
+* proxy-declared upstream origin when previewing a remote bundle through a
+* local CLI proxy).
+*/
+function resolveSameOriginHtmlUrl(raw, manifestUrl, extraAllowedOrigin) {
+	if (manifestUrl.protocol !== "http:" && manifestUrl.protocol !== "https:" || manifestUrl.origin === "null") return;
+	const resolved = resolveHttpUrl(raw, manifestUrl);
+	if (!resolved) return void 0;
+	if (resolved.origin === manifestUrl.origin) return resolved;
+	if (extraAllowedOrigin && resolved.origin === extraAllowedOrigin) return resolved;
+}
 // dist/effects.js
 function hexToRgba(hex, alpha) {
 	const clean = hex.replace("#", "");
@@ -2008,6 +2089,8 @@ function createWebVideoStage(options) {
 		for (const [reqId, pending] of pendingMeasureVisual.entries()) if (pending.entry === entry) pendingMeasureVisual.delete(reqId);
 	}
 	const assetUrl = (rel) => new URL(rel, manifestUrl).href;
+	const allowedProxyOrigin = options.proxyOrigin && typeof window !== "undefined" && manifestUrl.origin === window.location.origin ? options.proxyOrigin : void 0;
+	const htmlViewUrl = (rel) => resolveSameOriginHtmlUrl(rel, manifestUrl, allowedProxyOrigin)?.href;
 	function createLayerDom(space, wrapperZ, effectZ) {
 		const wrapper = document.createElement("div");
 		wrapper.className = "wv-layer";
@@ -2085,10 +2168,17 @@ function createWebVideoStage(options) {
 	async function loadSubVideo(sub) {
 		const v = sub.visual;
 		try {
-			let childUrl = new URL(v.src, manifestUrl);
+			let childUrl = resolveHttpUrl(v.src, manifestUrl);
+			if (!childUrl) throw new Error(`Unsupported nested WebVideo URL: ${v.src}`);
 			let canonical = assertValidSubVideoNesting(childUrl.href, ancestorUrls, depth + 1, maxDepth);
 			const res = await fetch(childUrl.href);
 			if (!res.ok) throw new Error(`HTTP ${res.status} loading ${childUrl.href}`);
+			if (res.url) {
+				const resolvedFinal = resolveHttpUrl(res.url, childUrl);
+				if (!resolvedFinal) throw new Error(`Unsupported redirected nested WebVideo URL: ${res.url}`);
+				childUrl = resolvedFinal;
+				canonical = assertValidSubVideoNesting(childUrl.href, ancestorUrls, depth + 1, maxDepth);
+			}
 			const data = await res.json();
 			const validationErr = validateWebVideoManifest(data);
 			if (validationErr || !isWebVideoManifest(data)) throw new Error(`Nested manifest "${childUrl.href}" is invalid: ${validationErr ?? "failed validation"}`);
@@ -2096,10 +2186,18 @@ function createWebVideoStage(options) {
 			if (v.lang && childManifest.locales && v.lang.toLowerCase() !== (childManifest.lang ?? "").toLowerCase()) {
 				const loc = childManifest.locales.find((l) => l.lang.toLowerCase() === v.lang.toLowerCase());
 				if (loc) {
-					childUrl = new URL(loc.src, childUrl);
+					const nextChildUrl = resolveHttpUrl(loc.src, childUrl);
+					if (!nextChildUrl) throw new Error(`Unsupported nested locale URL: ${loc.src}`);
+					childUrl = nextChildUrl;
 					canonical = assertValidSubVideoNesting(childUrl.href, ancestorUrls, depth + 1, maxDepth);
 					const locRes = await fetch(childUrl.href);
 					if (!locRes.ok) throw new Error(`HTTP ${locRes.status} loading ${childUrl.href}`);
+					if (locRes.url) {
+						const resolvedLocFinal = resolveHttpUrl(locRes.url, childUrl);
+						if (!resolvedLocFinal) throw new Error(`Unsupported redirected nested locale URL: ${locRes.url}`);
+						childUrl = resolvedLocFinal;
+						canonical = assertValidSubVideoNesting(childUrl.href, ancestorUrls, depth + 1, maxDepth);
+					}
 					const locData = await locRes.json();
 					const locErr = validateWebVideoManifest(locData);
 					if (locErr || !isWebVideoManifest(locData)) throw new Error(`Nested localized manifest "${childUrl.href}" is invalid: ${locErr ?? "failed validation"}`);
@@ -2115,6 +2213,7 @@ function createWebVideoStage(options) {
 			const childStage = createWebVideoStage({
 				manifest: childManifest,
 				manifestUrl: childUrl,
+				proxyOrigin: allowedProxyOrigin,
 				stageEl: sub.subStageEl,
 				ancestorUrls: nextAncestors,
 				depth: depth + 1,
@@ -2224,7 +2323,8 @@ function createWebVideoStage(options) {
 	const htmlVisuals = sortedVisuals.filter((v) => v.kind === "html");
 	const htmlBySrc = /* @__PURE__ */ new Map();
 	for (const hv of htmlVisuals) {
-		const u = assetUrl(hv.src);
+		const u = htmlViewUrl(hv.src);
+		if (!u) continue;
 		const list = htmlBySrc.get(u) ?? [];
 		list.push(hv);
 		htmlBySrc.set(u, list);
@@ -2259,9 +2359,11 @@ function createWebVideoStage(options) {
 			iframe.title = sample.title ?? sample.id;
 			iframe.style.opacity = "0";
 			iframe.style.transition = "opacity 120ms ease";
+			const expectedOrigin = parseExpectedOrigin(src);
+			if (expectedOrigin && typeof window !== "undefined" && expectedOrigin !== window.location.origin) iframe.sandbox.add("allow-scripts", "allow-same-origin", "allow-forms", "allow-popups", "allow-popups-to-escape-sandbox");
 			const entry = {
 				src,
-				expectedOrigin: parseExpectedOrigin(src),
+				expectedOrigin,
 				iframe,
 				wrapper,
 				effectCanvas,
@@ -2658,7 +2760,8 @@ function createWebVideoStage(options) {
 		const activeHtml = manifest.visuals.filter((v) => v.kind === "html" && visualNowMs >= v.start_ms && visualNowMs < v.end_ms);
 		const usedPool = /* @__PURE__ */ new Set();
 		for (const hv of activeHtml) {
-			const src = assetUrl(hv.src);
+			const src = htmlViewUrl(hv.src);
+			if (!src) continue;
 			let entry = htmlPool.find((e) => !usedPool.has(e) && e.src === src && e.assignedVisualId === hv.id) ?? htmlPool.find((e) => !usedPool.has(e) && e.src === src);
 			if (!entry) continue;
 			usedPool.add(entry);
@@ -3026,7 +3129,7 @@ function createWebVideoStage(options) {
 		if (!msg || typeof msg !== "object" || typeof msg.type !== "string") return false;
 		const entry = htmlPool.find((item) => item.iframe.contentWindow === event.source);
 		if (entry) {
-			if (!isAllowedMessageOrigin(event.origin, entry.expectedOrigin, { allowOpaque: true })) return true;
+			if (!(isAllowedMessageOrigin(event.origin, entry.expectedOrigin, { allowOpaque: true }) || Boolean(allowedProxyOrigin && event.origin === allowedProxyOrigin))) return true;
 			switch (msg.type) {
 				case "webvideo:applied":
 					if (!parseViewApplied(msg)) break;
@@ -3053,7 +3156,7 @@ function createWebVideoStage(options) {
 					if (!entry.assignedVisualId || !host.onNavigate) break;
 					const nav = parseViewNavigate(msg);
 					if (!nav) break;
-					const matchingVisual = manifest.visuals.find((v) => v.kind === "html" && assetUrl(v.src) === entry.src && (nav.view === void 0 || String(v.view ?? "") === String(nav.view)));
+					const matchingVisual = manifest.visuals.find((v) => v.kind === "html" && htmlViewUrl(v.src) === entry.src && (nav.view === void 0 || String(v.view ?? "") === String(nav.view)));
 					if (matchingVisual) {
 						let targetMs = matchingVisual.start_ms;
 						if (nav.step !== void 0 && matchingVisual.steps) {
@@ -3809,61 +3912,6 @@ function mountCompanionPanel(host, callbacks) {
 		getActiveChapter
 	};
 }
-// dist/urls.js
-function parsePlaybackQuery(search) {
-	const params = new URLSearchParams(search);
-	const out = {};
-	const chapter = params.get("chapter")?.trim();
-	if (chapter) out.chapter = chapter;
-	const tRaw = params.get("t")?.trim();
-	if (tRaw !== null && tRaw !== void 0 && tRaw !== "") {
-		const tNum = Number(tRaw);
-		if (Number.isFinite(tNum) && tNum >= 0) out.startSec = tNum;
-	}
-	const lang = params.get("lang")?.trim();
-	if (lang) out.lang = lang;
-	const cut = params.get("cut")?.trim();
-	if (cut) out.cut = cut;
-	const panel = params.get("panel")?.trim().toLowerCase();
-	if (panel === "1" || panel === "open" || panel === "true") out.panel = "open";
-	else if (panel === "0" || panel === "closed" || panel === "false") out.panel = "closed";
-	const tab = params.get("tab")?.trim().toLowerCase();
-	if (tab === "all" || tab === "chapters" || tab === "code" || tab === "links") out.tab = tab;
-	const captions = params.get("captions")?.trim().toLowerCase();
-	if (captions === "1" || captions === "on" || captions === "true") out.captions = true;
-	else if (captions === "0" || captions === "off" || captions === "false") out.captions = false;
-	if (params.get("autoplay") === "1" || params.get("autoplay") === "true") out.autoplay = true;
-	if (params.get("muted") === "1" || params.get("muted") === "true") out.muted = true;
-	if (params.get("loop") === "1" || params.get("loop") === "true") out.loop = true;
-	const rateRaw = params.get("rate");
-	if (rateRaw) {
-		const r = Number(rateRaw);
-		if (Number.isFinite(r) && r >= .25 && r <= 4) out.rate = r;
-	}
-	const volRaw = params.get("volume");
-	if (volRaw) {
-		const v = Number(volRaw);
-		if (Number.isFinite(v) && v >= 0 && v <= 1) out.volume = v;
-	}
-	const theme = params.get("theme")?.trim().toLowerCase();
-	if (theme === "dark" || theme === "light") out.theme = theme;
-	const accent = params.get("accent")?.trim();
-	if (accent && /^#?[0-9a-fA-F]{6}$/.test(accent)) out.accent = accent.startsWith("#") ? accent : `#${accent}`;
-	const bg = params.get("background")?.trim();
-	if (bg) out.background = bg;
-	const controls = params.get("controls")?.trim().toLowerCase();
-	if (controls === "hidden" || controls === "0") out.controls = "hidden";
-	if (params.get("embed") === "1" || params.get("embed") === "true") out.embed = true;
-	const url = params.get("url")?.trim();
-	if (url) out.url = url;
-	return out;
-}
-function normalizeHexColor(value) {
-	if (!value) return void 0;
-	const trimmed = value.trim();
-	if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed;
-	if (/^[0-9a-fA-F]{6}$/.test(trimmed)) return `#${trimmed}`;
-}
 // dist/player.js
 const ICONS = {
 	play: "M6 4l13 8-13 8z",
@@ -4034,6 +4082,7 @@ async function mountWebVideoPlayer(root) {
 	if (query.theme) document.documentElement.dataset.theme = query.theme;
 	if (query.background === "transparent") document.documentElement.classList.add("wv-transparent");
 	const initialBundleRaw = query.url || root.dataset.bundle || "./webvideo.json";
+	const proxyOrigin = parseExpectedOrigin(root.dataset.proxyOrigin);
 	let manifestUrl = new URL(initialBundleRaw, location.href);
 	let manifest;
 	let activeLang = query.lang;
@@ -4046,21 +4095,32 @@ async function mountWebVideoPlayer(root) {
 		}, expectedParentOrigin ?? "*");
 	}
 	async function fetchManifest(url) {
+		if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error(`Unsupported manifest URL protocol: ${url.protocol}`);
 		const res = await fetch(url.href);
 		if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url.href}`);
+		const finalUrl = res.url ? resolveHttpUrl(res.url, url) : url;
+		if (!finalUrl) throw new Error(`Unsupported redirected manifest URL: ${res.url}`);
 		const data = await res.json();
 		const validationErr = validateWebVideoManifest(data);
 		if (validationErr || !isWebVideoManifest(data)) throw new Error(`Invalid WebVideo 1.0 manifest: ${validationErr ?? "failed validation"}`);
 		validateVisualParentGraph(data.visuals);
-		return data;
+		return {
+			manifest: data,
+			finalUrl
+		};
 	}
 	try {
-		manifest = await fetchManifest(manifestUrl);
+		const loaded = await fetchManifest(manifestUrl);
+		manifest = loaded.manifest;
+		manifestUrl = loaded.finalUrl;
 		if (activeLang && manifest.locales && activeLang.toLowerCase() !== (manifest.lang ?? "").toLowerCase()) {
 			const targetLocale = manifest.locales.find((l) => l.lang.toLowerCase() === activeLang.toLowerCase());
 			if (targetLocale) {
-				manifestUrl = new URL(targetLocale.src, manifestUrl);
-				manifest = await fetchManifest(manifestUrl);
+				const nextUrl = resolveHttpUrl(targetLocale.src, manifestUrl);
+				if (!nextUrl) throw new Error(`Unsupported locale manifest URL: ${targetLocale.src}`);
+				const nextLoaded = await fetchManifest(nextUrl);
+				manifestUrl = nextLoaded.finalUrl;
+				manifest = nextLoaded.manifest;
 			}
 		}
 	} catch (err) {
@@ -4575,6 +4635,7 @@ async function mountWebVideoPlayer(root) {
 		rootStage = createWebVideoStage({
 			manifest,
 			manifestUrl,
+			proxyOrigin,
 			stageEl,
 			stageGroup,
 			frameGroup,
@@ -4971,12 +5032,18 @@ async function mountWebVideoPlayer(root) {
 	async function switchLocale(lang) {
 		const target = (manifest.locales ?? []).find((l) => l.lang.toLowerCase() === lang.toLowerCase());
 		if (!target) return;
+		const nextUrl = resolveHttpUrl(target.src, manifestUrl);
+		if (!nextUrl) {
+			emitParent("webvideo:error", { message: `Unsupported locale manifest URL: ${target.src}` });
+			return;
+		}
 		const prevChapterId = lastChapterId;
 		const wasPlaying = playing;
 		pause();
 		try {
-			manifestUrl = new URL(target.src, manifestUrl);
-			manifest = await fetchManifest(manifestUrl);
+			const nextLoaded = await fetchManifest(nextUrl);
+			manifestUrl = nextLoaded.finalUrl;
+			manifest = nextLoaded.manifest;
 			activeLang = manifest.lang ?? target.lang;
 			buildLayers();
 			resizeStage();
