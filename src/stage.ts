@@ -86,6 +86,7 @@ interface ActiveAudioSource {
 
 export interface WebVideoStageHost {
   ensureAudioContext: () => AudioContext | undefined;
+  getAudioContext?: () => AudioContext | undefined;
   getDestinationNode: () => AudioNode | undefined;
   getAudioState: () => {
     elapsedMs: number;
@@ -146,7 +147,8 @@ export interface WebVideoStage {
   ) => void;
   stopAllAudio: () => void;
   suspendMedia: () => void;
-  preloadAudio: () => Promise<void>;
+  preloadAudio: (decode?: boolean) => Promise<void>;
+  isAudioReady: () => boolean;
   handleWindowMessage: (event: MessageEvent) => boolean;
   getProjectedSpeechWindows: () => SpeechWindow[];
   resetInteractionPauses: () => void;
@@ -213,6 +215,10 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
   const renderedInteractionIds = new Set<string>();
 
   const audioBufferCache = new Map<string, AudioBuffer>();
+  const failedAudioUrls = new Set<string>();
+  const rawAudioCache = new Map<string, ArrayBuffer>();
+  const pendingAudioFetches = new Map<string, Promise<ArrayBuffer | undefined>>();
+  const pendingAudioDecodes = new Map<string, Promise<void>>();
   const activeAudioSources = new Map<string, ActiveAudioSource>();
   let soundtrackBuffer: AudioBuffer | undefined;
   let soundtrackSource: AudioBufferSourceNode | undefined;
@@ -335,6 +341,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         playSoundtrack: Boolean(v.soundtrack),
         host: {
           ensureAudioContext: host.ensureAudioContext,
+          getAudioContext: host.getAudioContext,
           getDestinationNode: () => {
             const ctx = host.ensureAudioContext();
             const parentDest = host.getDestinationNode();
@@ -1152,30 +1159,75 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     }
   }
 
-  async function preloadAudio(): Promise<void> {
-    const ctx = host.ensureAudioContext();
-    if (!ctx) return;
+  async function fetchRawAudio(url: string): Promise<ArrayBuffer | undefined> {
+    const cached = rawAudioCache.get(url);
+    if (cached) return cached;
+    let pending = pendingAudioFetches.get(url);
+    if (!pending) {
+      pending = fetch(url)
+        .then(res => (res.ok ? res.arrayBuffer() : undefined))
+        .then(arr => {
+          if (arr && !destroyed) rawAudioCache.set(url, arr);
+          return arr;
+        })
+        .catch(() => undefined)
+        .finally(() => { pendingAudioFetches.delete(url); });
+      pendingAudioFetches.set(url, pending);
+    }
+    return pending;
+  }
+
+  function isAudioReady(): boolean {
+    if (typeof AudioContext === 'undefined') return true;
+    for (const clip of manifest.audio ?? []) {
+      const url = assetUrl(clip.src);
+      if (!audioBufferCache.has(url) && !failedAudioUrls.has(url)) return false;
+    }
+    if (playSoundtrack && manifest.soundtrack) {
+      const url = assetUrl(manifest.soundtrack.src);
+      if (!audioBufferCache.has(url) && !failedAudioUrls.has(url)) return false;
+    }
+    for (const sub of subVideos.values()) {
+      if (sub.stage && !sub.stage.isAudioReady()) return false;
+    }
+    return true;
+  }
+
+  async function preloadAudio(decode = false): Promise<void> {
     const urls = new Set<string>();
     for (const clip of manifest.audio ?? []) urls.add(assetUrl(clip.src));
     if (playSoundtrack && manifest.soundtrack) urls.add(assetUrl(manifest.soundtrack.src));
+    const ctx = decode ? host.ensureAudioContext() : host.getAudioContext?.();
     await Promise.all([...urls].map(async url => {
-      if (audioBufferCache.has(url)) return;
-      try {
-        const res = await fetch(url);
-        if (!res.ok) return;
-        const arr = await res.arrayBuffer();
-        const decoded = await ctx.decodeAudioData(arr.slice(0));
-        if (!destroyed) {
-          audioBufferCache.set(url, decoded);
-          if (manifest.soundtrack && assetUrl(manifest.soundtrack.src) === url) {
-            soundtrackBuffer = decoded;
-          }
-        }
-      } catch { /* ignore decode failure */ }
+      if (audioBufferCache.has(url) || failedAudioUrls.has(url)) return;
+      const arr = await fetchRawAudio(url);
+      if (!arr) {
+        if (!destroyed) failedAudioUrls.add(url);
+        return;
+      }
+      if (!ctx || destroyed) return;
+      let decodePromise = pendingAudioDecodes.get(url);
+      if (!decodePromise) {
+        decodePromise = ctx.decodeAudioData(arr.slice(0))
+          .then(decoded => {
+            if (!destroyed) {
+              audioBufferCache.set(url, decoded);
+              if (manifest.soundtrack && assetUrl(manifest.soundtrack.src) === url) {
+                soundtrackBuffer = decoded;
+              }
+            }
+          })
+          .catch(() => {
+            if (!destroyed) failedAudioUrls.add(url);
+          })
+          .finally(() => {
+            pendingAudioDecodes.delete(url);
+          });
+        pendingAudioDecodes.set(url, decodePromise);
+      }
+      await decodePromise;
     }));
-    for (const sub of subVideos.values()) {
-      if (sub.stage) void sub.stage.preloadAudio();
-    }
+    await Promise.all([...subVideos.values()].map(sub => (sub.stage ? sub.stage.preloadAudio(decode) : Promise.resolve())));
   }
 
   function getProjectedSpeechWindows(): SpeechWindow[] {
@@ -1452,6 +1504,10 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     subVideos.clear();
     triggeredPauses.clear();
     renderedInteractionIds.clear();
+    rawAudioCache.clear();
+    failedAudioUrls.clear();
+    pendingAudioFetches.clear();
+    pendingAudioDecodes.clear();
     interactionsHost.innerHTML = '';
     if (!options.stageGroup) stageGroup.remove();
     if (!options.stageEffectsCanvas) stageEffectsCanvas.remove();
@@ -1470,6 +1526,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     stopAllAudio,
     suspendMedia,
     preloadAudio,
+    isAudioReady,
     handleWindowMessage,
     getProjectedSpeechWindows,
     resetInteractionPauses,

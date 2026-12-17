@@ -1802,6 +1802,10 @@ function createWebVideoStage(options) {
 	const triggeredPauses = /* @__PURE__ */ new Set();
 	const renderedInteractionIds = /* @__PURE__ */ new Set();
 	const audioBufferCache = /* @__PURE__ */ new Map();
+	const failedAudioUrls = /* @__PURE__ */ new Set();
+	const rawAudioCache = /* @__PURE__ */ new Map();
+	const pendingAudioFetches = /* @__PURE__ */ new Map();
+	const pendingAudioDecodes = /* @__PURE__ */ new Map();
 	const activeAudioSources = /* @__PURE__ */ new Map();
 	let soundtrackBuffer;
 	let soundtrackSource;
@@ -1917,6 +1921,7 @@ function createWebVideoStage(options) {
 				playSoundtrack: Boolean(v.soundtrack),
 				host: {
 					ensureAudioContext: host.ensureAudioContext,
+					getAudioContext: host.getAudioContext,
 					getDestinationNode: () => {
 						const ctx = host.ensureAudioContext();
 						const parentDest = host.getDestinationNode();
@@ -2614,26 +2619,64 @@ function createWebVideoStage(options) {
 		}
 		for (const sub of subVideos.values()) sub.stage?.suspendMedia();
 	}
-	async function preloadAudio() {
-		const ctx = host.ensureAudioContext();
-		if (!ctx) return;
+	async function fetchRawAudio(url) {
+		const cached = rawAudioCache.get(url);
+		if (cached) return cached;
+		let pending = pendingAudioFetches.get(url);
+		if (!pending) {
+			pending = fetch(url).then((res) => res.ok ? res.arrayBuffer() : void 0).then((arr) => {
+				if (arr && !destroyed) rawAudioCache.set(url, arr);
+				return arr;
+			}).catch(() => void 0).finally(() => {
+				pendingAudioFetches.delete(url);
+			});
+			pendingAudioFetches.set(url, pending);
+		}
+		return pending;
+	}
+	function isAudioReady() {
+		if (typeof AudioContext === "undefined") return true;
+		for (const clip of manifest.audio ?? []) {
+			const url = assetUrl(clip.src);
+			if (!audioBufferCache.has(url) && !failedAudioUrls.has(url)) return false;
+		}
+		if (playSoundtrack && manifest.soundtrack) {
+			const url = assetUrl(manifest.soundtrack.src);
+			if (!audioBufferCache.has(url) && !failedAudioUrls.has(url)) return false;
+		}
+		for (const sub of subVideos.values()) if (sub.stage && !sub.stage.isAudioReady()) return false;
+		return true;
+	}
+	async function preloadAudio(decode = false) {
 		const urls = /* @__PURE__ */ new Set();
 		for (const clip of manifest.audio ?? []) urls.add(assetUrl(clip.src));
 		if (playSoundtrack && manifest.soundtrack) urls.add(assetUrl(manifest.soundtrack.src));
+		const ctx = decode ? host.ensureAudioContext() : host.getAudioContext?.();
 		await Promise.all([...urls].map(async (url) => {
-			if (audioBufferCache.has(url)) return;
-			try {
-				const res = await fetch(url);
-				if (!res.ok) return;
-				const arr = await res.arrayBuffer();
-				const decoded = await ctx.decodeAudioData(arr.slice(0));
-				if (!destroyed) {
-					audioBufferCache.set(url, decoded);
-					if (manifest.soundtrack && assetUrl(manifest.soundtrack.src) === url) soundtrackBuffer = decoded;
-				}
-			} catch {}
+			if (audioBufferCache.has(url) || failedAudioUrls.has(url)) return;
+			const arr = await fetchRawAudio(url);
+			if (!arr) {
+				if (!destroyed) failedAudioUrls.add(url);
+				return;
+			}
+			if (!ctx || destroyed) return;
+			let decodePromise = pendingAudioDecodes.get(url);
+			if (!decodePromise) {
+				decodePromise = ctx.decodeAudioData(arr.slice(0)).then((decoded) => {
+					if (!destroyed) {
+						audioBufferCache.set(url, decoded);
+						if (manifest.soundtrack && assetUrl(manifest.soundtrack.src) === url) soundtrackBuffer = decoded;
+					}
+				}).catch(() => {
+					if (!destroyed) failedAudioUrls.add(url);
+				}).finally(() => {
+					pendingAudioDecodes.delete(url);
+				});
+				pendingAudioDecodes.set(url, decodePromise);
+			}
+			await decodePromise;
 		}));
-		for (const sub of subVideos.values()) if (sub.stage) sub.stage.preloadAudio();
+		await Promise.all([...subVideos.values()].map((sub) => sub.stage ? sub.stage.preloadAudio(decode) : Promise.resolve()));
 	}
 	function getProjectedSpeechWindows() {
 		const out = [];
@@ -2837,6 +2880,10 @@ function createWebVideoStage(options) {
 		subVideos.clear();
 		triggeredPauses.clear();
 		renderedInteractionIds.clear();
+		rawAudioCache.clear();
+		failedAudioUrls.clear();
+		pendingAudioFetches.clear();
+		pendingAudioDecodes.clear();
 		interactionsHost.innerHTML = "";
 		if (!options.stageGroup) stageGroup.remove();
 		if (!options.stageEffectsCanvas) stageEffectsCanvas.remove();
@@ -2854,6 +2901,7 @@ function createWebVideoStage(options) {
 		stopAllAudio,
 		suspendMedia,
 		preloadAudio,
+		isAudioReady,
 		handleWindowMessage,
 		getProjectedSpeechWindows,
 		resetInteractionPauses,
@@ -4020,6 +4068,7 @@ async function mountWebVideoPlayer(root) {
 		themeSelect.value = prefs.theme;
 	}
 	let playing = false;
+	let waitingForAudio = false;
 	let elapsedMs = 0;
 	let playbackRate = query.rate ?? prefs.rate ?? 1;
 	let muted = query.muted ?? false;
@@ -4042,6 +4091,7 @@ async function mountWebVideoPlayer(root) {
 	let lastChapterId;
 	let rafId = 0;
 	let lastTickTs = 0;
+	let playSessionId = 0;
 	let rootStage;
 	rateSelect.value = String(playbackRate);
 	volumeInput.value = String(volume);
@@ -4066,7 +4116,7 @@ async function mountWebVideoPlayer(root) {
 		rootStage?.stopAllAudio();
 	}
 	function syncAudio(nowMs, forceRestart = false) {
-		if (!playing) {
+		if (!playing || waitingForAudio) {
 			stopAllAudio();
 			return;
 		}
@@ -4294,13 +4344,14 @@ async function mountWebVideoPlayer(root) {
 			playSoundtrack: true,
 			host: {
 				ensureAudioContext,
+				getAudioContext: () => audioCtx,
 				getDestinationNode: () => {
 					ensureAudioContext();
 					return masterGain;
 				},
 				getAudioState: () => ({
 					elapsedMs,
-					playing,
+					playing: playing && !waitingForAudio,
 					rate: playbackRate,
 					muted,
 					volume,
@@ -4475,13 +4526,14 @@ async function mountWebVideoPlayer(root) {
 		const lastCutEnd = activeCutIntervals.length > 0 ? activeCutIntervals[activeCutIntervals.length - 1].endMs : manifest.duration_ms;
 		const endBoundary = Math.min(manifest.duration_ms, lastCutEnd);
 		const visualNowMs = nowMs >= endBoundary ? Math.max(0, endBoundary - 1) : nowMs;
-		const wasPlaying = playing;
-		rootStage?.renderFrame(visualNowMs, isSeek, playing, playbackRate, muted, volume);
+		const mediaPlaying = playing && !waitingForAudio;
+		const wasPlaying = mediaPlaying;
+		rootStage?.renderFrame(visualNowMs, isSeek, mediaPlaying, playbackRate, muted, volume);
 		if (wasPlaying && !playing) return;
 		renderCaptions(nowMs);
 		scrubber.update(nowMs, manifest.duration_ms, manifest.chapters);
-		companion.setActiveTime(nowMs, playing);
-		syncCompanionCues(nowMs, isSeek);
+		companion.setActiveTime(nowMs, mediaPlaying);
+		if (!waitingForAudio) syncCompanionCues(nowMs, isSeek);
 		timeLabel.textContent = `${formatTimeMs(nowMs)} / ${formatTimeMs(manifest.duration_ms)}`;
 		const chs = manifest.chapters ?? [];
 		const ch = companion.getActiveChapter();
@@ -4580,22 +4632,33 @@ async function mountWebVideoPlayer(root) {
 			rootStage?.resetInteractionPauses();
 			triggeredCompanionCues.clear();
 		}
+		const session = ++playSessionId;
 		lastCompanionPlayMs = void 0;
 		playing = true;
 		posterImg.hidden = true;
 		heroBtn.hidden = true;
 		playBtn.classList.add("alt");
 		playBtn.setAttribute("aria-label", "Pause");
-		lastTickTs = performance.now();
 		ensureAudioContext();
-		syncAudio(elapsedMs, true);
-		renderFrame(elapsedMs, false);
-		emitState("playing");
-		resetIdleTimer();
-		cancelAnimationFrame(rafId);
-		rafId = requestAnimationFrame(tick);
+		const startPlaybackLoop = () => {
+			if (!playing || session !== playSessionId) return;
+			waitingForAudio = false;
+			lastTickTs = performance.now();
+			syncAudio(elapsedMs, true);
+			renderFrame(elapsedMs, false);
+			emitState("playing");
+			resetIdleTimer();
+			cancelAnimationFrame(rafId);
+			rafId = requestAnimationFrame(tick);
+		};
+		if (rootStage && !rootStage.isAudioReady()) {
+			waitingForAudio = true;
+			rootStage.preloadAudio(true).then(startPlaybackLoop);
+		} else startPlaybackLoop();
 	}
 	function pause() {
+		playSessionId++;
+		waitingForAudio = false;
 		playing = false;
 		lastCompanionPlayMs = void 0;
 		playBtn.classList.remove("alt");
