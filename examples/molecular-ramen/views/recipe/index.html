@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Recipe card</title>
+<style>
+  @font-face { font-family: "Instrument Serif"; src: url("../../assets/fonts/instrument-serif.woff2") format("woff2"); font-style: normal; }
+  @font-face { font-family: "Instrument Serif"; src: url("../../assets/fonts/instrument-serif-italic.woff2") format("woff2"); font-style: italic; }
+  @font-face { font-family: "Inter"; src: url("../../assets/fonts/inter.woff2") format("woff2"); font-weight: 400 800; }
+  :root { --u: min(1vw, 1.7778vh); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; color: #fff6ea; }
+  .card {
+    position: absolute; left: calc(var(--u) * 4.5); top: 50%; width: calc(var(--u) * 37); max-height: 88%;
+    transform: translateY(-50%);
+    padding: calc(var(--u) * 2.6) calc(var(--u) * 2.8) calc(var(--u) * 2.2);
+    background: linear-gradient(160deg, rgba(24, 18, 13, .86), rgba(12, 9, 7, .9));
+    border: 1px solid rgba(255, 214, 160, .22); border-radius: calc(var(--u) * 1.2);
+    box-shadow: 0 30px 80px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 236, 210, .08);
+    backdrop-filter: blur(14px);
+    will-change: opacity, transform, filter;
+  }
+  .kicker { font: 600 calc(var(--u) * .78)/1 Inter, system-ui, sans-serif; letter-spacing: .34em; text-transform: uppercase; color: #ffc978; }
+  h1 { margin: calc(var(--u) * 1) 0 calc(var(--u) * .3); font: italic 400 calc(var(--u) * 4.6)/.95 "Instrument Serif", Georgia, serif; letter-spacing: -.005em; }
+  .meta { display: flex; gap: calc(var(--u) * .9); font: 500 calc(var(--u) * .78)/1 Inter, system-ui, sans-serif; letter-spacing: .16em; text-transform: uppercase; color: rgba(255, 236, 210, .7); }
+  .rule { height: 1px; margin: calc(var(--u) * 1.5) 0 calc(var(--u) * 1.3); background: linear-gradient(90deg, rgba(255, 214, 160, .7), rgba(255, 214, 160, .05)); transform-origin: left; }
+  h2 { margin: 0 0 calc(var(--u) * .7); font: 700 calc(var(--u) * .74)/1 Inter, system-ui, sans-serif; letter-spacing: .3em; text-transform: uppercase; color: rgba(255, 214, 160, .9); }
+  ul, ol { margin: 0 0 calc(var(--u) * 1.4); padding: 0; list-style: none; }
+  li { font: 400 calc(var(--u) * 1.08)/1.42 Inter, system-ui, sans-serif; color: rgba(255, 246, 234, .92); will-change: opacity, transform; }
+  ul li { display: flex; justify-content: space-between; gap: calc(var(--u) * 1.2); border-bottom: 1px dotted rgba(255, 214, 160, .16); padding: calc(var(--u) * .28) 0; }
+  ul li b { font-weight: 500; }
+  .meta .dot { color: #ffc978; }
+  ul li span { color: rgba(255, 236, 210, .82); text-align: right; white-space: nowrap; }
+  ol { counter-reset: s; }
+  ol li { position: relative; padding-left: calc(var(--u) * 2.1); margin-bottom: calc(var(--u) * .45); }
+  ol li::before { counter-increment: s; content: counter(s); position: absolute; left: 0; top: .05em; font: italic 400 calc(var(--u) * 1.5)/1 "Instrument Serif", Georgia, serif; color: #ffc978; }
+  .sign { margin-top: calc(var(--u) * .4); font: italic 400 calc(var(--u) * 1.5)/1 "Instrument Serif", Georgia, serif; color: rgba(255, 236, 210, .78); }
+  ::selection { background: rgba(255, 201, 120, .35); }
+</style>
+</head>
+<body>
+<div class="card" id="card"></div>
+<script src="../../assets/data/recipes.js"></script>
+<script>
+(() => {
+  const R = window.RAMEN_RECIPES;
+  const card = document.getElementById('card');
+  const clamp01 = v => Math.max(0, Math.min(1, v));
+  const ease = p => 1 - Math.pow(1 - p, 3);
+  let current = null, items = [], rule = null;
+
+  function mount(key) {
+    if (key === current) return;
+    current = key;
+    const r = R[key];
+    card.innerHTML = `
+      <div class="kicker">${r.kicker}</div>
+      <h1>${r.title}</h1>
+      <div class="meta">${r.meta.map(m => `<span>${m}</span>`).join('<span class="dot">·</span>')}</div>
+      <div class="rule"></div>
+      <h2>Ingredients</h2>
+      <ul>${r.ingredients.map(([a, b]) => `<li><b>${a}</b><span>${b}</span></li>`).join('')}</ul>
+      <h2>Method</h2>
+      <ol>${r.method.map(s => `<li>${s}</li>`).join('')}</ol>
+      <div class="sign">Itadakimasu.</div>`;
+    items = [...card.querySelectorAll('li, h2, .sign')];
+    rule = card.querySelector('.rule');
+  }
+
+  // deterministic reveal from the master clock: card, then rule, then lines in sequence; it stays up afterwards
+  function render(ms) {
+    if (!current) return;
+    const t = ms - R[current].revealAt;
+    const pc = ease(clamp01(t / 700));
+    card.style.opacity = String(pc);
+    card.style.transform = `translateY(calc(-50% + ${(1 - pc) * 24}px))`;
+    card.style.filter = pc < 1 ? `blur(${(1 - pc) * 8}px)` : 'none';
+    rule.style.transform = `scaleX(${ease(clamp01((t - 350) / 700))})`;
+    items.forEach((el, i) => {
+      const p = ease(clamp01((t - 500 - i * 70) / 420));
+      el.style.opacity = String(p);
+      el.style.transform = `translateX(${(1 - p) * -10}px)`;
+    });
+  }
+
+  let last = 0;
+  window.addEventListener('message', e => {
+    const m = e.data;
+    if (!m || typeof m !== 'object' || m.type !== 'webvideo:step') return;
+    mount(String(m.step));
+    last = Number(m.elapsedMs) || 0;
+    render(last);
+    window.parent.postMessage({ type: 'webvideo:applied', view: m.view, step: m.step }, '*');
+  });
+  window.addEventListener('keydown', e => {
+    if (['Space', 'BracketLeft', 'BracketRight', 'KeyT', 'KeyF', 'Slash'].includes(e.code)) window.parent.postMessage({ type: 'webvideo:key', key: e.key, code: e.code }, '*');
+  });
+  window.addEventListener('resize', () => render(last));
+  document.fonts.ready.then(() => window.parent.postMessage({ type: 'webvideo:applied', view: 'recipe', step: current ?? 0 }, '*'));
+})();
+</script>
+</body>
+</html>

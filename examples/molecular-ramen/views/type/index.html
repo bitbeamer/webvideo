@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Word-timed typography</title>
+<style>
+  @font-face { font-family: "Instrument Serif"; src: url("../../assets/fonts/instrument-serif.woff2") format("woff2"); font-style: normal; }
+  @font-face { font-family: "Instrument Serif"; src: url("../../assets/fonts/instrument-serif-italic.woff2") format("woff2"); font-style: italic; }
+  @font-face { font-family: "Inter"; src: url("../../assets/fonts/inter.woff2") format("woff2"); font-weight: 400 800; }
+  :root { --u: min(1vw, 1.7778vh); --accent: #ffc978; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; color: #fff8ee; pointer-events: none; }
+
+  /* spoken phrase, revealed word by word on Whisper timestamps */
+  .phrase {
+    position: absolute; left: calc(var(--u) * 4.5); bottom: calc(var(--u) * 4.6); width: calc(var(--u) * 27); text-wrap: balance;
+    font: 400 calc(var(--u) * 2.7)/1.12 "Instrument Serif", Georgia, serif; letter-spacing: .01em;
+    text-shadow: 0 2px 22px rgba(0,0,0,.65), 0 0 2px rgba(0,0,0,.4);
+  }
+  .phrase.right { left: auto; right: calc(var(--u) * 5.5); text-align: right; }
+  .w { display: inline-block; will-change: transform, opacity, filter; }
+  .w.on { color: var(--accent); }
+
+  /* big editorial moments */
+  .big { position: absolute; text-align: center; white-space: nowrap; will-change: transform, opacity, filter, letter-spacing; }
+  .big::before { content: ""; position: absolute; inset: -38% -14%; z-index: -1; background: radial-gradient(closest-side, rgba(8, 6, 4, .55), rgba(8, 6, 4, .28) 55%, transparent); }
+  .big .k { display: block; font: 600 calc(var(--u) * 0.95)/1 Inter, system-ui, sans-serif; letter-spacing: .42em; text-transform: uppercase; color: rgba(255, 236, 210, .88); margin-bottom: calc(var(--u) * 1.4); text-shadow: 0 1px 10px rgba(0,0,0,.9); }
+  .big .t { display: block; font: italic 400 calc(var(--u) * 9.5)/.9 "Instrument Serif", Georgia, serif; text-shadow: 0 4px 40px rgba(0,0,0,.75), 0 2px 10px rgba(0,0,0,.6), 0 0 2px rgba(0,0,0,.5); }
+  .big.title .t { font-style: normal; font-size: calc(var(--u) * 8.4); letter-spacing: -.01em; }
+  .big.name .t { font-size: calc(var(--u) * 7.2); }
+  .big .s { display: block; margin-top: calc(var(--u) * 1.6); font: 600 calc(var(--u) * 1.1)/1.4 Inter, system-ui, sans-serif; letter-spacing: .28em; text-transform: uppercase; color: #ffe3b8; text-shadow: 0 1px 3px rgba(0,0,0,.95), 0 0 18px rgba(0,0,0,.85); }
+  .rule { display: block; height: 1px; margin: calc(var(--u) * 1.6) auto 0; background: linear-gradient(90deg, transparent, rgba(255, 220, 170, .9), transparent); }
+
+  /* ingredient call-outs with leader lines */
+  svg#leaders { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .label { position: absolute; transform: translateY(-50%); white-space: nowrap; }
+  .label .n { font: italic 400 calc(var(--u) * 2.1)/1 "Instrument Serif", Georgia, serif; text-shadow: 0 2px 14px rgba(0,0,0,.8); }
+  .label .d { display: block; margin-top: calc(var(--u) * .5); font: 600 calc(var(--u) * .78)/1 Inter, system-ui, sans-serif; letter-spacing: .26em; text-transform: uppercase; color: rgba(255, 236, 210, .8); text-shadow: 0 1px 8px rgba(0,0,0,.9); }
+  .label.left { text-align: right; transform: translate(-100%, -50%); }
+</style>
+</head>
+<body>
+<svg id="leaders"></svg>
+<div id="root"></div>
+<script src="../../assets/data/type.js"></script>
+<script>
+(() => {
+  const D = window.RAMEN_TYPE;
+  const root = document.getElementById('root');
+  const svg = document.getElementById('leaders');
+  const NS = 'http://www.w3.org/2000/svg';
+  const clamp01 = v => Math.max(0, Math.min(1, v));
+  const easeOut = p => 1 - Math.pow(1 - p, 3);
+  const easeInOut = p => p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+
+  // build DOM once; per-frame updates only touch style
+  const phrases = D.phrases.map(ph => {
+    const el = document.createElement('div');
+    el.className = 'phrase' + (ph.align === 'right' ? ' right' : '');
+    const words = [];
+    let group = null;
+    ph.words.forEach((w, i) => {
+      // keep short function words glued to the next word so lines never end on "a" or "the"
+      if (!group) { group = document.createElement('span'); group.style.whiteSpace = 'nowrap'; el.appendChild(group); }
+      const s = document.createElement('span');
+      s.className = 'w';
+      s.textContent = w.text;
+      group.appendChild(s);
+      words.push({ ...w, el: s });
+      const glue = /^(a|an|the|of|and|to|in|on|one|it's|that's)$/i.test(w.text) && i < ph.words.length - 1;
+      if (glue) { group.appendChild(document.createTextNode('\u00a0')); return; }
+      group = null;
+      if (i < ph.words.length - 1) el.appendChild(document.createTextNode(' '));
+    });
+    root.appendChild(el);
+    return { ...ph, el, words };
+  });
+  const bigs = D.bigs.map(b => {
+    const el = document.createElement('div');
+    el.className = 'big ' + (b.style || '');
+    el.style.left = (b.x * 100) + '%';
+    el.style.top = (b.y * 100) + '%';
+    el.innerHTML = (b.kicker ? `<span class="k">${b.kicker}</span>` : '') + `<span class="t">${b.text}</span>` + (b.rule ? '<span class="rule"></span>' : '') + (b.sub ? `<span class="s">${b.sub}</span>` : '');
+    root.appendChild(el);
+    return { ...b, el, rule: el.querySelector('.rule') };
+  });
+  const labels = D.labels.map(l => {
+    const el = document.createElement('div');
+    el.className = 'label' + (l.side === 'left' ? ' left' : '');
+    el.innerHTML = `<span class="n">${l.name}</span><span class="d">${l.desc}</span>`;
+    el.style.left = (l.lx * 100) + '%';
+    el.style.top = (l.ly * 100) + '%';
+    root.appendChild(el);
+    const line = document.createElementNS(NS, 'polyline');
+    line.setAttribute('fill', 'none');
+    line.setAttribute('stroke', 'rgba(255, 228, 190, 0.85)');
+    line.setAttribute('stroke-width', '1.2');
+    const dot = document.createElementNS(NS, 'circle');
+    dot.setAttribute('r', '3.2');
+    dot.setAttribute('fill', '#ffc978');
+    svg.append(line, dot);
+    return { ...l, el, line, dot };
+  });
+
+  function render(ms) {
+    const W = innerWidth, H = innerHeight;
+    for (const ph of phrases) {
+      const fadeOut = clamp01((ms - ph.end - 450) / 450);
+      const visible = ms >= ph.start - 50 && fadeOut < 1;
+      ph.el.style.display = visible ? '' : 'none';
+      if (!visible) continue;
+      ph.el.style.opacity = String(1 - fadeOut);
+      for (const w of ph.words) {
+        const p = easeOut(clamp01((ms - w.start + 40) / 260));
+        w.el.style.opacity = String(p);
+        w.el.style.transform = `translateY(${(1 - p) * 0.55}em)`;
+        w.el.style.filter = p < 1 ? `blur(${(1 - p) * 6}px)` : 'none';
+        w.el.classList.toggle('on', ms >= w.start - 30 && ms < w.end + 120);
+      }
+    }
+    for (const b of bigs) {
+      const pin = clamp01((ms - b.start) / (b.in || 700));
+      const pout = clamp01((ms - (b.end - (b.out || 600))) / (b.out || 600));
+      const visible = ms >= b.start && ms < b.end;
+      b.el.style.display = visible ? '' : 'none';
+      if (!visible) continue;
+      const e = easeOut(pin);
+      const drift = (ms - b.start) / (b.end - b.start);
+      b.el.style.opacity = String(e * (1 - easeInOut(pout)));
+      b.el.style.filter = `blur(${(1 - e) * 8 + pout * 8}px)`;
+      b.el.style.transform = `translate(-50%, -50%) scale(${0.94 + 0.06 * e + 0.035 * drift})`;
+      b.el.style.letterSpacing = `${(1 - e) * 0.12}em`;
+      if (b.rule) b.rule.style.width = (easeOut(clamp01((ms - b.start - 250) / 900)) * 60) + '%';
+    }
+    for (const l of labels) {
+      const visible = ms >= l.start && ms < l.end;
+      l.el.style.display = visible ? '' : 'none';
+      l.line.style.display = l.dot.style.display = visible ? '' : 'none';
+      if (!visible) continue;
+      const pl = easeOut(clamp01((ms - l.start) / 520));
+      const po = clamp01((ms - (l.end - 400)) / 400);
+      const ax = l.ax * W, ay = l.ay * H, ex = l.lx * W, ey = l.ly * H;
+      const kx = ex + (l.side === 'left' ? 1 : -1) * 0, mx = ax + (kx - ax) * 0.55;
+      const pts = [[ax, ay], [mx, ey], [ex + (l.side === 'left' ? 8 : -8), ey]];
+      const total = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]) + Math.abs(pts[2][0] - pts[1][0]);
+      l.line.setAttribute('points', pts.map(p => p.join(',')).join(' '));
+      l.line.style.strokeDasharray = `${total}`;
+      l.line.style.strokeDashoffset = `${total * (1 - pl)}`;
+      l.line.style.opacity = l.dot.style.opacity = String(1 - po);
+      l.dot.setAttribute('cx', ax); l.dot.setAttribute('cy', ay);
+      const pt = easeOut(clamp01((ms - l.start - 280) / 420));
+      l.el.style.opacity = String(pt * (1 - po));
+      l.el.style.marginLeft = `${(1 - pt) * (l.side === 'left' ? 12 : -12)}px`;
+    }
+  }
+
+  let last = 0;
+  window.addEventListener('message', e => {
+    const m = e.data;
+    if (!m || typeof m !== 'object') return;
+    if (m.type === 'webvideo:step') {
+      last = Number(m.elapsedMs) || 0;
+      render(last);
+      window.parent.postMessage({ type: 'webvideo:applied', view: m.view, step: m.step }, '*');
+    }
+  });
+  window.addEventListener('resize', () => render(last));
+  document.fonts.ready.then(() => { render(last); window.parent.postMessage({ type: 'webvideo:applied', view: 'type', step: 0 }, '*'); });
+})();
+</script>
+</body>
+</html>

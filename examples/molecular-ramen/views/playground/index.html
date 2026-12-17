@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Play with your food</title>
+<style>
+  @font-face { font-family: "Inter"; src: url("../../assets/fonts/inter.woff2") format("woff2"); font-weight: 400 800; }
+  @font-face { font-family: "Instrument Serif"; src: url("../../assets/fonts/instrument-serif-italic.woff2") format("woff2"); font-style: italic; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+  canvas.dragging { cursor: grabbing; }
+  .hint {
+    position: fixed; left: 50%; top: 5.5%; transform: translateX(-50%);
+    font: italic 400 clamp(18px, 2.6vw, 34px)/1 "Instrument Serif", Georgia, serif;
+    color: #fff7ea; text-shadow: 0 2px 18px rgba(0,0,0,.7); letter-spacing: .2px;
+    pointer-events: none; opacity: 0; transition: opacity .5s ease; white-space: nowrap;
+  }
+  .hint small { display: block; margin-top: 8px; text-align: center; font: 600 clamp(9px, .9vw, 11px)/1 Inter, system-ui, sans-serif; letter-spacing: 2.4px; text-transform: uppercase; color: rgba(255, 236, 210, .72); font-style: normal; }
+  body.live .hint { opacity: 1; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="hint">Go on, play with your food.<small>Drag &amp; flick the toppings</small></div>
+<script src="./matter.min.js"></script>
+<script src="../../assets/data/scene.js"></script>
+<script>
+(() => {
+  const { Engine, Bodies, Body, Composite, Events, Vector } = Matter;
+  const S = window.RAMEN_SCENE;
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const images = new Map();
+  const load = src => {
+    if (images.has(src)) return images.get(src);
+    const img = new Image();
+    const p = new Promise(res => { img.onload = () => res(img); img.onerror = () => res(img); });
+    img.src = '../../' + src;
+    images.set(src, p);
+    return p;
+  };
+
+  let W = 1280, H = 720, dpr = 1;
+  let variant = null;
+  let engine = null;
+  let bodies = [];
+  let ripples = [];
+  let playing = true;
+  let live = false;
+  let prevFrameAt = 0;
+  let drag = null;
+  let dirty = false;
+
+  // Stage coordinates: x in 0..1 of width, y in 0..1 of height. Physics runs in pixels of a 1280x720 reference.
+  const REF_W = 1280, REF_H = 720;
+  const toRef = (x, y) => ({ x: x * REF_W, y: y * REF_H });
+
+  // --- audio: real recorded plop, pitched per drop; follows the player's mute state ---
+  let actx = null, plopBuf = null, master = null, muted = false;
+  function ensureAudio() {
+    // called synchronously from the gesture; decoding continues in the background
+    if (!actx) {
+      actx = new (window.AudioContext || window.webkitAudioContext)();
+      master = actx.createGain();
+      master.gain.value = muted ? 0 : 1;
+      master.connect(actx.destination);
+      fetch('../../assets/audio/sfx-plop.m4a')
+        .then(res => res.arrayBuffer())
+        .then(buf => actx.decodeAudioData(buf))
+        .then(decoded => { plopBuf = decoded; })
+        .catch(() => {});
+    }
+    if (actx.state === 'suspended') actx.resume().catch(() => {});
+  }
+  function setMuted(value) {
+    muted = value;
+    if (master) master.gain.value = muted ? 0 : 1;
+  }
+  function plop(strength) {
+    if (!actx || !plopBuf || muted) return;
+    const src = actx.createBufferSource();
+    src.buffer = plopBuf;
+    src.playbackRate.value = 0.8 + Math.random() * 0.5;
+    const g = actx.createGain();
+    g.gain.value = Math.min(1, 0.25 + strength * 0.75);
+    src.connect(g).connect(master);
+    src.start();
+  }
+
+  function build(name) {
+    variant = name;
+    const v = S.variants[name];
+    engine = Engine.create({ gravity: { x: 0, y: 0, scale: 0 } });
+    // circular broth wall from short static segments
+    const wall = S.wall, c = toRef(wall.cx, wall.cy), R = wall.r * REF_H;
+    const segs = 48, walls = [];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      walls.push(Bodies.rectangle(c.x + Math.cos(a) * (R + 20), c.y + Math.sin(a) * (R + 20), (2 * Math.PI * (R + 20)) / segs + 6, 40, { isStatic: true, angle: a + Math.PI / 2, restitution: 0.4 }));
+    }
+    Composite.add(engine.world, walls);
+    bodies = v.items.map(it => {
+      const p = toRef(it.x, it.y);
+      const b = Bodies.circle(p.x, p.y, it.r * REF_H, { frictionAir: 0.075, restitution: 0.35, friction: 0.05, density: 0.0016 });
+      Body.setAngle(b, (it.rot * Math.PI) / 180);
+      b.plugin.item = it;
+      b.plugin.phase = Math.random() * Math.PI * 2;
+      b.plugin.lift = 0;
+      return b;
+    });
+    Composite.add(engine.world, bodies);
+    Events.on(engine, 'collisionStart', e => {
+      for (const pair of e.pairs) {
+        const sp = Vector.magnitude(Vector.sub(pair.bodyA.velocity, pair.bodyB.velocity));
+        if (sp > 2.2) {
+          const at = pair.collision.supports[0] || pair.bodyA.position;
+          ripples.push({ x: at.x, y: at.y, t: 0, s: Math.min(1, sp / 12) });
+          if (sp > 4) plop(Math.min(1, sp / 14) * 0.6);
+        }
+      }
+    });
+    [S.table, S.bowl, v.broth, v.noodles, ...v.items, ...(v.overlays || [])].forEach(l => load(l.src));
+  }
+
+  function resetToBaked() {
+    if (!variant) return;
+    build(variant);
+    ripples = [];
+  }
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth || 1280; H = window.innerHeight || 720;
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+  }
+
+  // resolve image objects synchronously once loaded
+  const ready = new Map();
+  function img(src) {
+    if (ready.has(src)) return ready.get(src);
+    load(src).then(i => ready.set(src, i));
+    return null;
+  }
+
+  function drawBox(src, box, opacity = 1) {
+    const i = img(src); if (!i) return;
+    ctx.globalAlpha = opacity;
+    ctx.drawImage(i, box.x * W, box.y * H, box.width * W, box.height * H);
+    ctx.globalAlpha = 1;
+  }
+
+  function frame(ts) {
+    const dt = prevFrameAt ? Math.min(32, ts - prevFrameAt) : 16;
+    prevFrameAt = ts;
+    if (live && engine) {
+      Engine.update(engine, dt);
+      // keep every topping floating on the broth: clamp centres inside the liquid disc
+      const c = toRef(S.wall.cx, S.wall.cy), R = S.wall.r * REF_H;
+      for (const b of bodies) {
+        if (drag && drag.body === b) continue;
+        const max = R - b.circleRadius * 0.85;
+        const dx = b.position.x - c.x, dy = b.position.y - c.y, d = Math.hypot(dx, dy);
+        if (d > max) {
+          Body.setPosition(b, { x: c.x + (dx / d) * max, y: c.y + (dy / d) * max });
+          const radial = (b.velocity.x * dx + b.velocity.y * dy) / d;
+          if (radial > 0) Body.setVelocity(b, { x: b.velocity.x - (dx / d) * radial * 1.4, y: b.velocity.y - (dy / d) * radial * 1.4 });
+        }
+      }
+    }
+    render(ts / 1000);
+    requestAnimationFrame(frame);
+  }
+
+  function render(t) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    if (!variant) return;
+    const v = S.variants[variant];
+    drawBox(S.table.src, S.table.box);
+    drawBox(S.bowl.src, S.bowl.box);
+    drawBox(v.broth.src, v.broth.box);
+    // ripples sit on the broth surface, under the toppings
+    const sx = W / REF_W, sy = H / REF_H;
+    ripples = ripples.filter(r => (r.t += 0.016) < 1);
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(S.wall.cx * W, S.wall.cy * H, S.wall.r * H * 1.04 * (W / REF_W) / (H / REF_H), S.wall.r * H * 1.04, 0, 0, Math.PI * 2);
+    ctx.clip();
+    for (const r of ripples) {
+      // three soft concentric rings that spread and fade like a disturbed liquid surface
+      for (let k = 0; k < 3; k++) {
+        const tk = r.t - k * 0.14;
+        if (tk <= 0) continue;
+        const rad = 6 + tk * 58 * r.s;
+        const a = 0.32 * Math.pow(1 - Math.min(1, tk), 2) * r.s * (1 - k * 0.28);
+        ctx.beginPath();
+        ctx.ellipse(r.x * sx, r.y * sy, rad * sx, rad * sy, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(255, 248, 232, ${a})`;
+        ctx.lineWidth = 3.2 * (1 - tk) + 0.8;
+        ctx.shadowColor = `rgba(255, 248, 232, ${a})`;
+        ctx.shadowBlur = 6;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(r.x * sx + 1.5, r.y * sy + 2, rad * sx, rad * sy, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(0, 0, 0, ${a * 0.6})`;
+        ctx.lineWidth = 1.2;
+        ctx.shadowBlur = 0;
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+    {
+      const n = v.noodles, i = img(n.src);
+      if (i) {
+        ctx.save();
+        ctx.translate((n.box.x + n.box.width / 2) * W, (n.box.y + n.box.height / 2) * H);
+        ctx.rotate(((n.rot || 0) * Math.PI) / 180);
+        ctx.drawImage(i, -n.box.width * W / 2, -n.box.height * H / 2, n.box.width * W, n.box.height * H);
+        ctx.restore();
+      }
+    }
+    // oil sits on the broth surface, under the toppings
+    for (const o of v.overlays || []) {
+      const i = img(o.src); if (!i) continue;
+      ctx.save();
+      ctx.globalAlpha = o.opacity ?? 1;
+      if (o.blend === 'multiply') ctx.globalCompositeOperation = 'multiply';
+      ctx.translate((o.box.x + o.box.width / 2) * W, (o.box.y + o.box.height / 2) * H);
+      ctx.rotate(((o.rot || 0) * Math.PI) / 180);
+      ctx.drawImage(i, -o.box.width * W / 2, -o.box.height * H / 2, o.box.width * W, o.box.height * H);
+      ctx.restore();
+    }
+    const sorted = [...bodies].sort((a, b) => (a.plugin.item.z - b.plugin.item.z) + (a.plugin.lift - b.plugin.lift) * 100);
+    for (const b of sorted) {
+      const it = b.plugin.item;
+      const i = img(it.src); if (!i) continue;
+      const bob = live ? 1 + 0.012 * Math.sin(t * 2.2 + b.plugin.phase) : 1;
+      b.plugin.lift += ((drag && drag.body === b ? 1 : 0) - b.plugin.lift) * 0.2;
+      const scale = bob * (1 + 0.1 * b.plugin.lift);
+      const w = it.w * W * scale, h = it.h * H * scale;
+      ctx.save();
+      if (it.blend === 'multiply' && b.plugin.lift < 0.05) ctx.globalCompositeOperation = 'multiply';
+      ctx.translate(b.position.x * sx, b.position.y * sy);
+      ctx.rotate(b.angle);
+      if (b.plugin.lift > 0.02) {
+        ctx.shadowColor = `rgba(0,0,0,${0.45 * b.plugin.lift})`;
+        ctx.shadowBlur = 26 * b.plugin.lift;
+        ctx.shadowOffsetX = 10 * b.plugin.lift;
+        ctx.shadowOffsetY = 16 * b.plugin.lift;
+      }
+      ctx.drawImage(i, -w / 2, -h / 2, w, h);
+      ctx.restore();
+    }
+  }
+
+  // --- pointer: grab, drag with spring, flick on release ---
+  function toPhys(e) {
+    const r = canvas.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) / r.width) * REF_W, y: ((e.clientY - r.top) / r.height) * REF_H };
+  }
+  canvas.addEventListener('pointerdown', e => {
+    if (!live) return;
+    ensureAudio();
+    const p = toPhys(e);
+    let best = null, bd = Infinity;
+    for (const b of bodies) { const d = Vector.magnitude(Vector.sub(b.position, p)); if (d < b.circleRadius * 1.15 && d < bd) { best = b; bd = d; } }
+    if (!best) { ripples.push({ x: p.x, y: p.y, t: 0, s: 0.8 }); plop(0.25); return; }
+    drag = { body: best, off: Vector.sub(best.position, p), last: p, vel: { x: 0, y: 0 } };
+    dirty = true;
+    canvas.classList.add('dragging');
+    try { canvas.setPointerCapture(e.pointerId); } catch {}
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const p = toPhys(e);
+    const target = Vector.add(p, drag.off);
+    drag.vel = Vector.mult(Vector.sub(p, drag.last), 0.9);
+    drag.last = p;
+    Body.setVelocity(drag.body, Vector.mult(Vector.sub(target, drag.body.position), 0.35));
+  });
+  const release = () => {
+    if (!drag) return;
+    Body.setVelocity(drag.body, Vector.mult(drag.vel, 1.15));
+    Body.setAngularVelocity(drag.body, (Math.random() - 0.5) * 0.12);
+    ripples.push({ x: drag.body.position.x, y: drag.body.position.y, t: 0, s: 1 });
+    plop(0.7);
+    drag = null;
+    canvas.classList.remove('dragging');
+  };
+  canvas.addEventListener('pointerup', release);
+  canvas.addEventListener('pointercancel', release);
+
+  window.addEventListener('message', e => {
+    const m = e.data;
+    if (!m || typeof m !== 'object') return;
+    if (m.type === 'webvideo:step') {
+      const name = String(m.step ?? 'tonkotsu');
+      if (name !== variant) build(name);
+      playing = !!m.playing;
+      setMuted(!!m.muted);
+      live = !playing;
+      // keep the viewer's arrangement through the pause and the follow-up choice;
+      // any time the clock is before this bowl's pause again (replay, seek back), restore the authored layout
+      const t = Number(m.elapsedMs) || 0;
+      const pauseAt = S.variants[variant].pauseAt;
+      if (dirty && t < pauseAt - 60) { resetToBaked(); dirty = false; }
+      document.body.classList.toggle('live', live);
+      window.parent.postMessage({ type: 'webvideo:applied', view: m.view, step: m.step }, '*');
+    }
+  });
+  window.addEventListener('keydown', e => {
+    if (['Space', 'BracketLeft', 'BracketRight', 'KeyT', 'KeyF', 'Slash'].includes(e.code)) window.parent.postMessage({ type: 'webvideo:key', key: e.key, code: e.code }, '*');
+  });
+  window.addEventListener('resize', resize);
+  resize();
+  Promise.all(Object.values(S.variants).flatMap(v => [v.broth, v.noodles, ...v.items, ...(v.overlays || [])]).concat([S.table, S.bowl]).map(l => load(l.src).then(i => ready.set(l.src, i))))
+    .then(() => document.fonts.ready)
+    .then(() => window.parent.postMessage({ type: 'webvideo:applied', view: 'playground', step: variant ?? 0 }, '*'));
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
