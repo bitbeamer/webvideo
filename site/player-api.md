@@ -48,7 +48,7 @@ import '@webvideo/player'
 | `@webvideo/player/urls` | Playback URL helpers (`webVideoUrls`, `parsePlaybackQuery`, `isWebVideoManifestFilename`, `normalizeHexColor`). |
 | `@webvideo/player/html` | `buildWebVideoPlayerHtml(title, viewport, options)` helper generating standalone `index.html` shells with `description`, `canonicalUrl`, and `posterUrl` Open Graph meta tags. |
 
-`<webvideo-player>` isolates playback inside a sandboxed `<iframe>` (`allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox`) and enforces strict `event.origin` checks on all bridge messages.
+`<webvideo-player>` frames playback inside a sandboxed `<iframe>` (`allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox`) and enforces source, origin, shape, and session checks on all bridge messages.
 
 ## Attributes
 
@@ -110,3 +110,11 @@ player.addEventListener('webvideo:interaction', event => {
 | `webvideo:interaction` | Viewer activated a stage `cta`, `hotspot`, or `choice` (`id`, `kind`, `label`, `action`, `choice`). |
 | `webvideo:ended` | Playback reached the end of the timeline or active cut (`elapsedMs`). |
 | `webvideo:error` | A reported load or language switch failed (`message`). Check browser requests separately for missing media. |
+
+## Host ↔ player bridge guarantees
+
+`<webvideo-player>` and `player.js` communicate over a narrow `postMessage` bridge following [MDN’s messaging security guidance](https://developer.mozilla.org/en-US/docs/Web/API/Window/postMessage#security_concerns):
+
+- **Host → Player (`webvideo:cmd`)**: Only accepted when the player is embedded (`window.parent !== window`), `event.source === window.parent`, and `event.origin` matches the embedding parent origin when available (accounting for opaque `'null'` sandbox origins). Commands are limited to `play`, `pause`, `restart`, `seek` (`ms >= 0`), `setRate` (`0.25..4`), `setMuted` (boolean), `setVolume` (`0..1`), `setChapter`, `setCut`, `setLang`, and `setAppearance` (`theme` / `accent`). Unknown commands and out-of-range payloads are ignored.
+- **Player → Host (forwarded events)**: `<webvideo-player>` accepts only the eight documented `webvideo:*` event types from `event.source === iframe.contentWindow` matching the expected player origin (allowing opaque `'null'` sandbox origins). Non-`ready`/`error` events arriving before the current frame reaches `webvideo:ready` are ignored, and `player.state` merges only validated state fields.
+- **Separation from HTML views**: `kind: "html"` views inside the stage cannot send `webvideo:cmd` to the player or emit host events directly; they are restricted to the [HTML view bridge](/html-views#bridge-security-scoping-guarantees).

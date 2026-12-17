@@ -38,6 +38,14 @@ When paused and `interactive_on_pause` is not `false`, the player enables pointe
 | HTML → Player | `webvideo:navigate` | `{ view, step }` | Syncs the player timeline when a viewer navigates inside a paused HTML view. |
 | HTML → Player | `webvideo:key` | `{ key, code }` | Forwards player keyboard shortcuts (`Space`, `[`, `]`, `T`, `F`, `/`). |
 
+### Bridge security & scoping guarantees
+
+Following [MDN’s `postMessage` security guidance](https://developer.mozilla.org/en-US/docs/Web/API/Window/postMessage#security_concerns), the reference player keeps HTML view messages strictly within their documented permissions:
+
+- **Source & origin checks**: Every inbound message must match `event.source === iframe.contentWindow` and the view’s expected origin (allowing opaque `'null'` origins when iframe sandboxing omits `allow-same-origin`).
+- **Payload & operation limits**: Only the four documented HTML → Player message types (`webvideo:applied`, `webvideo:geometry`, `webvideo:navigate`, `webvideo:key`) are accepted. `webvideo:navigate` and `webvideo:key` are ignored when the sending view is inactive; `webvideo:key` accepts only documented player shortcut keys; `webvideo:geometry` accepts only finite normalized boxes keyed by the exact target IDs requested. HTML views cannot invoke host APIs or issue `webvideo:cmd` playback commands.
+- **Request & session scoping**: Each `webvideo:measure` request is scoped to its active `requestId`, visual, `view`, `step`, and requested target IDs. Pending measurement requests are retired automatically when a new request is issued, when a pooled iframe is reused for another visual/view/step, when the iframe navigates or reloads, or when the stage is torn down. Stale or cross-frame replies are ignored.
+
 ## Measuring DOM targets (`webvideo:measure`)
 
 Bind an effect to the HTML visual with `visual` and provide a CSS `selector` or visible `text`. Return geometry keyed by the exact target IDs you receive (multi-target effects such as arrows, spotlights, and lasers send individual suffixed IDs and match each reply back to its own endpoint or target).

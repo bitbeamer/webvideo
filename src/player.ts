@@ -16,6 +16,7 @@ import {
 } from './motion.js';
 import { parseWebVtt } from './vtt.js';
 import { createWebVideoStage, type WebVideoStage } from './stage.js';
+import { isAllowedMessageOrigin, parseHostCommand } from './bridge.js';
 import { companionCss, copyText, formatTimeMs, mountCompanionPanel, mountScrubber, type CompanionController, type CompanionTab, type ScrubberController } from './companion.js';
 import { normalizeHexColor, parsePlaybackQuery } from './urls.js';
 
@@ -197,9 +198,12 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   let manifest!: WebVideoManifest;
   let activeLang: string | undefined = query.lang;
 
+  const ancestorOrigin = (window.location as Location & { ancestorOrigins?: DOMStringList }).ancestorOrigins?.[0];
+  const expectedParentOrigin = ancestorOrigin && ancestorOrigin !== 'null' ? ancestorOrigin : undefined;
+
   function emitParent(type: string, detail: Record<string, unknown>): void {
     if (window.parent && window.parent !== window) {
-      window.parent.postMessage({ type, detail }, '*');
+      window.parent.postMessage({ type, detail }, expectedParentOrigin ?? '*');
     }
   }
 
@@ -505,6 +509,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   const triggeredCompanionCues = new Set<number>();
   let lastCompanionPlayMs: number | undefined;
   let lastChapterId: string | undefined;
+  let readyEmitted = false;
   let rafId = 0;
   let lastTickTs = 0;
   let playSessionId = 0;
@@ -707,21 +712,24 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     root.addEventListener(ev, resetIdleTimer, { passive: true });
   }
 
-  // HTML postMessage bridge (strictly routed by event.source === iframe.contentWindow)
+  // Host & HTML postMessage bridges (verified by source window, origin, shape, and session)
   window.addEventListener('message', (event: MessageEvent) => {
     const msg = event.data;
     if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return;
 
     // 1. Embed host commands from <webvideo-player>
-    if (event.source === window.parent && msg.type === 'webvideo:cmd') {
-      switch (msg.command) {
+    if (window.parent !== window && event.source === window.parent && msg.type === 'webvideo:cmd') {
+      if (!isAllowedMessageOrigin(event.origin, expectedParentOrigin, { allowOpaque: true })) return;
+      const cmd = parseHostCommand(msg);
+      if (!cmd) return;
+      switch (cmd.command) {
         case 'setAppearance':
-          if ('theme' in msg) {
-            themeSelect.value = msg.theme === 'light' ? 'light' : 'dark';
+          if (cmd.theme !== undefined) {
+            themeSelect.value = cmd.theme;
             document.documentElement.dataset.theme = themeSelect.value;
           }
-          if ('accent' in msg) {
-            customAccent = typeof msg.accent === 'string' ? normalizeHexColor(msg.accent) : undefined;
+          if ('accent' in cmd) {
+            customAccent = typeof cmd.accent === 'string' ? normalizeHexColor(cmd.accent) : undefined;
             query.accent = customAccent;
             applyAccent();
           }
@@ -729,13 +737,13 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
         case 'play': play(); break;
         case 'pause': pause(); break;
         case 'restart': seek(0); play(); break;
-        case 'seek': if (typeof msg.ms === 'number') seek(msg.ms); break;
-        case 'setRate': if (typeof msg.rate === 'number') setRate(msg.rate); break;
-        case 'setMuted': if (typeof msg.muted === 'boolean') setMuted(msg.muted); break;
-        case 'setVolume': if (typeof msg.volume === 'number') setVolume(msg.volume); break;
-        case 'setChapter': if (typeof msg.chapterId === 'string') jumpToChapter(msg.chapterId); break;
-        case 'setCut': if (typeof msg.cutId === 'string') setCut(msg.cutId); break;
-        case 'setLang': if (typeof msg.lang === 'string') void switchLocale(msg.lang); break;
+        case 'seek': seek(cmd.ms); break;
+        case 'setRate': setRate(cmd.rate); break;
+        case 'setMuted': setMuted(cmd.muted); break;
+        case 'setVolume': setVolume(cmd.volume); break;
+        case 'setChapter': jumpToChapter(cmd.chapterId); break;
+        case 'setCut': setCut(cmd.cutId); break;
+        case 'setLang': void switchLocale(cmd.lang); break;
       }
       return;
     }
@@ -992,7 +1000,9 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       nextBtn.disabled = chPos < 0 || chPos >= chs.length - 1;
       if (ch.id !== lastChapterId) {
         lastChapterId = ch.id;
-        emitParent('webvideo:chapter', { chapterId: ch.id, index: ch.index, title: ch.title, startMs: ch.start_ms });
+        if (readyEmitted) {
+          emitParent('webvideo:chapter', { chapterId: ch.id, index: ch.index, title: ch.title, startMs: ch.start_ms });
+        }
       }
     } else {
       prevBtn.disabled = true;
@@ -1573,6 +1583,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   elapsedMs = clamp(startMs, 0, manifest.duration_ms);
   renderFrame(elapsedMs, true);
 
+  readyEmitted = true;
   emitParent('webvideo:ready', {
     status: 'ready',
     elapsedMs: Math.round(elapsedMs),
@@ -1583,6 +1594,15 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     playbackRate,
     muted,
   });
+  const initialChapter = companion.getActiveChapter();
+  if (initialChapter) {
+    emitParent('webvideo:chapter', {
+      chapterId: initialChapter.id,
+      index: initialChapter.index,
+      title: initialChapter.title,
+      startMs: initialChapter.start_ms,
+    });
+  }
 
   if (query.autoplay) {
     play();

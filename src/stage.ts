@@ -38,9 +38,18 @@ import {
   type SpeechWindow,
 } from './motion.js';
 import { paintWebVideoEffects, type GeometryResolver } from './effects.js';
+import {
+  isAllowedMessageOrigin,
+  parseExpectedOrigin,
+  parseViewApplied,
+  parseViewGeometry,
+  parseViewKey,
+  parseViewNavigate,
+} from './bridge.js';
 
 interface HtmlPoolEntry {
   src: string;
+  expectedOrigin?: string;
   iframe: HTMLIFrameElement;
   wrapper: HTMLDivElement;
   effectCanvas: HTMLCanvasElement;
@@ -225,12 +234,25 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
   let soundtrackGain: GainNode | undefined;
   let soundtrackStartOffsetSec = 0;
   let measureSeq = 0;
+  let layoutGen = 0;
   const pendingMeasureVisual = new Map<string, {
     entry: HtmlPoolEntry;
     visualId: string;
     view?: string | number;
     step?: number | string;
+    layoutGen: number;
+    targetIds: Set<string>;
   }>();
+
+  function retirePendingMeasurements(entry?: HtmlPoolEntry): void {
+    if (!entry) {
+      pendingMeasureVisual.clear();
+      return;
+    }
+    for (const [reqId, pending] of pendingMeasureVisual.entries()) {
+      if (pending.entry === entry) pendingMeasureVisual.delete(reqId);
+    }
+  }
 
   const assetUrl = (rel: string): string => new URL(rel, manifestUrl).href;
 
@@ -278,12 +300,27 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       }
     }
     if (targets.length === 0) return;
+    for (const [reqId, pending] of pendingMeasureVisual.entries()) {
+      if (pending.entry !== entry) continue;
+      if (
+        pending.visualId === visualId
+        && pending.view === entry.lastView
+        && pending.step === entry.lastStep
+        && pending.layoutGen === layoutGen
+      ) {
+        // Coalesce while an identical assignment and layout already has an in-flight measurement
+        return;
+      }
+      pendingMeasureVisual.delete(reqId);
+    }
     const requestId = `m-${depth}-${++measureSeq}`;
     pendingMeasureVisual.set(requestId, {
       entry,
       visualId,
       view: entry.lastView,
       step: entry.lastStep,
+      layoutGen,
+      targetIds: new Set(targets.map(t => t.id)),
     });
     entry.iframe.contentWindow?.postMessage({
       type: 'webvideo:measure',
@@ -485,6 +522,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       iframe.style.transition = 'opacity 120ms ease';
       const entry: HtmlPoolEntry = {
         src,
+        expectedOrigin: parseExpectedOrigin(src),
         iframe,
         wrapper,
         effectCanvas,
@@ -493,7 +531,10 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         measured: new Map(),
       };
       iframe.addEventListener('load', () => {
+        if (destroyed) return;
         entry.loaded = true;
+        retirePendingMeasurements(entry);
+        entry.measured.clear();
         setTimeout(() => {
           if (!entry.ready) {
             entry.ready = true;
@@ -512,6 +553,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         }
         const st = host.getAudioState();
         renderFrame(lastRenderedNowMs, true, st.playing, st.rate, st.muted, st.volume);
+        if (entry.assignedVisualId) requestHtmlMeasurements(entry, entry.assignedVisualId);
       });
       iframe.src = src;
       wrapper.appendChild(iframe);
@@ -865,6 +907,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     const canvasChanged = stageEffectsCanvas.width !== nextCw || stageEffectsCanvas.height !== nextCh;
     if (initialized && !sizeChanged && !canvasChanged) return false;
 
+    if (sizeChanged) layoutGen++;
     stagePxW = nextW;
     stagePxH = nextH;
     stageEl.style.width = `${stagePxW}px`;
@@ -955,6 +998,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
 
       const viewChanged = visualChanged || entry.lastView !== hv.view || entry.lastStep !== stepVal;
       if (viewChanged) {
+        retirePendingMeasurements(entry);
         entry.measured.clear();
       }
       entry.lastView = hv.view;
@@ -976,6 +1020,13 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     }
     for (const entry of htmlPool) {
       if (!usedPool.has(entry)) {
+        if (entry.assignedVisualId !== undefined) {
+          suspendHtmlEntryMedia(entry, playbackRate, true);
+          retirePendingMeasurements(entry);
+          entry.assignedVisualId = undefined;
+          entry.lastView = undefined;
+          entry.lastStep = undefined;
+        }
         entry.wrapper.style.display = 'none';
         entry.effectCanvas.style.display = 'none';
         entry.wrapper.classList.remove('wv-interactive');
@@ -1119,6 +1170,34 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     }
   }
 
+  function suspendHtmlEntryMedia(entry: HtmlPoolEntry, rate = 1, onlyIfHasMedia = false): void {
+    if (!entry.loaded && !entry.ready) return;
+    const hv = entry.assignedVisualId ? visualsById.get(entry.assignedVisualId) : undefined;
+    const mediaSync = hv && hv.kind === 'html' && hv.media && hv.media.length > 0
+      ? hv.media.map(m => ({
+          target: m.target,
+          active: false,
+          timeSec: 0,
+          playing: false,
+          rate: 1,
+          muted: true,
+          volume: 0,
+        }))
+      : undefined;
+    if (onlyIfHasMedia && !mediaSync) return;
+    entry.iframe.contentWindow?.postMessage({
+      type: 'webvideo:step',
+      view: entry.lastView,
+      step: entry.lastStep,
+      seek: false,
+      elapsedMs: lastRenderedNowMs,
+      playing: false,
+      rate,
+      muted: true,
+      media: mediaSync,
+    }, '*');
+  }
+
   function suspendMedia(): void {
     stopAllAudio();
     for (const item of mediaLayers.values()) {
@@ -1128,31 +1207,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       }
     }
     for (const entry of htmlPool) {
-      if (entry.loaded || entry.ready) {
-        const hv = entry.assignedVisualId ? visualsById.get(entry.assignedVisualId) : undefined;
-        const mediaSync = hv && hv.kind === 'html' && hv.media && hv.media.length > 0
-          ? hv.media.map(m => ({
-              target: m.target,
-              active: false,
-              timeSec: 0,
-              playing: false,
-              rate: 1,
-              muted: true,
-              volume: 0,
-            }))
-          : undefined;
-        entry.iframe.contentWindow?.postMessage({
-          type: 'webvideo:step',
-          view: entry.lastView,
-          step: entry.lastStep,
-          seek: false,
-          elapsedMs: lastRenderedNowMs,
-          playing: false,
-          rate: 1,
-          muted: true,
-          media: mediaSync,
-        }, '*');
-      }
+      suspendHtmlEntryMedia(entry, 1, false);
     }
     for (const sub of subVideos.values()) {
       sub.stage?.suspendMedia();
@@ -1399,60 +1454,72 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
   }
 
   function handleWindowMessage(event: MessageEvent): boolean {
+    if (destroyed) return false;
     const msg = event.data;
     if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return false;
 
     const entry = htmlPool.find(item => item.iframe.contentWindow === event.source);
     if (entry) {
+      if (!isAllowedMessageOrigin(event.origin, entry.expectedOrigin, { allowOpaque: true })) {
+        return true;
+      }
       switch (msg.type) {
-        case 'webvideo:applied':
+        case 'webvideo:applied': {
+          if (!parseViewApplied(msg)) break;
           entry.ready = true;
           entry.iframe.style.opacity = '1';
           if (entry.assignedVisualId) requestHtmlMeasurements(entry, entry.assignedVisualId);
           break;
-        case 'webvideo:geometry':
-          if (typeof msg.requestId === 'string' && msg.geometry && typeof msg.geometry === 'object') {
-            const pending = pendingMeasureVisual.get(msg.requestId);
-            pendingMeasureVisual.delete(msg.requestId);
-            if (
-              pending
-              && pending.entry === entry
-              && entry.assignedVisualId === pending.visualId
-              && entry.lastView === pending.view
-              && entry.lastStep === pending.step
-            ) {
-              const prefix = `${pending.visualId}:`;
-              for (const existingKey of [...entry.measured.keys()]) {
-                if (existingKey.startsWith(prefix)) entry.measured.delete(existingKey);
-              }
-              for (const [key, geom] of Object.entries(msg.geometry as Record<string, WebVideoMeasuredGeometry>)) {
-                entry.measured.set(`${prefix}${key}`, geom);
-              }
-              renderEffectsOnly(lastRenderedNowMs);
+        }
+        case 'webvideo:geometry': {
+          if (typeof msg.requestId !== 'string') break;
+          const pending = pendingMeasureVisual.get(msg.requestId);
+          if (!pending || pending.entry !== entry) break;
+          pendingMeasureVisual.delete(msg.requestId);
+          if (
+            entry.assignedVisualId === pending.visualId
+            && entry.lastView === pending.view
+            && entry.lastStep === pending.step
+            && pending.layoutGen === layoutGen
+          ) {
+            const parsedGeom = parseViewGeometry(msg, pending.targetIds);
+            if (!parsedGeom) break;
+            const prefix = `${pending.visualId}:`;
+            for (const existingKey of [...entry.measured.keys()]) {
+              if (existingKey.startsWith(prefix)) entry.measured.delete(existingKey);
             }
-          }
-          break;
-        case 'webvideo:navigate': {
-          if (host.onNavigate) {
-            const matchingVisual = manifest.visuals.find(v =>
-              v.kind === 'html'
-              && assetUrl(v.src) === entry.src
-              && (msg.view === undefined || String(v.view ?? '') === String(msg.view)),
-            ) as HtmlVisual | undefined;
-            if (matchingVisual) {
-              let targetMs = matchingVisual.start_ms;
-              if (msg.step !== undefined && matchingVisual.steps) {
-                const st = matchingVisual.steps.find(s => String(s.step) === String(msg.step));
-                if (st) targetMs = st.at_ms;
-              }
-              host.onNavigate(targetMs);
+            for (const [key, geom] of Object.entries(parsedGeom.geometry)) {
+              entry.measured.set(`${prefix}${key}`, geom);
             }
+            renderEffectsOnly(lastRenderedNowMs);
           }
           break;
         }
-        case 'webvideo:key':
-          if (typeof msg.key === 'string') host.onShortcutKey?.(msg.key);
+        case 'webvideo:navigate': {
+          if (!entry.assignedVisualId || !host.onNavigate) break;
+          const nav = parseViewNavigate(msg);
+          if (!nav) break;
+          const matchingVisual = manifest.visuals.find(v =>
+            v.kind === 'html'
+            && assetUrl(v.src) === entry.src
+            && (nav.view === undefined || String(v.view ?? '') === String(nav.view)),
+          ) as HtmlVisual | undefined;
+          if (matchingVisual) {
+            let targetMs = matchingVisual.start_ms;
+            if (nav.step !== undefined && matchingVisual.steps) {
+              const st = matchingVisual.steps.find(s => String(s.step) === String(nav.step));
+              if (st) targetMs = st.at_ms;
+            }
+            host.onNavigate(targetMs);
+          }
           break;
+        }
+        case 'webvideo:key': {
+          if (!entry.assignedVisualId) break;
+          const parsedKey = parseViewKey(msg);
+          if (parsedKey) host.onShortcutKey?.(parsedKey.key);
+          break;
+        }
       }
       return true;
     }
@@ -1480,8 +1547,10 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
 
   function destroy(): void {
     destroyed = true;
+    retirePendingMeasurements();
     stopAllAudio();
     for (const item of htmlPool) {
+      item.measured.clear();
       item.wrapper.remove();
       item.effectCanvas.remove();
     }

@@ -1,0 +1,235 @@
+import type { NormalizedBox, WebVideoMeasuredGeometry } from './contracts.js';
+
+export type HostCommand =
+  | { command: 'play' }
+  | { command: 'pause' }
+  | { command: 'restart' }
+  | { command: 'seek'; ms: number }
+  | { command: 'setRate'; rate: number }
+  | { command: 'setMuted'; muted: boolean }
+  | { command: 'setVolume'; volume: number }
+  | { command: 'setChapter'; chapterId: string }
+  | { command: 'setCut'; cutId: string }
+  | { command: 'setLang'; lang: string }
+  | { command: 'setAppearance'; theme?: 'dark' | 'light'; accent?: string | null };
+
+const MAX_ID_LENGTH = 256;
+const MAX_GEOMETRY_ITEMS = 2048;
+
+const ALLOWED_SHORTCUT_KEYS = new Map<string, string>([
+  [' ', ' '],
+  ['Space', ' '],
+  ['ArrowLeft', 'ArrowLeft'],
+  ['ArrowRight', 'ArrowRight'],
+  ['[', '['],
+  [']', ']'],
+  ['m', 'm'],
+  ['M', 'M'],
+  ['c', 'c'],
+  ['C', 'C'],
+  ['t', 't'],
+  ['T', 'T'],
+  ['/', '/'],
+  ['f', 'f'],
+  ['F', 'F'],
+  ['s', 's'],
+  ['S', 'S'],
+  ['?', '?'],
+  ['Escape', 'Escape'],
+]);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isViewOrStep(value: unknown): value is string | number {
+  return (typeof value === 'string' && value.length <= MAX_ID_LENGTH)
+    || (typeof value === 'number' && Number.isFinite(value));
+}
+
+function isNormalizedBox(value: unknown): value is NormalizedBox {
+  if (!isPlainObject(value)) return false;
+  const { x, y, width, height } = value;
+  return typeof x === 'number' && Number.isFinite(x) && x >= -1 && x <= 2
+    && typeof y === 'number' && Number.isFinite(y) && y >= -1 && y <= 2
+    && typeof width === 'number' && Number.isFinite(width) && width >= 0 && width <= 2
+    && typeof height === 'number' && Number.isFinite(height) && height >= 0 && height <= 2;
+}
+
+function sanitizeBoxList(value: unknown): NormalizedBox[] | undefined {
+  if (!Array.isArray(value) || value.length > MAX_GEOMETRY_ITEMS) return undefined;
+  const out: NormalizedBox[] = [];
+  for (const item of value) {
+    if (!isNormalizedBox(item)) return undefined;
+    out.push({ x: item.x, y: item.y, width: item.width, height: item.height });
+  }
+  return out;
+}
+
+export function parseExpectedOrigin(rawUrl: string | undefined): string | undefined {
+  if (!rawUrl) return undefined;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined;
+    return parsed.origin && parsed.origin !== 'null' ? parsed.origin : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Validates `event.origin` against an expected origin while accounting for
+ * opaque `'null'` origins produced when iframe sandboxing omits `allow-same-origin`.
+ * Callers must always verify `event.source` against the expected window as well.
+ */
+export function isAllowedMessageOrigin(
+  actualOrigin: string,
+  expectedOrigin: string | undefined,
+  options?: { allowOpaque?: boolean },
+): boolean {
+  if (!expectedOrigin) return true;
+  if (actualOrigin === 'null') return Boolean(options?.allowOpaque);
+  return actualOrigin === expectedOrigin;
+}
+
+export function parseHostCommand(data: unknown): HostCommand | undefined {
+  if (!isPlainObject(data) || data.type !== 'webvideo:cmd' || typeof data.command !== 'string') {
+    return undefined;
+  }
+  switch (data.command) {
+    case 'play':
+    case 'pause':
+    case 'restart':
+      return { command: data.command };
+    case 'seek':
+      return typeof data.ms === 'number' && Number.isFinite(data.ms) && data.ms >= 0
+        ? { command: 'seek', ms: data.ms }
+        : undefined;
+    case 'setRate':
+      return typeof data.rate === 'number' && Number.isFinite(data.rate) && data.rate >= 0.25 && data.rate <= 4
+        ? { command: 'setRate', rate: data.rate }
+        : undefined;
+    case 'setMuted':
+      return typeof data.muted === 'boolean'
+        ? { command: 'setMuted', muted: data.muted }
+        : undefined;
+    case 'setVolume':
+      return typeof data.volume === 'number' && Number.isFinite(data.volume) && data.volume >= 0 && data.volume <= 1
+        ? { command: 'setVolume', volume: data.volume }
+        : undefined;
+    case 'setChapter':
+      return typeof data.chapterId === 'string' && data.chapterId.length <= MAX_ID_LENGTH
+        ? { command: 'setChapter', chapterId: data.chapterId }
+        : undefined;
+    case 'setCut':
+      return typeof data.cutId === 'string' && data.cutId.length <= MAX_ID_LENGTH
+        ? { command: 'setCut', cutId: data.cutId }
+        : undefined;
+    case 'setLang':
+      return typeof data.lang === 'string' && data.lang.length <= MAX_ID_LENGTH
+        ? { command: 'setLang', lang: data.lang }
+        : undefined;
+    case 'setAppearance': {
+      const out: { command: 'setAppearance'; theme?: 'dark' | 'light'; accent?: string | null } = {
+        command: 'setAppearance',
+      };
+      let hasField = false;
+      if ('theme' in data) {
+        if (data.theme === null || data.theme === undefined) {
+          out.theme = 'dark';
+        } else if (data.theme === 'dark' || data.theme === 'light') {
+          out.theme = data.theme;
+        } else {
+          return undefined;
+        }
+        hasField = true;
+      }
+      if ('accent' in data) {
+        if (data.accent !== null && data.accent !== undefined && (typeof data.accent !== 'string' || data.accent.length > 32)) {
+          return undefined;
+        }
+        out.accent = data.accent ?? null;
+        hasField = true;
+      }
+      return hasField ? out : undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
+export function sanitizePlayerStatePatch(detail: unknown): Record<string, unknown> {
+  if (!isPlainObject(detail)) return {};
+  const patch: Record<string, unknown> = {};
+  if (typeof detail.status === 'string' && detail.status.length <= 64) patch.status = detail.status;
+  if (typeof detail.elapsedMs === 'number' && Number.isFinite(detail.elapsedMs) && detail.elapsedMs >= 0) patch.elapsedMs = detail.elapsedMs;
+  if (typeof detail.durationMs === 'number' && Number.isFinite(detail.durationMs) && detail.durationMs >= 0) patch.durationMs = detail.durationMs;
+  if (typeof detail.chapterId === 'string' && detail.chapterId.length <= MAX_ID_LENGTH) patch.chapterId = detail.chapterId;
+  else if (detail.chapterId === undefined && 'chapterId' in detail) patch.chapterId = undefined;
+  if (typeof detail.cutId === 'string' && detail.cutId.length <= MAX_ID_LENGTH) patch.cutId = detail.cutId;
+  else if (detail.cutId === undefined && 'cutId' in detail) patch.cutId = undefined;
+  if (typeof detail.lang === 'string' && detail.lang.length <= MAX_ID_LENGTH) patch.lang = detail.lang;
+  else if (detail.lang === undefined && 'lang' in detail) patch.lang = undefined;
+  if (typeof detail.playbackRate === 'number' && Number.isFinite(detail.playbackRate) && detail.playbackRate > 0) patch.playbackRate = detail.playbackRate;
+  if (typeof detail.muted === 'boolean') patch.muted = detail.muted;
+  return patch;
+}
+
+export function parseViewApplied(data: unknown): { view?: string | number; step?: string | number } | undefined {
+  if (!isPlainObject(data) || data.type !== 'webvideo:applied') return undefined;
+  if (data.view !== undefined && !isViewOrStep(data.view)) return undefined;
+  if (data.step !== undefined && !isViewOrStep(data.step)) return undefined;
+  return { view: data.view, step: data.step };
+}
+
+export function parseViewNavigate(data: unknown): { view?: string | number; step?: string | number } | undefined {
+  if (!isPlainObject(data) || data.type !== 'webvideo:navigate') return undefined;
+  if (data.view !== undefined && !isViewOrStep(data.view)) return undefined;
+  if (data.step !== undefined && !isViewOrStep(data.step)) return undefined;
+  return { view: data.view, step: data.step };
+}
+
+export function parseViewKey(data: unknown): { key: string; code?: string } | undefined {
+  if (!isPlainObject(data) || data.type !== 'webvideo:key' || typeof data.key !== 'string') return undefined;
+  const normalized = ALLOWED_SHORTCUT_KEYS.get(data.key);
+  if (!normalized) return undefined;
+  if (data.code !== undefined && (typeof data.code !== 'string' || data.code.length > 64)) return undefined;
+  return data.code !== undefined ? { key: normalized, code: data.code } : { key: normalized };
+}
+
+export function parseViewGeometry(
+  data: unknown,
+  allowedTargetIds: ReadonlySet<string>,
+): { requestId: string; geometry: Record<string, WebVideoMeasuredGeometry> } | undefined {
+  if (!isPlainObject(data) || data.type !== 'webvideo:geometry') return undefined;
+  if (typeof data.requestId !== 'string' || data.requestId.length === 0 || data.requestId.length > MAX_ID_LENGTH) {
+    return undefined;
+  }
+  if (!isPlainObject(data.geometry)) return undefined;
+
+  const geometry: Record<string, WebVideoMeasuredGeometry> = Object.create(null);
+  for (const key of Object.keys(data.geometry)) {
+    if (!allowedTargetIds.has(key)) continue;
+    const raw = data.geometry[key];
+    if (!isPlainObject(raw)) continue;
+    const cleaned: WebVideoMeasuredGeometry = {};
+    if (raw.box !== undefined) {
+      if (!isNormalizedBox(raw.box)) continue;
+      cleaned.box = { x: raw.box.x, y: raw.box.y, width: raw.box.width, height: raw.box.height };
+    }
+    if (raw.boxes !== undefined) {
+      const boxes = sanitizeBoxList(raw.boxes);
+      if (!boxes) continue;
+      cleaned.boxes = boxes;
+    }
+    if (raw.words !== undefined) {
+      const words = sanitizeBoxList(raw.words);
+      if (!words) continue;
+      cleaned.words = words;
+    }
+    if (cleaned.box || cleaned.boxes || cleaned.words) {
+      geometry[key] = cleaned;
+    }
+  }
+  return { requestId: data.requestId, geometry };
+}

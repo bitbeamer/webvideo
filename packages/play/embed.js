@@ -37,6 +37,47 @@ function webVideoUrls(target) {
 		manifest: new URL("webvideo.json", base)
 	};
 }
+// dist/bridge.js
+const MAX_ID_LENGTH = 256;
+function isPlainObject(value) {
+	return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+function parseExpectedOrigin(rawUrl) {
+	if (!rawUrl) return void 0;
+	try {
+		const parsed = new URL(rawUrl);
+		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return void 0;
+		return parsed.origin && parsed.origin !== "null" ? parsed.origin : void 0;
+	} catch {
+		return;
+	}
+}
+/**
+* Validates `event.origin` against an expected origin while accounting for
+* opaque `'null'` origins produced when iframe sandboxing omits `allow-same-origin`.
+* Callers must always verify `event.source` against the expected window as well.
+*/
+function isAllowedMessageOrigin(actualOrigin, expectedOrigin, options) {
+	if (!expectedOrigin) return true;
+	if (actualOrigin === "null") return Boolean(options?.allowOpaque);
+	return actualOrigin === expectedOrigin;
+}
+function sanitizePlayerStatePatch(detail) {
+	if (!isPlainObject(detail)) return {};
+	const patch = {};
+	if (typeof detail.status === "string" && detail.status.length <= 64) patch.status = detail.status;
+	if (typeof detail.elapsedMs === "number" && Number.isFinite(detail.elapsedMs) && detail.elapsedMs >= 0) patch.elapsedMs = detail.elapsedMs;
+	if (typeof detail.durationMs === "number" && Number.isFinite(detail.durationMs) && detail.durationMs >= 0) patch.durationMs = detail.durationMs;
+	if (typeof detail.chapterId === "string" && detail.chapterId.length <= MAX_ID_LENGTH) patch.chapterId = detail.chapterId;
+	else if (detail.chapterId === void 0 && "chapterId" in detail) patch.chapterId = void 0;
+	if (typeof detail.cutId === "string" && detail.cutId.length <= MAX_ID_LENGTH) patch.cutId = detail.cutId;
+	else if (detail.cutId === void 0 && "cutId" in detail) patch.cutId = void 0;
+	if (typeof detail.lang === "string" && detail.lang.length <= MAX_ID_LENGTH) patch.lang = detail.lang;
+	else if (detail.lang === void 0 && "lang" in detail) patch.lang = void 0;
+	if (typeof detail.playbackRate === "number" && Number.isFinite(detail.playbackRate) && detail.playbackRate > 0) patch.playbackRate = detail.playbackRate;
+	if (typeof detail.muted === "boolean") patch.muted = detail.muted;
+	return patch;
+}
 // dist/embed.js
 const OBSERVED_ATTRIBUTES = [
 	"src",
@@ -92,11 +133,13 @@ var WebVideoPlayerElement = class extends HTMLElement {
 		this.attachShadow({ mode: "open" });
 		this.#onMessage = (event) => {
 			if (!this.#frame || event.source !== this.#frame.contentWindow) return;
-			if (this.#targetOrigin !== "*" && event.origin !== this.#targetOrigin) return;
+			const expectedOrigin = this.#targetOrigin === "*" ? void 0 : this.#targetOrigin;
+			if (!isAllowedMessageOrigin(event.origin, expectedOrigin, { allowOpaque: true })) return;
 			const msg = event.data;
 			if (!msg || typeof msg !== "object" || typeof msg.type !== "string") return;
 			if (!FORWARDED_EVENTS.has(msg.type)) return;
-			const detail = msg.detail && typeof msg.detail === "object" ? msg.detail : {};
+			if (!this.#ready && msg.type !== "webvideo:ready" && msg.type !== "webvideo:error") return;
+			const rawDetail = msg.detail && typeof msg.detail === "object" && !Array.isArray(msg.detail) ? msg.detail : {};
 			if (msg.type === "webvideo:ready" || msg.type === "webvideo:error") this.#reveal();
 			if (msg.type === "webvideo:ready") {
 				this.#ready = true;
@@ -111,10 +154,10 @@ var WebVideoPlayerElement = class extends HTMLElement {
 			}
 			if (msg.type === "webvideo:state" || msg.type === "webvideo:ready") this.#state = {
 				...this.#state,
-				...detail
+				...sanitizePlayerStatePatch(rawDetail)
 			};
 			this.dispatchEvent(new CustomEvent(msg.type, {
-				detail,
+				detail: rawDetail,
 				bubbles: true,
 				composed: true
 			}));
@@ -169,25 +212,25 @@ var WebVideoPlayerElement = class extends HTMLElement {
 		this.#send("restart");
 	}
 	seek(ms) {
-		this.#send("seek", { ms });
+		if (typeof ms === "number" && Number.isFinite(ms) && ms >= 0) this.#send("seek", { ms });
 	}
 	setRate(rate) {
-		this.#send("setRate", { rate });
+		if (typeof rate === "number" && Number.isFinite(rate) && rate >= .25 && rate <= 4) this.#send("setRate", { rate });
 	}
 	setMuted(muted) {
-		this.#send("setMuted", { muted });
+		if (typeof muted === "boolean") this.#send("setMuted", { muted });
 	}
 	setVolume(volume) {
-		this.#send("setVolume", { volume });
+		if (typeof volume === "number" && Number.isFinite(volume) && volume >= 0 && volume <= 1) this.#send("setVolume", { volume });
 	}
 	setChapter(chapterId) {
-		this.#send("setChapter", { chapterId });
+		if (typeof chapterId === "string") this.#send("setChapter", { chapterId });
 	}
 	setCut(cutId) {
-		this.#send("setCut", { cutId });
+		if (typeof cutId === "string") this.#send("setCut", { cutId });
 	}
 	setLang(lang) {
-		this.#send("setLang", { lang });
+		if (typeof lang === "string") this.#send("setLang", { lang });
 	}
 	#buildFrameUrl() {
 		const rawSrc = this.getAttribute("src")?.trim() || "./webvideo.json";
@@ -273,14 +316,11 @@ var WebVideoPlayerElement = class extends HTMLElement {
 		this.#frame.title = title;
 		if (this.#requestedUrl === srcUrl) return;
 		this.#requestedUrl = srcUrl;
-		try {
-			const parsedOrigin = new URL(srcUrl).origin;
-			this.#targetOrigin = parsedOrigin && parsedOrigin !== "null" ? parsedOrigin : "*";
-		} catch {
-			this.#targetOrigin = "*";
-		}
-		if (this.#ready && (changed === "theme" || changed === "accent")) this.#send("setAppearance", { [changed]: new URL(srcUrl).searchParams.get(changed) });
-		else {
+		this.#targetOrigin = parseExpectedOrigin(srcUrl) ?? "*";
+		if (this.#ready && (changed === "theme" || changed === "accent")) {
+			const value = new URL(srcUrl).searchParams.get(changed);
+			this.#send("setAppearance", { [changed]: changed === "theme" ? value === "light" ? "light" : "dark" : value });
+		} else {
 			this.#ready = false;
 			this.#pendingCommands.length = 0;
 			this.#clearRevealTimer();

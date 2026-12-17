@@ -1,4 +1,5 @@
 import { webVideoUrls } from './urls.js';
+import { isAllowedMessageOrigin, parseExpectedOrigin, sanitizePlayerStatePatch } from './bridge.js';
 
 export interface WebVideoPlayerState {
   status: string;
@@ -53,11 +54,15 @@ class WebVideoPlayerElement extends HTMLElement {
     this.attachShadow({ mode: 'open' });
     this.#onMessage = (event: MessageEvent) => {
       if (!this.#frame || event.source !== this.#frame.contentWindow) return;
-      if (this.#targetOrigin !== '*' && event.origin !== this.#targetOrigin) return;
+      const expectedOrigin = this.#targetOrigin === '*' ? undefined : this.#targetOrigin;
+      if (!isAllowedMessageOrigin(event.origin, expectedOrigin, { allowOpaque: true })) return;
       const msg = event.data;
       if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return;
       if (!FORWARDED_EVENTS.has(msg.type)) return;
-      const detail = msg.detail && typeof msg.detail === 'object' ? msg.detail : {};
+      if (!this.#ready && msg.type !== 'webvideo:ready' && msg.type !== 'webvideo:error') return;
+      const rawDetail = msg.detail && typeof msg.detail === 'object' && !Array.isArray(msg.detail)
+        ? (msg.detail as Record<string, unknown>)
+        : {};
       if (msg.type === 'webvideo:ready' || msg.type === 'webvideo:error') {
         this.#reveal();
       }
@@ -71,10 +76,10 @@ class WebVideoPlayerElement extends HTMLElement {
         }
       }
       if (msg.type === 'webvideo:state' || msg.type === 'webvideo:ready') {
-        this.#state = { ...this.#state, ...detail };
+        this.#state = { ...this.#state, ...sanitizePlayerStatePatch(rawDetail) };
       }
       this.dispatchEvent(new CustomEvent(msg.type, {
-        detail,
+        detail: rawDetail,
         bubbles: true,
         composed: true,
       }));
@@ -123,13 +128,13 @@ class WebVideoPlayerElement extends HTMLElement {
   play(): void { this.#send('play'); }
   pause(): void { this.#send('pause'); }
   restart(): void { this.#send('restart'); }
-  seek(ms: number): void { this.#send('seek', { ms }); }
-  setRate(rate: number): void { this.#send('setRate', { rate }); }
-  setMuted(muted: boolean): void { this.#send('setMuted', { muted }); }
-  setVolume(volume: number): void { this.#send('setVolume', { volume }); }
-  setChapter(chapterId: string): void { this.#send('setChapter', { chapterId }); }
-  setCut(cutId: string): void { this.#send('setCut', { cutId }); }
-  setLang(lang: string): void { this.#send('setLang', { lang }); }
+  seek(ms: number): void { if (typeof ms === 'number' && Number.isFinite(ms) && ms >= 0) this.#send('seek', { ms }); }
+  setRate(rate: number): void { if (typeof rate === 'number' && Number.isFinite(rate) && rate >= 0.25 && rate <= 4) this.#send('setRate', { rate }); }
+  setMuted(muted: boolean): void { if (typeof muted === 'boolean') this.#send('setMuted', { muted }); }
+  setVolume(volume: number): void { if (typeof volume === 'number' && Number.isFinite(volume) && volume >= 0 && volume <= 1) this.#send('setVolume', { volume }); }
+  setChapter(chapterId: string): void { if (typeof chapterId === 'string') this.#send('setChapter', { chapterId }); }
+  setCut(cutId: string): void { if (typeof cutId === 'string') this.#send('setCut', { cutId }); }
+  setLang(lang: string): void { if (typeof lang === 'string') this.#send('setLang', { lang }); }
 
   #buildFrameUrl(): string {
     const rawSrc = this.getAttribute('src')?.trim() || './webvideo.json';
@@ -249,14 +254,10 @@ class WebVideoPlayerElement extends HTMLElement {
     this.#frame.title = title;
     if (this.#requestedUrl === srcUrl) return;
     this.#requestedUrl = srcUrl;
-    try {
-      const parsedOrigin = new URL(srcUrl).origin;
-      this.#targetOrigin = parsedOrigin && parsedOrigin !== 'null' ? parsedOrigin : '*';
-    } catch {
-      this.#targetOrigin = '*';
-    }
+    this.#targetOrigin = parseExpectedOrigin(srcUrl) ?? '*';
     if (this.#ready && (changed === 'theme' || changed === 'accent')) {
-      this.#send('setAppearance', { [changed]: new URL(srcUrl).searchParams.get(changed) });
+      const value = new URL(srcUrl).searchParams.get(changed);
+      this.#send('setAppearance', { [changed]: changed === 'theme' ? (value === 'light' ? 'light' : 'dark') : value });
     } else {
       this.#ready = false;
       this.#pendingCommands.length = 0;
