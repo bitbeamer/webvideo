@@ -139,7 +139,7 @@ export interface EvaluatedVisualState {
   clipInset?: ClipInset;
 }
 
-interface ResolvedKeyframe {
+export interface ResolvedKeyframe {
   at_ms: number;
   box: NormalizedBox;
   crop?: NormalizedBox;
@@ -153,6 +153,27 @@ interface ResolvedKeyframe {
 
 const TRANSITION_BLUR_PX = 16;
 
+/** Binary search: largest index i in [0, len-1] with getTime(items[i]) <= targetMs, or -1 if none. */
+export function findLastAtOrBefore<T>(
+  items: readonly T[],
+  targetMs: number,
+  getTime: (item: T) => number,
+): number {
+  let lo = 0;
+  let hi = items.length - 1;
+  let ans = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    if (getTime(items[mid]) <= targetMs) {
+      ans = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return ans;
+}
+
 function lerpBox(a: NormalizedBox, b: NormalizedBox, t: number): NormalizedBox {
   return {
     x: lerp(a.x, b.x, t),
@@ -162,7 +183,7 @@ function lerpBox(a: NormalizedBox, b: NormalizedBox, t: number): NormalizedBox {
   };
 }
 
-function resolveKeyframes(layer: VisualLayerBase): ResolvedKeyframe[] {
+export function resolveKeyframes(layer: VisualLayerBase): ResolvedKeyframe[] {
   const baseBox = layer.box ?? FULL_STAGE_BOX;
   const baseCrop = layer.crop;
   const baseRadius = layer.radius ?? 0;
@@ -233,7 +254,11 @@ export function validateVisualParentGraph(visuals: readonly VisualLayerBase[]): 
   }
 }
 
-function evaluateOwnVisualState(layer: VisualLayerBase, elapsedMs: number): EvaluatedVisualState {
+export function evaluateOwnVisualStateWithKeyframes(
+  layer: VisualLayerBase,
+  elapsedMs: number,
+  kfs: readonly ResolvedKeyframe[],
+): EvaluatedVisualState {
   const baseBox = layer.box ?? FULL_STAGE_BOX;
   let box: NormalizedBox = { ...baseBox };
   let crop: NormalizedBox | undefined = layer.crop ? { ...layer.crop } : undefined;
@@ -243,7 +268,6 @@ function evaluateOwnVisualState(layer: VisualLayerBase, elapsedMs: number): Eval
   let rotationDeg = 0;
   let blur = layer.filter?.blur ?? 0;
 
-  const kfs = resolveKeyframes(layer);
   if (kfs.length > 0) {
     if (elapsedMs <= kfs[0].at_ms) {
       const k = kfs[0];
@@ -264,8 +288,7 @@ function evaluateOwnVisualState(layer: VisualLayerBase, elapsedMs: number): Eval
       rotationDeg = k.rotationDeg;
       blur = k.blur;
     } else {
-      let i = 0;
-      while (i < kfs.length - 1 && kfs[i + 1].at_ms <= elapsedMs) i++;
+      const i = Math.max(0, Math.min(kfs.length - 2, findLastAtOrBefore(kfs, elapsedMs, k => k.at_ms)));
       const k1 = kfs[i];
       const k2 = kfs[i + 1];
       const span = Math.max(1, k2.at_ms - k1.at_ms);
@@ -431,14 +454,20 @@ function evaluateOwnVisualState(layer: VisualLayerBase, elapsedMs: number): Eval
   };
 }
 
+function evaluateOwnVisualState(layer: VisualLayerBase, elapsedMs: number): EvaluatedVisualState {
+  return evaluateOwnVisualStateWithKeyframes(layer, elapsedMs, resolveKeyframes(layer));
+}
+
 function evaluateWithParentChain(
   layer: VisualLayerBase,
   elapsedMs: number,
   byId: ReadonlyMap<string, VisualLayerBase>,
   visited: Set<string>,
   aspect: number,
+  getKeyframes?: (id: string) => readonly ResolvedKeyframe[] | undefined,
 ): EvaluatedVisualState {
-  const own = evaluateOwnVisualState(layer, elapsedMs);
+  const kfs = getKeyframes?.(layer.id);
+  const own = kfs ? evaluateOwnVisualStateWithKeyframes(layer, elapsedMs, kfs) : evaluateOwnVisualState(layer, elapsedMs);
   if (!layer.parent) return own;
   if (visited.has(layer.parent)) {
     throw new Error(`Visual parent cycle detected involving "${layer.id}"`);
@@ -450,7 +479,7 @@ function evaluateWithParentChain(
   }
 
   visited.add(layer.parent);
-  const pState = evaluateWithParentChain(parent, elapsedMs, byId, visited, aspect);
+  const pState = evaluateWithParentChain(parent, elapsedMs, byId, visited, aspect, getKeyframes);
   const pBase = parent.box ?? FULL_STAGE_BOX;
   const pBaseCx = pBase.x + pBase.width / 2;
   const pBaseCy = pBase.y + pBase.height / 2;
@@ -482,14 +511,16 @@ export function evaluateVisualState(
   elapsedMs: number,
   allVisuals?: readonly VisualLayerBase[] | ReadonlyMap<string, VisualLayerBase>,
   aspect = 1,
+  getKeyframes?: (id: string) => readonly ResolvedKeyframe[] | undefined,
 ): EvaluatedVisualState {
   if (!layer.parent || !allVisuals) {
-    return evaluateOwnVisualState(layer, elapsedMs);
+    const kfs = getKeyframes?.(layer.id);
+    return kfs ? evaluateOwnVisualStateWithKeyframes(layer, elapsedMs, kfs) : evaluateOwnVisualState(layer, elapsedMs);
   }
   const byId: ReadonlyMap<string, VisualLayerBase> = allVisuals instanceof Map
     ? allVisuals
     : new Map((allVisuals as readonly VisualLayerBase[]).map(v => [v.id, v]));
-  return evaluateWithParentChain(layer, elapsedMs, byId, new Set([layer.id]), aspect);
+  return evaluateWithParentChain(layer, elapsedMs, byId, new Set([layer.id]), aspect, getKeyframes);
 }
 
 export function formatMaskCss(
@@ -545,10 +576,11 @@ function resolveCameraTarget(
 }
 
 function evaluateCameraMoveAt(
-  ordered: WebVideoCameraMove[],
+  ordered: readonly WebVideoCameraMove[],
   idx: number,
   atMs: number,
   resolveBox: (move: WebVideoCameraMove, atMs: number) => NormalizedBox,
+  prevIdxTable?: readonly number[],
 ): CameraTransform {
   const move = ordered[idx];
   const target = resolveCameraTarget(move, atMs, resolveBox);
@@ -562,14 +594,18 @@ function evaluateCameraMoveAt(
 
   // Smooth handoff from an immediately preceding contiguous or overlapping move
   let prevIdx = -1;
-  for (let j = idx - 1; j >= 0; j--) {
-    if (ordered[j].start_ms <= move.start_ms && ordered[j].end_ms >= move.start_ms) {
-      prevIdx = j;
-      break;
+  if (prevIdxTable) {
+    prevIdx = prevIdxTable[idx];
+  } else {
+    for (let j = idx - 1; j >= 0; j--) {
+      if (ordered[j].start_ms <= move.start_ms && ordered[j].end_ms >= move.start_ms) {
+        prevIdx = j;
+        break;
+      }
     }
   }
   const from: CameraTransform = prevIdx >= 0
-    ? evaluateCameraMoveAt(ordered, prevIdx, move.start_ms, resolveBox)
+    ? evaluateCameraMoveAt(ordered, prevIdx, move.start_ms, resolveBox, prevIdxTable)
     : { scale: 1, tx: 0, ty: 0 };
 
   const scale = clamp(lerp(from.scale, target.scale, weight), 1, 6);
@@ -577,6 +613,30 @@ function evaluateCameraMoveAt(
   const tx = clamp(lerp(from.tx, target.tx, weight), -maxPan, maxPan);
   const ty = clamp(lerp(from.ty, target.ty, weight), -maxPan, maxPan);
   return { scale, tx, ty };
+}
+
+export function evaluateCameraPrepared(
+  ordered: readonly WebVideoCameraMove[],
+  prevIdxTable: readonly number[],
+  elapsedMs: number,
+  resolveBox: (move: WebVideoCameraMove, atMs: number) => NormalizedBox,
+): CameraTransform {
+  if (ordered.length === 0) {
+    return { scale: 1, tx: 0, ty: 0 };
+  }
+  // Candidate moves have start_ms <= elapsedMs; find upper bound via binary search
+  const lastStartIdx = findLastAtOrBefore(ordered, elapsedMs, m => m.start_ms);
+  let activeIdx = -1;
+  for (let i = lastStartIdx; i >= 0; i--) {
+    if (elapsedMs < ordered[i].end_ms) {
+      activeIdx = i;
+      break;
+    }
+  }
+  if (activeIdx < 0) {
+    return { scale: 1, tx: 0, ty: 0 };
+  }
+  return evaluateCameraMoveAt(ordered, activeIdx, elapsedMs, resolveBox, prevIdxTable);
 }
 
 export function evaluateCamera(
@@ -616,8 +676,8 @@ export interface EvaluatedVideoSegment {
   volume: number;
 }
 
-export function evaluateVideoSegmentTime(
-  segments: VideoPlaybackSegment[] | undefined,
+export function evaluateVideoSegmentTimeSorted(
+  sorted: readonly VideoPlaybackSegment[] | undefined,
   layerStartMs: number,
   elapsedMs: number,
   isPlaying: boolean,
@@ -625,7 +685,7 @@ export function evaluateVideoSegmentTime(
   defaultMuted: boolean,
   defaultVolume: number,
 ): EvaluatedVideoSegment {
-  if (!segments || segments.length === 0) {
+  if (!sorted || sorted.length === 0) {
     return {
       active: true,
       timeSec: Math.max(0, (elapsedMs - layerStartMs) / 1000),
@@ -636,9 +696,12 @@ export function evaluateVideoSegmentTime(
     };
   }
 
-  const sorted = [...segments].sort((a, b) => a.start_ms - b.start_ms);
-  for (const seg of sorted) {
-    if (elapsedMs >= seg.start_ms && elapsedMs < seg.end_ms) {
+  // Find active segment: first segment with start_ms <= elapsedMs && elapsedMs < end_ms
+  // Note: segments may overlap; scan up to lastStartIdx to preserve exact first-match tie behavior
+  const lastStartIdx = findLastAtOrBefore(sorted, elapsedMs, s => s.start_ms);
+  for (let i = 0; i <= lastStartIdx; i++) {
+    const seg = sorted[i];
+    if (elapsedMs < seg.end_ms) {
       const rate = seg.rate ?? 1;
       const trim = seg.trim_start_ms ?? 0;
       const timeSec = Math.max(0, (trim + (elapsedMs - seg.start_ms) * rate) / 1000);
@@ -656,13 +719,11 @@ export function evaluateVideoSegmentTime(
   // Gap before/between/after segments -> freeze hold on nearest source boundary (tie -> preceding end)
   let prev: VideoPlaybackSegment | undefined;
   let next: VideoPlaybackSegment | undefined;
-  for (const seg of sorted) {
-    if (elapsedMs >= seg.end_ms) {
-      prev = seg;
-    } else if (elapsedMs < seg.start_ms) {
-      next = seg;
-      break;
-    }
+  for (let i = 0; i <= lastStartIdx; i++) {
+    if (elapsedMs >= sorted[i].end_ms) prev = sorted[i];
+  }
+  if (lastStartIdx + 1 < sorted.length) {
+    next = sorted[lastStartIdx + 1];
   }
   let hold: VideoPlaybackSegment;
   let atEnd: boolean;
@@ -696,21 +757,39 @@ export function evaluateVideoSegmentTime(
   };
 }
 
-export function evaluateAudioClipGain(clip: WebVideoAudioClip, elapsedMs: number): number {
+export function evaluateVideoSegmentTime(
+  segments: VideoPlaybackSegment[] | undefined,
+  layerStartMs: number,
+  elapsedMs: number,
+  isPlaying: boolean,
+  masterRate: number,
+  defaultMuted: boolean,
+  defaultVolume: number,
+): EvaluatedVideoSegment {
+  if (!segments || segments.length === 0) {
+    return evaluateVideoSegmentTimeSorted(undefined, layerStartMs, elapsedMs, isPlaying, masterRate, defaultMuted, defaultVolume);
+  }
+  const sorted = [...segments].sort((a, b) => a.start_ms - b.start_ms);
+  return evaluateVideoSegmentTimeSorted(sorted, layerStartMs, elapsedMs, isPlaying, masterRate, defaultMuted, defaultVolume);
+}
+
+export function evaluateAudioClipGainSorted(
+  clip: WebVideoAudioClip,
+  sortedGain: readonly { at_ms: number; value: number }[] | undefined,
+  elapsedMs: number,
+): number {
   let gain = clamp(clip.volume ?? 1, 0, 2);
 
-  if (clip.gain && clip.gain.length > 0) {
-    const sorted = [...clip.gain].sort((a, b) => a.at_ms - b.at_ms);
+  if (sortedGain && sortedGain.length > 0) {
     let env: number;
-    if (elapsedMs <= sorted[0].at_ms) {
-      env = sorted[0].value;
-    } else if (elapsedMs >= sorted[sorted.length - 1].at_ms) {
-      env = sorted[sorted.length - 1].value;
+    if (elapsedMs <= sortedGain[0].at_ms) {
+      env = sortedGain[0].value;
+    } else if (elapsedMs >= sortedGain[sortedGain.length - 1].at_ms) {
+      env = sortedGain[sortedGain.length - 1].value;
     } else {
-      let i = 0;
-      while (i < sorted.length - 1 && sorted[i + 1].at_ms <= elapsedMs) i++;
-      const k1 = sorted[i];
-      const k2 = sorted[i + 1];
+      const i = Math.max(0, Math.min(sortedGain.length - 2, findLastAtOrBefore(sortedGain, elapsedMs, k => k.at_ms)));
+      const k1 = sortedGain[i];
+      const k2 = sortedGain[i + 1];
       const span = Math.max(1, k2.at_ms - k1.at_ms);
       const t = clamp((elapsedMs - k1.at_ms) / span, 0, 1);
       env = lerp(k1.value, k2.value, t);
@@ -735,6 +814,13 @@ export function evaluateAudioClipGain(clip: WebVideoAudioClip, elapsedMs: number
   }
 
   return clamp(gain, 0, 2);
+}
+
+export function evaluateAudioClipGain(clip: WebVideoAudioClip, elapsedMs: number): number {
+  const sorted = clip.gain && clip.gain.length > 0
+    ? [...clip.gain].sort((a, b) => a.at_ms - b.at_ms)
+    : undefined;
+  return evaluateAudioClipGainSorted(clip, sorted, elapsedMs);
 }
 
 export function evaluateAudioClipPan(clip: WebVideoAudioClip): number {
@@ -981,9 +1067,9 @@ export function projectChildSpeechWindows(
   return projected;
 }
 
-export function evaluateSoundtrackGain(
+export function evaluateSoundtrackGainWithWindows(
   soundtrack: WebVideoSoundtrack,
-  audioClips: WebVideoAudioClip[] | undefined,
+  speechWindows: readonly SpeechWindow[],
   elapsedMs: number,
   totalDurationMs: number,
   extraSpeechWindows?: readonly SpeechWindow[],
@@ -999,7 +1085,7 @@ export function evaluateSoundtrackGain(
     gain *= clamp((totalDurationMs - elapsedMs) / fadeOut, 0, 1);
   }
 
-  const hasSpeech = (audioClips && audioClips.length > 0) || (extraSpeechWindows && extraSpeechWindows.length > 0);
+  const hasSpeech = speechWindows.length > 0 || (extraSpeechWindows && extraSpeechWindows.length > 0);
   if (soundtrack.ducking && hasSpeech) {
     const duckGain = clamp(soundtrack.ducking.gain, 0, 1);
     const attack = Math.max(1, soundtrack.ducking.attack_ms ?? 180);
@@ -1016,17 +1102,26 @@ export function evaluateSoundtrackGain(
         duckFactor = Math.min(duckFactor, lerp(duckGain, 1, clamp(p, 0, 1)));
       }
     };
-    for (const clip of audioClips ?? []) {
-      if (!isAudibleSpeechClip(clip)) continue;
-      applyWindow(clip.start_ms, clip.end_ms);
-    }
-    for (const win of extraSpeechWindows ?? []) {
-      applyWindow(win.start_ms, win.end_ms);
-    }
+    for (const win of speechWindows) applyWindow(win.start_ms, win.end_ms);
+    for (const win of extraSpeechWindows ?? []) applyWindow(win.start_ms, win.end_ms);
     gain *= duckFactor;
   }
 
   return clamp(gain, 0, 2);
+}
+
+export function evaluateSoundtrackGain(
+  soundtrack: WebVideoSoundtrack,
+  audioClips: WebVideoAudioClip[] | undefined,
+  elapsedMs: number,
+  totalDurationMs: number,
+  extraSpeechWindows?: readonly SpeechWindow[],
+): number {
+  const speechWindows: SpeechWindow[] = [];
+  for (const clip of audioClips ?? []) {
+    if (isAudibleSpeechClip(clip)) speechWindows.push({ start_ms: clip.start_ms, end_ms: clip.end_ms });
+  }
+  return evaluateSoundtrackGainWithWindows(soundtrack, speechWindows, elapsedMs, totalDurationMs, extraSpeechWindows);
 }
 
 export interface CutInterval {

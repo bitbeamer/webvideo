@@ -1,4 +1,6 @@
 import type { WebVideoChapter, WebVideoCut, WebVideoSnippet, WebVideoLink } from './contracts.js';
+import { findLastAtOrBefore } from './motion.js';
+import { findChapterIndexAt } from './timeline.js';
 
 export type CompanionTab = 'all' | 'chapters' | 'code' | 'links';
 
@@ -16,6 +18,7 @@ export interface CompanionController {
   setChapters(chapters: WebVideoChapter[], durationMs: number): void;
   setCuts(cuts: WebVideoCut[], activeCutId?: string): void;
   setActiveTime(elapsedMs: number, playing?: boolean): void;
+  setVisible?(visible: boolean): void;
   setTab(tab: CompanionTab): void;
   getTab(): CompanionTab;
   focusSearch(): void;
@@ -176,9 +179,16 @@ export function mountScrubber(
   let currentDuration = 1;
   let currentElapsed = 0;
   let currentChapters: WebVideoChapter[] = [];
-  let segNodes: Array<{ el: HTMLElement; fill: HTMLElement; startMs: number; endMs: number }> = [];
+  let segNodes: Array<{ el: HTMLElement; fill: HTMLElement; startMs: number; endMs: number; lastPct: number; lastActive: boolean }> = [];
   let dragging = false;
+  let lastChaptersRef: WebVideoChapter[] | undefined;
+  let lastDurationForSegs = -1;
   let lastSegSig = '';
+  let lastThumbLeft = '';
+  let lastAriaNow = '';
+  let lastAriaText = '';
+  let lastActiveSegIdx = -1;
+  let segsSortedNonOverlapping = true;
   let lastSeekAt = 0;
   let pendingSeekTimer: number | undefined;
   let pendingSeekMs: number | undefined;
@@ -191,10 +201,8 @@ export function mountScrubber(
   };
 
   const chapterAt = (ms: number): WebVideoChapter | undefined => {
-    for (const ch of currentChapters) {
-      if (ms >= ch.start_ms && ms < ch.end_ms) return ch;
-    }
-    return currentChapters[currentChapters.length - 1];
+    const idx = findChapterIndexAt(currentChapters, ms);
+    return idx >= 0 ? currentChapters[idx] : undefined;
   };
 
   const showTip = (clientX: number) => {
@@ -314,6 +322,10 @@ export function mountScrubber(
   });
 
   function rebuildSegments(durationMs: number, chapters?: WebVideoChapter[]): void {
+    if (chapters === lastChaptersRef && durationMs === lastDurationForSegs) return;
+    lastChaptersRef = chapters;
+    lastDurationForSegs = durationMs;
+
     const list = chapters && chapters.length > 0
       ? chapters.map(c => ({ startMs: c.start_ms, endMs: Math.max(c.start_ms + 1, c.end_ms) }))
       : [{ startMs: 0, endMs: Math.max(1, durationMs) }];
@@ -321,6 +333,7 @@ export function mountScrubber(
     const sig = `${durationMs}|${list.map(s => `${s.startMs}-${s.endMs}`).join(',')}`;
     if (sig === lastSegSig) return;
     lastSegSig = sig;
+    lastActiveSegIdx = -1;
 
     segsHost.innerHTML = '';
     segsHost.style.gap = list.length > 60 ? '0px' : list.length > 20 ? '1px' : '3px';
@@ -333,7 +346,29 @@ export function mountScrubber(
       fill.className = 'wv-scrub-fill';
       el.appendChild(fill);
       segsHost.appendChild(el);
-      segNodes.push({ el, fill, startMs: seg.startMs, endMs: seg.endMs });
+      segNodes.push({ el, fill, startMs: seg.startMs, endMs: seg.endMs, lastPct: -1, lastActive: false });
+    }
+    segsSortedNonOverlapping = true;
+    for (let i = 1; i < segNodes.length; i++) {
+      if (segNodes[i].startMs < segNodes[i - 1].endMs || segNodes[i].startMs < segNodes[i - 1].startMs) {
+        segsSortedNonOverlapping = false;
+        break;
+      }
+    }
+  }
+
+  function syncSegNode(seg: { el: HTMLElement; fill: HTMLElement; startMs: number; endMs: number; lastPct: number; lastActive: boolean }, elapsedMs: number): void {
+    const span = Math.max(1, seg.endMs - seg.startMs);
+    const segPct = elapsedMs <= seg.startMs ? 0 : elapsedMs >= seg.endMs ? 100 : ((elapsedMs - seg.startMs) / span) * 100;
+    const roundedPct = Math.round(segPct * 100) / 100;
+    if (seg.lastPct !== roundedPct) {
+      seg.lastPct = roundedPct;
+      seg.fill.style.width = `${roundedPct}%`;
+    }
+    const isActive = elapsedMs >= seg.startMs && elapsedMs < seg.endMs;
+    if (seg.lastActive !== isActive) {
+      seg.lastActive = isActive;
+      seg.el.classList.toggle('active', isActive);
     }
   }
 
@@ -345,15 +380,42 @@ export function mountScrubber(
       rebuildSegments(currentDuration, chapters);
 
       const pct = Math.max(0, Math.min(100, (elapsedMs / currentDuration) * 100));
-      thumb.style.left = `${pct}%`;
-      scrub.setAttribute('aria-valuenow', String(Math.round(pct)));
-      scrub.setAttribute('aria-valuetext', `${formatTimeMs(elapsedMs)} of ${formatTimeMs(currentDuration)}`);
+      const thumbLeft = `${pct}%`;
+      if (lastThumbLeft !== thumbLeft) {
+        lastThumbLeft = thumbLeft;
+        thumb.style.left = thumbLeft;
+      }
+      const ariaNow = String(Math.round(pct));
+      if (lastAriaNow !== ariaNow) {
+        lastAriaNow = ariaNow;
+        scrub.setAttribute('aria-valuenow', ariaNow);
+      }
+      const ariaText = `${formatTimeMs(elapsedMs)} of ${formatTimeMs(currentDuration)}`;
+      if (lastAriaText !== ariaText) {
+        lastAriaText = ariaText;
+        scrub.setAttribute('aria-valuetext', ariaText);
+      }
 
-      for (const seg of segNodes) {
-        const span = Math.max(1, seg.endMs - seg.startMs);
-        const segPct = elapsedMs <= seg.startMs ? 0 : elapsedMs >= seg.endMs ? 100 : ((elapsedMs - seg.startMs) / span) * 100;
-        seg.fill.style.width = `${segPct}%`;
-        seg.el.classList.toggle('active', elapsedMs >= seg.startMs && elapsedMs < seg.endMs);
+      if (segNodes.length === 0) return;
+      if (!segsSortedNonOverlapping) {
+        for (let i = 0; i < segNodes.length; i++) syncSegNode(segNodes[i], elapsedMs);
+        lastActiveSegIdx = -1;
+        return;
+      }
+      const nextActiveIdx = Math.max(0, findLastAtOrBefore(segNodes, elapsedMs, s => s.startMs));
+      if (lastActiveSegIdx === nextActiveIdx && segNodes[nextActiveIdx].lastPct >= 0) {
+        // Sequential playback within the same segment: update only this segment
+        syncSegNode(segNodes[nextActiveIdx], elapsedMs);
+      } else if (lastActiveSegIdx >= 0 && Math.abs(nextActiveIdx - lastActiveSegIdx) <= 2) {
+        // Adjacent segment transition: update only affected range
+        const lo = Math.max(0, Math.min(lastActiveSegIdx, nextActiveIdx));
+        const hi = Math.min(segNodes.length - 1, Math.max(lastActiveSegIdx, nextActiveIdx));
+        for (let i = lo; i <= hi; i++) syncSegNode(segNodes[i], elapsedMs);
+        lastActiveSegIdx = nextActiveIdx;
+      } else {
+        // Initial render or long seek: update only segments whose fill/active state actually differs
+        for (let i = 0; i < segNodes.length; i++) syncSegNode(segNodes[i], elapsedMs);
+        lastActiveSegIdx = nextActiveIdx;
       }
     },
     isDragging() {
@@ -372,9 +434,38 @@ export function mountCompanionPanel(
   let activeTab: CompanionTab = 'all';
   let query = '';
   let currentMs = 0;
+  let panelVisible = false;
+  let pendingHighlight = false;
   let autoFollow = true;
   let programmaticScrollUntil = 0;
   let lastScrolledWord: HTMLElement | undefined;
+
+  interface IndexedChapterNode {
+    el: HTMLElement;
+    id: string;
+    startMs: number;
+    endMs: number;
+    fill: HTMLElement | null;
+    lastActive: boolean;
+    lastPct: number;
+  }
+  interface IndexedWordNode {
+    el: HTMLElement;
+    startMs: number;
+    endMs: number;
+    state: -1 | 0 | 1 | 2; // -1=uninit, 0=future, 1=active, 2=past
+  }
+  let chapterNodes: IndexedChapterNode[] = [];
+  let chapterNodeById = new Map<string, IndexedChapterNode>();
+  let wordNodes: IndexedWordNode[] = [];
+  let wordPrefixMaxEndMs: number[] = [];
+  let lastActiveChapterNode: IndexedChapterNode | undefined;
+  let lastActiveChapterId: string | undefined;
+  let chapterProgressDirty = true;
+  let chaptersNonOverlapping = true;
+  let lastActiveWordEl: HTMLElement | undefined;
+  let wordBoundaryIdx = -1; // highest index <= currentMs (or -1 if uninitialized)
+  let activeWordIndices: number[] = [];
 
   host.innerHTML = `<aside class="wv-panel" aria-label="Companion panel">
     <div class="wv-head">
@@ -458,15 +549,13 @@ export function mountCompanionPanel(
   }
 
   function getActiveChapter(): WebVideoChapter | undefined {
-    for (const ch of chapters) {
-      if (currentMs >= ch.start_ms && currentMs < ch.end_ms) return ch;
-    }
-    return chapters[chapters.length - 1];
+    const idx = findChapterIndexAt(chapters, currentMs);
+    return idx >= 0 ? chapters[idx] : undefined;
   }
 
   function scrollActiveWordIntoView(force = false): void {
     if (activeTab !== 'all' || (!autoFollow && !force)) return;
-    const activeWord = body.querySelector('.wv-word-active') as HTMLElement | null;
+    const activeWord = lastActiveWordEl;
     if (!activeWord || (!force && activeWord === lastScrolledWord)) return;
     const bodyRect = body.getBoundingClientRect();
     if (bodyRect.height <= 0) return;
@@ -476,12 +565,23 @@ export function mountCompanionPanel(
       lastScrolledWord = activeWord;
       programmaticScrollUntil = performance.now() + 700;
       const targetTop = body.scrollTop + (wordRect.top - bodyRect.top) - bodyRect.height * 0.32;
-      body.scrollTo({ top: Math.max(0, targetTop), behavior: force ? 'smooth' : 'smooth' });
+      body.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
     }
   }
 
   function render(): void {
     body.innerHTML = '';
+    chapterNodes = [];
+    chapterNodeById = new Map();
+    wordNodes = [];
+    wordPrefixMaxEndMs = [];
+    lastActiveChapterNode = undefined;
+    lastActiveChapterId = undefined;
+    chapterProgressDirty = true;
+    chaptersNonOverlapping = true;
+    lastActiveWordEl = undefined;
+    wordBoundaryIdx = -1;
+    activeWordIndices = [];
     const q = query;
     let renderedCount = 0;
 
@@ -567,14 +667,27 @@ export function mountCompanionPanel(
       });
       card.appendChild(head);
 
+      let progFill: HTMLElement | null = null;
       if (activeTab === 'chapters') {
         const prog = document.createElement('div');
         prog.className = 'wv-chapter-prog';
-        const fill = document.createElement('div');
-        fill.className = 'wv-chapter-prog-fill';
-        prog.appendChild(fill);
+        progFill = document.createElement('div');
+        progFill.className = 'wv-chapter-prog-fill';
+        prog.appendChild(progFill);
         card.appendChild(prog);
       }
+
+      const chNode: IndexedChapterNode = {
+        el: card,
+        id: ch.id,
+        startMs: ch.start_ms,
+        endMs: ch.end_ms,
+        fill: progFill,
+        lastActive: false,
+        lastPct: -1,
+      };
+      chapterNodes.push(chNode);
+      chapterNodeById.set(ch.id, chNode);
 
       if (activeTab === 'all') {
         for (const block of matchingTranscript) {
@@ -598,22 +711,24 @@ export function mountCompanionPanel(
           if (block.words.length > 0) {
             for (const w of block.words) {
               const span = document.createElement('span');
-              span.className = 'wv-word';
+              span.className = 'wv-word wv-word-future';
               span.dataset.startMs = String(w.start_ms);
               span.dataset.endMs = String(w.end_ms);
               span.textContent = w.text;
               span.addEventListener('click', () => callbacks.onSeek(w.start_ms));
               p.appendChild(span);
               p.appendChild(document.createTextNode(' '));
+              wordNodes.push({ el: span, startMs: w.start_ms, endMs: w.end_ms, state: 0 });
             }
           } else {
             const span = document.createElement('span');
-            span.className = 'wv-word';
+            span.className = 'wv-word wv-word-future';
             span.dataset.startMs = String(block.start_ms);
             span.dataset.endMs = String(block.end_ms);
             span.textContent = block.text;
             span.addEventListener('click', () => callbacks.onSeek(block.start_ms));
             p.appendChild(span);
+            wordNodes.push({ el: span, startMs: block.start_ms, endMs: block.end_ms, state: 0 });
           }
           card.appendChild(p);
         }
@@ -694,31 +809,149 @@ export function mountCompanionPanel(
       body.appendChild(empty);
     }
 
-    highlightActive(false);
+    chaptersNonOverlapping = true;
+    for (let i = 1; i < chapterNodes.length; i++) {
+      if (chapterNodes[i].startMs < chapterNodes[i - 1].endMs || chapterNodes[i].startMs < chapterNodes[i - 1].startMs) {
+        chaptersNonOverlapping = false;
+        break;
+      }
+    }
+    // Sort auxiliary word index by startMs (without altering authored DOM order) so binary search is exact even for out-of-order transcripts
+    if (wordNodes.length > 1) {
+      let sorted = true;
+      for (let i = 1; i < wordNodes.length; i++) {
+        if (wordNodes[i].startMs < wordNodes[i - 1].startMs) {
+          sorted = false;
+          break;
+        }
+      }
+      if (!sorted) {
+        wordNodes.sort((a, b) => a.startMs - b.startMs);
+      }
+    }
+    let maxEnd = 0;
+    for (let i = 0; i < wordNodes.length; i++) {
+      if (wordNodes[i].endMs > maxEnd) maxEnd = wordNodes[i].endMs;
+      wordPrefixMaxEndMs.push(maxEnd);
+    }
+
+    if (panelVisible) {
+      highlightActive(false);
+    } else {
+      pendingHighlight = true;
+    }
+  }
+
+  function applyWordState(node: IndexedWordNode, nextState: 0 | 1 | 2): void {
+    if (node.state === nextState) return;
+    node.state = nextState;
+    node.el.className = nextState === 1
+      ? 'wv-word wv-word-active'
+      : nextState === 2
+        ? 'wv-word wv-word-past'
+        : 'wv-word wv-word-future';
+  }
+
+  function syncChapterProgress(node: IndexedChapterNode): void {
+    if (!node.fill) return;
+    const pct = currentMs <= node.startMs ? 0 : currentMs >= node.endMs ? 100 : ((currentMs - node.startMs) / Math.max(1, node.endMs - node.startMs)) * 100;
+    const rounded = Math.round(pct * 10) / 10;
+    if (node.lastPct !== rounded) {
+      node.lastPct = rounded;
+      node.fill.style.width = `${rounded}%`;
+    }
   }
 
   function highlightActive(playing: boolean): void {
+    pendingHighlight = false;
     const activeCh = getActiveChapter();
-    for (const el of body.querySelectorAll('.wv-chapter')) {
-      const htmlEl = el as HTMLElement;
-      htmlEl.classList.toggle('active', htmlEl.dataset.chapterId === activeCh?.id);
-      const fill = htmlEl.querySelector('.wv-chapter-prog-fill') as HTMLElement | null;
-      if (fill) {
-        const start = Number(htmlEl.dataset.startMs ?? 0);
-        const end = Number(htmlEl.dataset.endMs ?? start + 1);
-        const pct = currentMs <= start ? 0 : currentMs >= end ? 100 : ((currentMs - start) / Math.max(1, end - start)) * 100;
-        fill.style.width = `${pct}%`;
+    const activeChId = activeCh?.id;
+    const nextChNode = activeChId ? chapterNodeById.get(activeChId) : undefined;
+    const chapterChanged = lastActiveChapterNode !== nextChNode || lastActiveChapterId !== activeChId;
+
+    if (chapterChanged || (chapterProgressDirty && activeTab === 'chapters')) {
+      if (lastActiveChapterNode && lastActiveChapterNode !== nextChNode) {
+        lastActiveChapterNode.lastActive = false;
+        lastActiveChapterNode.el.classList.remove('active');
+      }
+      if (nextChNode && lastActiveChapterNode !== nextChNode) {
+        nextChNode.lastActive = true;
+        nextChNode.el.classList.add('active');
+      }
+      // On render or chapter change (including across filtered-out chapters), sync all visible chapter progress bars
+      if (activeTab === 'chapters') {
+        for (let i = 0; i < chapterNodes.length; i++) syncChapterProgress(chapterNodes[i]);
+        chapterProgressDirty = false;
+      }
+      lastActiveChapterNode = nextChNode;
+      lastActiveChapterId = activeChId;
+    } else if (activeTab === 'chapters') {
+      if (!chaptersNonOverlapping) {
+        for (let i = 0; i < chapterNodes.length; i++) syncChapterProgress(chapterNodes[i]);
+      } else if (nextChNode) {
+        syncChapterProgress(nextChNode);
       }
     }
-    for (const el of body.querySelectorAll('.wv-word')) {
-      const htmlEl = el as HTMLElement;
-      const start = Number(htmlEl.dataset.startMs ?? 0);
-      const end = Number(htmlEl.dataset.endMs ?? 0);
-      const isNow = currentMs >= start && currentMs < end;
-      htmlEl.classList.toggle('wv-word-past', currentMs >= end);
-      htmlEl.classList.toggle('wv-word-active', isNow);
-      htmlEl.classList.toggle('wv-word-future', currentMs < start);
+
+    const totalWords = wordNodes.length;
+    if (totalWords > 0) {
+      const nextBoundary = findLastAtOrBefore(wordNodes, currentMs, w => w.startMs);
+      const prevBoundary = wordBoundaryIdx;
+
+      if (prevBoundary < 0) {
+        // First sync after render: set past/active/future once
+        for (let i = 0; i <= nextBoundary; i++) {
+          const w = wordNodes[i];
+          const st: 0 | 1 | 2 = currentMs >= w.endMs ? 2 : 1;
+          applyWordState(w, st);
+        }
+      } else if (nextBoundary >= prevBoundary) {
+        // Forward advance: update previously active words + newly reached [prevBoundary+1 .. nextBoundary]
+        for (let k = 0; k < activeWordIndices.length; k++) {
+          const idx = activeWordIndices[k];
+          const w = wordNodes[idx];
+          const st: 0 | 1 | 2 = currentMs >= w.endMs ? 2 : currentMs >= w.startMs ? 1 : 0;
+          applyWordState(w, st);
+        }
+        const start = Math.max(0, prevBoundary);
+        for (let i = start; i <= nextBoundary; i++) {
+          const w = wordNodes[i];
+          const st: 0 | 1 | 2 = currentMs >= w.endMs ? 2 : currentMs >= w.startMs ? 1 : 0;
+          applyWordState(w, st);
+        }
+      } else {
+        // Backward seek: reset (nextBoundary .. prevBoundary] to future and update around nextBoundary
+        const hi = Math.min(totalWords - 1, prevBoundary);
+        for (let i = Math.max(0, nextBoundary + 1); i <= hi; i++) {
+          applyWordState(wordNodes[i], 0);
+        }
+        for (let k = 0; k < activeWordIndices.length; k++) {
+          const idx = activeWordIndices[k];
+          if (idx <= nextBoundary) {
+            const w = wordNodes[idx];
+            const st: 0 | 1 | 2 = currentMs >= w.endMs ? 2 : currentMs >= w.startMs ? 1 : 0;
+            applyWordState(w, st);
+          }
+        }
+      }
+
+      // Track currently active words around nextBoundary using prefixMaxEndMs so arbitrarily long overlapping words are never dropped
+      activeWordIndices = [];
+      lastActiveWordEl = undefined;
+      for (let i = nextBoundary; i >= 0; i--) {
+        if (wordPrefixMaxEndMs[i] <= currentMs) break;
+        const w = wordNodes[i];
+        if (currentMs >= w.startMs && currentMs < w.endMs) {
+          applyWordState(w, 1);
+          activeWordIndices.push(i);
+          if (!lastActiveWordEl) lastActiveWordEl = w.el;
+        } else if (currentMs >= w.endMs) {
+          if (w.state !== 2) applyWordState(w, 2);
+        }
+      }
+      wordBoundaryIdx = nextBoundary;
     }
+
     if (playing) scrollActiveWordIntoView(false);
   }
 
@@ -735,7 +968,17 @@ export function mountCompanionPanel(
     },
     setActiveTime(elapsedMs: number, playing = false) {
       currentMs = elapsedMs;
+      if (!panelVisible) {
+        pendingHighlight = true;
+        return;
+      }
       highlightActive(playing);
+    },
+    setVisible(visible: boolean) {
+      panelVisible = visible;
+      if (visible && pendingHighlight) {
+        highlightActive(false);
+      }
     },
     setTab,
     getTab() {

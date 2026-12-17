@@ -343,6 +343,20 @@ function catmullRom(p0, p1, p2, p3, t) {
 	return .5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
 }
 const TRANSITION_BLUR_PX = 16;
+/** Binary search: largest index i in [0, len-1] with getTime(items[i]) <= targetMs, or -1 if none. */
+function findLastAtOrBefore(items, targetMs, getTime) {
+	let lo = 0;
+	let hi = items.length - 1;
+	let ans = -1;
+	while (lo <= hi) {
+		const mid = lo + hi >>> 1;
+		if (getTime(items[mid]) <= targetMs) {
+			ans = mid;
+			lo = mid + 1;
+		} else hi = mid - 1;
+	}
+	return ans;
+}
 function lerpBox(a, b, t) {
 	return {
 		x: lerp(a.x, b.x, t),
@@ -411,7 +425,7 @@ function validateVisualParentGraph(visuals) {
 		}
 	}
 }
-function evaluateOwnVisualState(layer, elapsedMs) {
+function evaluateOwnVisualStateWithKeyframes(layer, elapsedMs, kfs) {
 	let box = { ...layer.box ?? FULL_STAGE_BOX };
 	let crop = layer.crop ? { ...layer.crop } : void 0;
 	let radius = layer.radius ?? 0;
@@ -419,7 +433,6 @@ function evaluateOwnVisualState(layer, elapsedMs) {
 	let scale = 1;
 	let rotationDeg = 0;
 	let blur = layer.filter?.blur ?? 0;
-	const kfs = resolveKeyframes(layer);
 	if (kfs.length > 0) {
 		if (elapsedMs <= kfs[0].at_ms) {
 			const k = kfs[0];
@@ -440,8 +453,7 @@ function evaluateOwnVisualState(layer, elapsedMs) {
 			rotationDeg = k.rotationDeg;
 			blur = k.blur;
 		} else {
-			let i = 0;
-			while (i < kfs.length - 1 && kfs[i + 1].at_ms <= elapsedMs) i++;
+			const i = Math.max(0, Math.min(kfs.length - 2, findLastAtOrBefore(kfs, elapsedMs, (k) => k.at_ms)));
 			const k1 = kfs[i];
 			const k2 = kfs[i + 1];
 			const span = Math.max(1, k2.at_ms - k1.at_ms);
@@ -594,15 +606,19 @@ function evaluateOwnVisualState(layer, elapsedMs) {
 		} } : {}
 	};
 }
-function evaluateWithParentChain(layer, elapsedMs, byId, visited, aspect) {
-	const own = evaluateOwnVisualState(layer, elapsedMs);
+function evaluateOwnVisualState(layer, elapsedMs) {
+	return evaluateOwnVisualStateWithKeyframes(layer, elapsedMs, resolveKeyframes(layer));
+}
+function evaluateWithParentChain(layer, elapsedMs, byId, visited, aspect, getKeyframes) {
+	const kfs = getKeyframes?.(layer.id);
+	const own = kfs ? evaluateOwnVisualStateWithKeyframes(layer, elapsedMs, kfs) : evaluateOwnVisualState(layer, elapsedMs);
 	if (!layer.parent) return own;
 	if (visited.has(layer.parent)) throw new Error(`Visual parent cycle detected involving "${layer.id}"`);
 	const parent = byId.get(layer.parent);
 	if (!parent) return own;
 	if ((parent.space ?? "stage") !== (layer.space ?? "stage")) throw new Error(`Visual "${layer.id}" cannot parent to "${parent.id}" across different coordinate spaces`);
 	visited.add(layer.parent);
-	const pState = evaluateWithParentChain(parent, elapsedMs, byId, visited, aspect);
+	const pState = evaluateWithParentChain(parent, elapsedMs, byId, visited, aspect, getKeyframes);
 	const pBase = parent.box ?? FULL_STAGE_BOX;
 	const pBaseCx = pBase.x + pBase.width / 2;
 	const pBaseCy = pBase.y + pBase.height / 2;
@@ -626,9 +642,12 @@ function evaluateWithParentChain(layer, elapsedMs, byId, visited, aspect) {
 		rotationDeg: own.rotationDeg + pState.rotationDeg
 	};
 }
-function evaluateVisualState(layer, elapsedMs, allVisuals, aspect = 1) {
-	if (!layer.parent || !allVisuals) return evaluateOwnVisualState(layer, elapsedMs);
-	return evaluateWithParentChain(layer, elapsedMs, allVisuals instanceof Map ? allVisuals : new Map(allVisuals.map((v) => [v.id, v])), /* @__PURE__ */ new Set([layer.id]), aspect);
+function evaluateVisualState(layer, elapsedMs, allVisuals, aspect = 1, getKeyframes) {
+	if (!layer.parent || !allVisuals) {
+		const kfs = getKeyframes?.(layer.id);
+		return kfs ? evaluateOwnVisualStateWithKeyframes(layer, elapsedMs, kfs) : evaluateOwnVisualState(layer, elapsedMs);
+	}
+	return evaluateWithParentChain(layer, elapsedMs, allVisuals instanceof Map ? allVisuals : new Map(allVisuals.map((v) => [v.id, v])), /* @__PURE__ */ new Set([layer.id]), aspect, getKeyframes);
 }
 function formatMaskCss(mask, resolveSrc = (src) => src) {
 	if (!mask) return "";
@@ -663,7 +682,7 @@ function resolveCameraTarget(move, atMs, resolveBox) {
 		ty: clamp(.5 - cy, -maxPan, maxPan)
 	};
 }
-function evaluateCameraMoveAt(ordered, idx, atMs, resolveBox) {
+function evaluateCameraMoveAt(ordered, idx, atMs, resolveBox, prevIdxTable) {
 	const move = ordered[idx];
 	const target = resolveCameraTarget(move, atMs, resolveBox);
 	const transMs = Math.max(0, move.transition_ms ?? 350);
@@ -671,11 +690,12 @@ function evaluateCameraMoveAt(ordered, idx, atMs, resolveBox) {
 	if (transMs <= 0 || into >= transMs) return target;
 	const weight = applyEasing(into / transMs, move.easing ?? "ease-in-out");
 	let prevIdx = -1;
-	for (let j = idx - 1; j >= 0; j--) if (ordered[j].start_ms <= move.start_ms && ordered[j].end_ms >= move.start_ms) {
+	if (prevIdxTable) prevIdx = prevIdxTable[idx];
+	else for (let j = idx - 1; j >= 0; j--) if (ordered[j].start_ms <= move.start_ms && ordered[j].end_ms >= move.start_ms) {
 		prevIdx = j;
 		break;
 	}
-	const from = prevIdx >= 0 ? evaluateCameraMoveAt(ordered, prevIdx, move.start_ms, resolveBox) : {
+	const from = prevIdx >= 0 ? evaluateCameraMoveAt(ordered, prevIdx, move.start_ms, resolveBox, prevIdxTable) : {
 		scale: 1,
 		tx: 0,
 		ty: 0
@@ -688,30 +708,27 @@ function evaluateCameraMoveAt(ordered, idx, atMs, resolveBox) {
 		ty: clamp(lerp(from.ty, target.ty, weight), -maxPan, maxPan)
 	};
 }
-function evaluateCamera(moves, elapsedMs, resolveBox) {
-	if (!moves || moves.length === 0) return {
+function evaluateCameraPrepared(ordered, prevIdxTable, elapsedMs, resolveBox) {
+	if (ordered.length === 0) return {
 		scale: 1,
 		tx: 0,
 		ty: 0
 	};
-	const ordered = moves.map((m, i) => ({
-		m,
-		i
-	})).sort((a, b) => a.m.start_ms - b.m.start_ms || a.i - b.i).map((entry) => entry.m);
+	const lastStartIdx = findLastAtOrBefore(ordered, elapsedMs, (m) => m.start_ms);
 	let activeIdx = -1;
-	for (let i = 0; i < ordered.length; i++) {
-		const m = ordered[i];
-		if (elapsedMs >= m.start_ms && elapsedMs < m.end_ms) activeIdx = i;
+	for (let i = lastStartIdx; i >= 0; i--) if (elapsedMs < ordered[i].end_ms) {
+		activeIdx = i;
+		break;
 	}
 	if (activeIdx < 0) return {
 		scale: 1,
 		tx: 0,
 		ty: 0
 	};
-	return evaluateCameraMoveAt(ordered, activeIdx, elapsedMs, resolveBox);
+	return evaluateCameraMoveAt(ordered, activeIdx, elapsedMs, resolveBox, prevIdxTable);
 }
-function evaluateVideoSegmentTime(segments, layerStartMs, elapsedMs, isPlaying, masterRate, defaultMuted, defaultVolume) {
-	if (!segments || segments.length === 0) return {
+function evaluateVideoSegmentTimeSorted(sorted, layerStartMs, elapsedMs, isPlaying, masterRate, defaultMuted, defaultVolume) {
+	if (!sorted || sorted.length === 0) return {
 		active: true,
 		timeSec: Math.max(0, (elapsedMs - layerStartMs) / 1e3),
 		playing: isPlaying,
@@ -719,26 +736,26 @@ function evaluateVideoSegmentTime(segments, layerStartMs, elapsedMs, isPlaying, 
 		muted: defaultMuted,
 		volume: defaultVolume
 	};
-	const sorted = [...segments].sort((a, b) => a.start_ms - b.start_ms);
-	for (const seg of sorted) if (elapsedMs >= seg.start_ms && elapsedMs < seg.end_ms) {
-		const rate = seg.rate ?? 1;
-		const trim = seg.trim_start_ms ?? 0;
-		return {
-			active: true,
-			timeSec: Math.max(0, (trim + (elapsedMs - seg.start_ms) * rate) / 1e3),
-			playing: isPlaying,
-			rate: rate * masterRate,
-			muted: seg.muted ?? defaultMuted,
-			volume: seg.volume ?? defaultVolume
-		};
+	const lastStartIdx = findLastAtOrBefore(sorted, elapsedMs, (s) => s.start_ms);
+	for (let i = 0; i <= lastStartIdx; i++) {
+		const seg = sorted[i];
+		if (elapsedMs < seg.end_ms) {
+			const rate = seg.rate ?? 1;
+			const trim = seg.trim_start_ms ?? 0;
+			return {
+				active: true,
+				timeSec: Math.max(0, (trim + (elapsedMs - seg.start_ms) * rate) / 1e3),
+				playing: isPlaying,
+				rate: rate * masterRate,
+				muted: seg.muted ?? defaultMuted,
+				volume: seg.volume ?? defaultVolume
+			};
+		}
 	}
 	let prev;
 	let next;
-	for (const seg of sorted) if (elapsedMs >= seg.end_ms) prev = seg;
-	else if (elapsedMs < seg.start_ms) {
-		next = seg;
-		break;
-	}
+	for (let i = 0; i <= lastStartIdx; i++) if (elapsedMs >= sorted[i].end_ms) prev = sorted[i];
+	if (lastStartIdx + 1 < sorted.length) next = sorted[lastStartIdx + 1];
 	let hold;
 	let atEnd;
 	if (prev && next) {
@@ -769,18 +786,16 @@ function evaluateVideoSegmentTime(segments, layerStartMs, elapsedMs, isPlaying, 
 		volume: 0
 	};
 }
-function evaluateAudioClipGain(clip, elapsedMs) {
+function evaluateAudioClipGainSorted(clip, sortedGain, elapsedMs) {
 	let gain = clamp(clip.volume ?? 1, 0, 2);
-	if (clip.gain && clip.gain.length > 0) {
-		const sorted = [...clip.gain].sort((a, b) => a.at_ms - b.at_ms);
+	if (sortedGain && sortedGain.length > 0) {
 		let env;
-		if (elapsedMs <= sorted[0].at_ms) env = sorted[0].value;
-		else if (elapsedMs >= sorted[sorted.length - 1].at_ms) env = sorted[sorted.length - 1].value;
+		if (elapsedMs <= sortedGain[0].at_ms) env = sortedGain[0].value;
+		else if (elapsedMs >= sortedGain[sortedGain.length - 1].at_ms) env = sortedGain[sortedGain.length - 1].value;
 		else {
-			let i = 0;
-			while (i < sorted.length - 1 && sorted[i + 1].at_ms <= elapsedMs) i++;
-			const k1 = sorted[i];
-			const k2 = sorted[i + 1];
+			const i = Math.max(0, Math.min(sortedGain.length - 2, findLastAtOrBefore(sortedGain, elapsedMs, (k) => k.at_ms)));
+			const k1 = sortedGain[i];
+			const k2 = sortedGain[i + 1];
 			const span = Math.max(1, k2.at_ms - k1.at_ms);
 			const t = clamp((elapsedMs - k1.at_ms) / span, 0, 1);
 			env = lerp(k1.value, k2.value, t);
@@ -842,18 +857,6 @@ function mapCutLocalTime(localMs, cutIntervals, childDurationMs) {
 	return {
 		timeMs: Math.max(last.startMs, last.endMs - 1),
 		ended: true
-	};
-}
-function evaluateSubVideoClock(layer, elapsedMs, isPlaying, masterRate, childDurationMs, cutIntervals) {
-	const seg = evaluateVideoSegmentTime(layer.segments, layer.start_ms, elapsedMs, isPlaying, masterRate, layer.muted ?? false, layer.volume ?? 1);
-	const mapped = mapCutLocalTime(seg.timeSec * 1e3, cutIntervals, childDurationMs);
-	return {
-		active: seg.active && !mapped.ended,
-		timeMs: mapped.timeMs,
-		playing: seg.playing && !mapped.ended,
-		rate: seg.rate,
-		muted: seg.muted,
-		volume: seg.volume
 	};
 }
 function mapChildTimeToParent(layer, childTimeMs, cutIntervals, referenceParentMs) {
@@ -979,13 +982,13 @@ function projectChildSpeechWindows(layer, childAudio, childDurationMs, cutInterv
 	}
 	return projected;
 }
-function evaluateSoundtrackGain(soundtrack, audioClips, elapsedMs, totalDurationMs, extraSpeechWindows) {
+function evaluateSoundtrackGainWithWindows(soundtrack, speechWindows, elapsedMs, totalDurationMs, extraSpeechWindows) {
 	let gain = clamp(soundtrack.volume ?? 1, 0, 2);
 	const fadeIn = soundtrack.fade_in_ms ?? 0;
 	if (fadeIn > 0 && elapsedMs < fadeIn) gain *= clamp(elapsedMs / fadeIn, 0, 1);
 	const fadeOut = soundtrack.fade_out_ms ?? 0;
 	if (fadeOut > 0 && elapsedMs > totalDurationMs - fadeOut) gain *= clamp((totalDurationMs - elapsedMs) / fadeOut, 0, 1);
-	const hasSpeech = audioClips && audioClips.length > 0 || extraSpeechWindows && extraSpeechWindows.length > 0;
+	const hasSpeech = speechWindows.length > 0 || extraSpeechWindows && extraSpeechWindows.length > 0;
 	if (soundtrack.ducking && hasSpeech) {
 		const duckGain = clamp(soundtrack.ducking.gain, 0, 1);
 		const attack = Math.max(1, soundtrack.ducking.attack_ms ?? 180);
@@ -1001,10 +1004,7 @@ function evaluateSoundtrackGain(soundtrack, audioClips, elapsedMs, totalDuration
 				duckFactor = Math.min(duckFactor, lerp(duckGain, 1, clamp(p, 0, 1)));
 			}
 		};
-		for (const clip of audioClips ?? []) {
-			if (!isAudibleSpeechClip(clip)) continue;
-			applyWindow(clip.start_ms, clip.end_ms);
-		}
+		for (const win of speechWindows) applyWindow(win.start_ms, win.end_ms);
 		for (const win of extraSpeechWindows ?? []) applyWindow(win.start_ms, win.end_ms);
 		gain *= duckFactor;
 	}
@@ -1262,6 +1262,257 @@ function resolveSameOriginHtmlUrl(raw, manifestUrl, extraAllowedOrigin) {
 	if (resolved.origin === manifestUrl.origin) return resolved;
 	if (extraAllowedOrigin && resolved.origin === extraAllowedOrigin) return resolved;
 }
+// dist/timeline.js
+function needsDomMeasurement(target) {
+	return Boolean(target && (target.selector || target.text));
+}
+function isLayerOwnStatic(v) {
+	if (v.motion?.keyframes && v.motion.keyframes.length > 0) return false;
+	if (v.enter && v.enter.duration_ms > 0) return false;
+	if (v.exit && v.exit.duration_ms > 0) return false;
+	return true;
+}
+function prepareTimeline(manifest, manifestUrl) {
+	const assetUrl = (rel) => new URL(rel, manifestUrl).href;
+	const aspect = manifest.viewport.width / Math.max(1, manifest.viewport.height);
+	const stackOrder = computeLayerStackOrder(manifest.visuals);
+	const rawVisualsById = /* @__PURE__ */ new Map();
+	for (const v of manifest.visuals) rawVisualsById.set(v.id, v);
+	const effectiveStaticCache = /* @__PURE__ */ new Map();
+	const computeEffectiveStatic = (v, visited = /* @__PURE__ */ new Set()) => {
+		const cached = effectiveStaticCache.get(v.id);
+		if (cached !== void 0) return cached;
+		if (!isLayerOwnStatic(v)) {
+			effectiveStaticCache.set(v.id, false);
+			return false;
+		}
+		if (!v.parent) {
+			effectiveStaticCache.set(v.id, true);
+			return true;
+		}
+		if (visited.has(v.parent)) {
+			effectiveStaticCache.set(v.id, false);
+			return false;
+		}
+		const parent = rawVisualsById.get(v.parent);
+		if (!parent) {
+			effectiveStaticCache.set(v.id, true);
+			return true;
+		}
+		visited.add(v.id);
+		const res = computeEffectiveStatic(parent, visited);
+		effectiveStaticCache.set(v.id, res);
+		return res;
+	};
+	const keyframesById = /* @__PURE__ */ new Map();
+	for (const v of manifest.visuals) keyframesById.set(v.id, resolveKeyframes(v));
+	const getKeyframes = (id) => keyframesById.get(id);
+	const sortedRaw = [...manifest.visuals].sort((a, b) => {
+		const sa = (a.space ?? "stage") === "frame" ? 1 : 0;
+		const sb = (b.space ?? "stage") === "frame" ? 1 : 0;
+		if (sa !== sb) return sa - sb;
+		const za = a.z ?? 0;
+		const zb = b.z ?? 0;
+		if (za !== zb) return za - zb;
+		return a.start_ms - b.start_ms;
+	});
+	const visualsOrdered = [];
+	const visualsById = /* @__PURE__ */ new Map();
+	const htmlVisuals = [];
+	for (const v of sortedRaw) {
+		const kfs = keyframesById.get(v.id) ?? [];
+		const stack = stackOrder.byId.get(v.id) ?? {
+			wrapperZ: 2,
+			effectZ: 3
+		};
+		const isStaticEffective = computeEffectiveStatic(v);
+		const staticState = isStaticEffective ? evaluateVisualState(v, v.start_ms, rawVisualsById, aspect, getKeyframes) : void 0;
+		const staticFilterParts = [];
+		if (v.filter?.brightness !== void 0 && v.filter.brightness !== 1) staticFilterParts.push(`brightness(${v.filter.brightness})`);
+		if (v.filter?.contrast !== void 0 && v.filter.contrast !== 1) staticFilterParts.push(`contrast(${v.filter.contrast})`);
+		if (v.filter?.saturate !== void 0 && v.filter.saturate !== 1) staticFilterParts.push(`saturate(${v.filter.saturate})`);
+		if (v.filter?.grayscale !== void 0 && v.filter.grayscale > 0) staticFilterParts.push(`grayscale(${v.filter.grayscale})`);
+		const pv = {
+			visual: v,
+			stack,
+			keyframes: kfs,
+			steps: v.kind === "html" && v.steps && v.steps.length > 0 ? [...v.steps].sort((a, b) => a.at_ms - b.at_ms) : void 0,
+			imageFrames: v.kind === "image" && v.frames && v.frames.length > 0 ? [...v.frames].sort((a, b) => a.at_ms - b.at_ms).map((f) => ({
+				at_ms: f.at_ms,
+				src: f.src,
+				url: assetUrl(f.src)
+			})) : void 0,
+			segments: (v.kind === "video" || v.kind === "webvideo") && v.segments && v.segments.length > 0 ? [...v.segments].sort((a, b) => a.start_ms - b.start_ms) : void 0,
+			htmlMedia: v.kind === "html" && v.media && v.media.length > 0 ? v.media.map((m) => ({
+				target: m.target,
+				segments: m.segments && m.segments.length > 0 ? [...m.segments].sort((a, b) => a.start_ms - b.start_ms) : void 0
+			})) : void 0,
+			maskCss: formatMaskCss(v.mask, assetUrl),
+			staticFilterParts,
+			backdropBlurCss: v.backdrop_blur !== void 0 && v.backdrop_blur > 0 ? `blur(${v.backdrop_blur}px)` : "",
+			blendCss: v.blend && v.blend !== "normal" ? v.blend : "",
+			backgroundCss: v.background ?? "transparent",
+			isStaticEffective,
+			staticState
+		};
+		visualsOrdered.push(pv);
+		visualsById.set(v.id, pv);
+		if (v.kind === "html") htmlVisuals.push(pv);
+	}
+	const cameraMoves = manifest.camera && manifest.camera.length > 0 ? manifest.camera.map((m, i) => ({
+		m,
+		i
+	})).sort((a, b) => a.m.start_ms - b.m.start_ms || a.i - b.i).map((entry) => entry.m) : [];
+	const cameraPrevIdx = new Array(cameraMoves.length).fill(-1);
+	for (let i = 0; i < cameraMoves.length; i++) {
+		const startMs = cameraMoves[i].start_ms;
+		for (let j = i - 1; j >= 0; j--) if (cameraMoves[j].start_ms <= startMs && cameraMoves[j].end_ms >= startMs) {
+			cameraPrevIdx[i] = j;
+			break;
+		}
+	}
+	const audioClips = [];
+	const speechWindows = [];
+	for (const clip of manifest.audio ?? []) {
+		const audibleSpeech = isAudibleSpeechClip(clip);
+		const gainKeyframes = clip.gain && clip.gain.length > 0 ? [...clip.gain].sort((a, b) => a.at_ms - b.at_ms) : void 0;
+		audioClips.push({
+			clip,
+			url: assetUrl(clip.src),
+			gainKeyframes,
+			audibleSpeech,
+			pan: evaluateAudioClipPan(clip)
+		});
+		if (audibleSpeech) speechWindows.push({
+			start_ms: clip.start_ms,
+			end_ms: clip.end_ms
+		});
+	}
+	const stageEffects = [];
+	const effectsByVisualMut = /* @__PURE__ */ new Map();
+	const visualsWithEffects = /* @__PURE__ */ new Set();
+	const measureTargetsMut = /* @__PURE__ */ new Map();
+	for (const eff of manifest.effects ?? []) if (eff.visual) {
+		visualsWithEffects.add(eff.visual);
+		let arr = effectsByVisualMut.get(eff.visual);
+		if (!arr) {
+			arr = [];
+			effectsByVisualMut.set(eff.visual, arr);
+		}
+		arr.push(eff);
+		let targets = measureTargetsMut.get(eff.visual);
+		const pushTarget = (id, target) => {
+			if (!needsDomMeasurement(target)) return;
+			if (!targets) {
+				targets = [];
+				measureTargetsMut.set(eff.visual, targets);
+			}
+			targets.push({
+				id,
+				target
+			});
+		};
+		if ("target" in eff) pushTarget(eff.id, eff.target);
+		if ("targets" in eff) eff.targets.forEach((t, idx) => pushTarget(`${eff.id}:${idx}`, t));
+		if ("from" in eff && "target" in eff.from) pushTarget(`${eff.id}:from`, eff.from.target);
+		if ("to" in eff && "target" in eff.to) pushTarget(`${eff.id}:to`, eff.to.target);
+		if ("points" in eff) eff.points.forEach((pt, idx) => {
+			if ("target" in pt) pushTarget(`${eff.id}:pt:${idx}`, pt.target);
+		});
+	} else stageEffects.push(eff);
+	const chapters = manifest.chapters ?? [];
+	const chaptersById = /* @__PURE__ */ new Map();
+	chapters.forEach((chapter, index) => chaptersById.set(chapter.id, {
+		chapter,
+		index
+	}));
+	return {
+		manifest,
+		manifestUrl,
+		aspect,
+		stackOrder,
+		visualsOrdered,
+		visualsById,
+		rawVisualsById,
+		htmlVisuals,
+		cameraMoves,
+		cameraPrevIdx,
+		audioClips,
+		speechWindows,
+		stageEffects,
+		effectsByVisual: effectsByVisualMut,
+		visualsWithEffects,
+		measureTargetsByVisual: measureTargetsMut,
+		chapters,
+		chaptersById,
+		companionCues: manifest.companion?.cues && manifest.companion.cues.length > 0 ? manifest.companion.cues.map((cue, index) => ({
+			cue,
+			index
+		})).sort((a, b) => a.cue.at_ms - b.cue.at_ms || a.index - b.index) : []
+	};
+}
+function evaluatePreparedVisualState(timeline, pv, elapsedMs) {
+	if (pv.isStaticEffective && pv.staticState) return pv.staticState;
+	return evaluateVisualState(pv.visual, elapsedMs, timeline.rawVisualsById, timeline.aspect, (id) => timeline.visualsById.get(id)?.keyframes);
+}
+function evaluatePreparedHtmlStep(pv, elapsedMs) {
+	const hv = pv.visual;
+	if (!hv.steps || hv.steps.length === 0) return 0;
+	const sorted = pv.steps;
+	const idx = findLastAtOrBefore(sorted, elapsedMs, (s) => s.at_ms);
+	return idx >= 0 ? sorted[idx].step : void 0;
+}
+function evaluatePreparedImageFrameUrl(pv, elapsedMs) {
+	const frames = pv.imageFrames;
+	if (!frames || frames.length === 0) return void 0;
+	const idx = findLastAtOrBefore(frames, elapsedMs, (f) => f.at_ms);
+	return frames[Math.max(0, idx)].url;
+}
+function evaluatePreparedCamera(timeline, elapsedMs, resolveBox) {
+	return evaluateCameraPrepared(timeline.cameraMoves, timeline.cameraPrevIdx, elapsedMs, resolveBox);
+}
+function evaluatePreparedVideoSegment(pv, elapsedMs, isPlaying, masterRate, defaultMuted, defaultVolume) {
+	return evaluateVideoSegmentTimeSorted(pv.segments, pv.visual.start_ms, elapsedMs, isPlaying, masterRate, defaultMuted, defaultVolume);
+}
+function evaluatePreparedSubVideoClock(pv, elapsedMs, isPlaying, masterRate, childDurationMs, cutIntervals) {
+	const v = pv.visual;
+	const seg = evaluateVideoSegmentTimeSorted(pv.segments, v.start_ms, elapsedMs, isPlaying, masterRate, v.muted ?? false, v.volume ?? 1);
+	const mapped = mapCutLocalTime(seg.timeSec * 1e3, cutIntervals, childDurationMs);
+	return {
+		active: seg.active && !mapped.ended,
+		timeMs: mapped.timeMs,
+		playing: seg.playing && !mapped.ended,
+		rate: seg.rate,
+		muted: seg.muted,
+		volume: seg.volume
+	};
+}
+function evaluatePreparedSoundtrackGain(timeline, elapsedMs, extraSpeechWindows) {
+	if (!timeline.manifest.soundtrack) return 0;
+	return evaluateSoundtrackGainWithWindows(timeline.manifest.soundtrack, timeline.speechWindows, elapsedMs, timeline.manifest.duration_ms, extraSpeechWindows);
+}
+const disjointSortedChaptersCache = /* @__PURE__ */ new WeakMap();
+function isSortedNonOverlappingChapters(chapters) {
+	const cached = disjointSortedChaptersCache.get(chapters);
+	if (cached !== void 0) return cached;
+	let ok = true;
+	for (let i = 1; i < chapters.length; i++) if (chapters[i].start_ms < chapters[i - 1].end_ms || chapters[i].start_ms < chapters[i - 1].start_ms) {
+		ok = false;
+		break;
+	}
+	disjointSortedChaptersCache.set(chapters, ok);
+	return ok;
+}
+function findChapterIndexAt(chapters, elapsedMs) {
+	if (chapters.length === 0) return -1;
+	if (isSortedNonOverlappingChapters(chapters)) {
+		const idx = findLastAtOrBefore(chapters, elapsedMs, (ch) => ch.start_ms);
+		if (idx >= 0 && elapsedMs < chapters[idx].end_ms) return idx;
+		return chapters.length - 1;
+	}
+	for (let i = 0; i < chapters.length; i++) if (elapsedMs >= chapters[i].start_ms && elapsedMs < chapters[i].end_ms) return i;
+	return chapters.length - 1;
+}
 // dist/effects.js
 function hexToRgba(hex, alpha) {
 	const clean = hex.replace("#", "");
@@ -1487,12 +1738,177 @@ function sampleLaserPosition(points, startMs, endMs, tMs, interpolation = "linea
 		y: last.y
 	};
 }
-function paintWebVideoEffects(ctx, width, height, effects, elapsedMs, resolveGeometry) {
+function computeStaticEffectsKey(effects, elapsedMs, width, height, geomVersion) {
+	let key = `${width}x${height}|g${geomVersion}`;
+	let activeCount = 0;
+	for (let i = 0; i < effects.length; i++) {
+		const effect = effects[i];
+		if (elapsedMs < effect.start_ms || elapsedMs >= effect.end_ms) continue;
+		const env = envelopeAlpha(effect, elapsedMs);
+		if (env <= 0) continue;
+		if (env < 1) return null;
+		activeCount++;
+		switch (effect.kind) {
+			case "spotlight": break;
+			case "highlight":
+				if (effect.words && effect.words.length > 0) return null;
+				break;
+			case "underline": {
+				if (effect.words && effect.words.length > 0) return null;
+				const totalDur = Math.max(1, effect.end_ms - effect.start_ms);
+				const inSpan = Math.max(1, Math.min(effect.in_ms ?? 350, totalDur));
+				const outSpan = Math.max(0, Math.min(effect.out_ms ?? 0, totalDur));
+				if (elapsedMs < effect.start_ms + inSpan) return null;
+				if (outSpan > 0 && elapsedMs > effect.end_ms - outSpan) return null;
+				break;
+			}
+			case "arrow": {
+				const drawDur = Math.max(1, Math.min(effect.in_ms ?? 320, effect.end_ms - effect.start_ms));
+				if (elapsedMs < effect.start_ms + drawDur) return null;
+				break;
+			}
+			case "stamp":
+				if (effect.motion === "pop") {
+					const inMs = Math.max(1, effect.in_ms ?? 220);
+					if (elapsedMs < effect.start_ms + inMs) return null;
+				}
+				break;
+			case "laser":
+			case "cursor": return null;
+		}
+		key += `|${effect.id}`;
+	}
+	return activeCount > 0 ? key : null;
+}
+const MAX_SPOTLIGHT_CACHE_ENTRIES = 4;
+var WebVideoEffectRenderer = class {
+	#spotlightCache = [];
+	#useSeq = 0;
+	#acquireSpotlightMask(key, width, height) {
+		for (const item of this.#spotlightCache) if (item.key === key && item.canvas.width === width && item.canvas.height === height) {
+			item.lastUsed = ++this.#useSeq;
+			return {
+				entry: item,
+				hit: true
+			};
+		}
+		if (typeof document === "undefined") return void 0;
+		let entry;
+		if (this.#spotlightCache.length < MAX_SPOTLIGHT_CACHE_ENTRIES) {
+			const canvas = document.createElement("canvas");
+			canvas.width = width;
+			canvas.height = height;
+			entry = {
+				key,
+				canvas,
+				ctx: canvas.getContext("2d"),
+				lastUsed: ++this.#useSeq
+			};
+			this.#spotlightCache.push(entry);
+		} else {
+			let oldest = this.#spotlightCache[0];
+			for (let i = 1; i < this.#spotlightCache.length; i++) if (this.#spotlightCache[i].lastUsed < oldest.lastUsed) oldest = this.#spotlightCache[i];
+			entry = oldest;
+			entry.key = key;
+			entry.lastUsed = ++this.#useSeq;
+			if (entry.canvas.width !== width || entry.canvas.height !== height) {
+				entry.canvas.width = width;
+				entry.canvas.height = height;
+			}
+			if (!entry.ctx) entry.ctx = entry.canvas.getContext("2d");
+		}
+		return {
+			entry,
+			hit: false
+		};
+	}
+	paintSpotlight(ctx, width, height, effect, env, resolveGeometry) {
+		const allBoxes = [];
+		effect.targets.forEach((t, idx) => {
+			allBoxes.push(...resolveBoxes(`${effect.id}:${idx}`, t, effect.visual, resolveGeometry).boxes);
+		});
+		const padX = (effect.padding?.x ?? .012) * width;
+		const padY = (effect.padding?.y ?? .012) * height;
+		const r = effect.radius ?? 14;
+		const bg = effect.color ?? "#000000";
+		const shape = effect.shape ?? "rounded-rect";
+		const rawSoft = effect.softness ?? 0;
+		const softPx = rawSoft > 1 ? rawSoft * (Math.min(width, height) / 720) : rawSoft * Math.min(width, height) * .45;
+		let boxesKey = "";
+		for (let i = 0; i < allBoxes.length; i++) {
+			const b = allBoxes[i];
+			if (i > 0) boxesKey += ";";
+			boxesKey += `${b.x.toFixed(5)},${b.y.toFixed(5)},${b.width.toFixed(5)},${b.height.toFixed(5)}`;
+		}
+		const maskKey = `${width}x${height}|${bg}|${shape}|${r}|${padX.toFixed(2)}|${padY.toFixed(2)}|${softPx.toFixed(2)}|${boxesKey}`;
+		const acquired = this.#acquireSpotlightMask(maskKey, width, height);
+		if (!acquired || !acquired.entry.ctx) return;
+		const { entry, hit } = acquired;
+		if (!hit) {
+			const octx = entry.ctx;
+			octx.save();
+			octx.globalCompositeOperation = "source-over";
+			octx.clearRect(0, 0, width, height);
+			octx.fillStyle = hexToRgba(bg, 1);
+			octx.fillRect(0, 0, width, height);
+			octx.globalCompositeOperation = "destination-out";
+			const drawCutout = (expand, alpha) => {
+				octx.fillStyle = `rgba(0,0,0,${clamp(alpha, 0, 1)})`;
+				for (const b of allBoxes) {
+					const x = b.x * width - padX - expand;
+					const y = b.y * height - padY - expand;
+					const w = Math.max(1, b.width * width + (padX + expand) * 2);
+					const h = Math.max(1, b.height * height + (padY + expand) * 2);
+					octx.beginPath();
+					if (shape === "ellipse") octx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+					else {
+						const rad = Math.min(r + Math.max(0, expand * .5), w / 2, h / 2);
+						roundedRectPath(octx, x, y, w, h, rad);
+					}
+					octx.fill();
+				}
+			};
+			if (softPx > 1) {
+				const steps = 16;
+				for (let i = steps; i >= 1; i--) {
+					const t = i / steps;
+					const smooth = t * t * (3 - 2 * t);
+					drawCutout((1 - t) * softPx, smooth * (1 / (steps * .35)));
+				}
+			}
+			drawCutout(0, 1);
+			octx.restore();
+		}
+		ctx.globalAlpha = clamp(effect.opacity * env, 0, 1);
+		ctx.drawImage(entry.canvas, 0, 0);
+	}
+	paint(ctx, width, height, effects, elapsedMs, resolveGeometry) {
+		return paintWebVideoEffectsInternal(ctx, width, height, effects, elapsedMs, resolveGeometry, this);
+	}
+	clearCaches() {
+		for (const item of this.#spotlightCache) item.key = "";
+	}
+	destroy() {
+		for (const item of this.#spotlightCache) {
+			item.canvas.width = 0;
+			item.canvas.height = 0;
+			item.ctx = null;
+			item.key = "";
+		}
+		this.#spotlightCache.length = 0;
+	}
+};
+function createEffectRenderer() {
+	return new WebVideoEffectRenderer();
+}
+function paintWebVideoEffectsInternal(ctx, width, height, effects, elapsedMs, resolveGeometry, renderer) {
+	if (effects.length === 0 || width <= 0 || height <= 0) return false;
 	ctx.clearRect(0, 0, width, height);
-	if (effects.length === 0 || width <= 0 || height <= 0) return;
+	let painted = false;
 	for (const effect of effects) {
 		const env = envelopeAlpha(effect, elapsedMs);
 		if (env <= 0) continue;
+		painted = true;
 		ctx.save();
 		switch (effect.kind) {
 			case "highlight": {
@@ -1578,6 +1994,10 @@ function paintWebVideoEffects(ctx, width, height, effects, elapsedMs, resolveGeo
 				break;
 			}
 			case "spotlight": {
+				if (renderer) {
+					renderer.paintSpotlight(ctx, width, height, effect, env, resolveGeometry);
+					break;
+				}
 				const allBoxes = [];
 				effect.targets.forEach((t, idx) => {
 					allBoxes.push(...resolveBoxes(`${effect.id}:${idx}`, t, effect.visual, resolveGeometry).boxes);
@@ -1835,6 +2255,7 @@ function paintWebVideoEffects(ctx, width, height, effects, elapsedMs, resolveGeo
 		}
 		ctx.restore();
 	}
+	return painted;
 }
 // dist/bridge.js
 const MAX_ID_LENGTH = 256;
@@ -2023,8 +2444,42 @@ function parseViewGeometry(data, allowedTargetIds) {
 	};
 }
 // dist/stage.js
-function setIfChanged(rec, prop, val) {
-	if (rec[prop] !== val) rec[prop] = val;
+function createLayerDomCache(zIndex, effectZ) {
+	return {
+		display: "none",
+		zIndex: String(zIndex),
+		left: "",
+		top: "",
+		width: "",
+		height: "",
+		opacity: "",
+		borderRadius: "",
+		background: "",
+		shadow: false,
+		mixBlendMode: "",
+		filter: "",
+		backdropFilter: "",
+		clipPath: "",
+		maskImage: "",
+		transform: "",
+		innerTransformOrigin: "",
+		innerTransform: "",
+		effZIndex: String(effectZ),
+		effLeft: "",
+		effTop: "",
+		effWidth: "",
+		effHeight: "",
+		effOpacity: "",
+		effTransform: "",
+		effClipPath: "",
+		interactive: false,
+		subLeft: "",
+		subTop: "",
+		appliedStaticVisualId: void 0,
+		appliedLayoutGen: -1,
+		lastWidthPx: 0,
+		lastHeightPx: 0
+	};
 }
 function createWebVideoStage(options) {
 	const { manifest, manifestUrl, stageEl, ancestorUrls, depth, playSoundtrack, host } = options;
@@ -2058,14 +2513,24 @@ function createWebVideoStage(options) {
 	let stagePxH = manifest.viewport.height;
 	let lastRenderedNowMs = 0;
 	let lastInteractionPlayMs;
-	const stackOrder = computeLayerStackOrder(manifest.visuals);
+	const timeline = options.prepared ?? prepareTimeline(manifest, manifestUrl);
+	const stackOrder = timeline.stackOrder;
+	const effectRenderer = createEffectRenderer();
 	stageEffectsCanvas.style.zIndex = String(stackOrder.stageEffectsZ);
+	stageGroup.style.transformOrigin = "50% 50%";
+	stageGroup.style.transform = "";
+	let lastStageTransform = "";
+	let stageEffectsDirty = false;
+	let stageEffectsVisible = false;
+	let stageEffectsStaticKey = "";
+	let geomVersion = 0;
+	stageEffectsCanvas.style.display = "none";
 	const htmlPool = [];
 	const mediaLayers = /* @__PURE__ */ new Map();
 	const subVideos = /* @__PURE__ */ new Map();
 	const imageCache = /* @__PURE__ */ new Map();
-	const visualsById = /* @__PURE__ */ new Map();
-	const visualsWithEffects = /* @__PURE__ */ new Set();
+	const visualsById = timeline.rawVisualsById;
+	const visualsWithEffects = timeline.visualsWithEffects;
 	const triggeredPauses = /* @__PURE__ */ new Set();
 	const renderedInteractionIds = /* @__PURE__ */ new Set();
 	const audioBufferCache = /* @__PURE__ */ new Map();
@@ -2088,9 +2553,23 @@ function createWebVideoStage(options) {
 		}
 		for (const [reqId, pending] of pendingMeasureVisual.entries()) if (pending.entry === entry) pendingMeasureVisual.delete(reqId);
 	}
-	const assetUrl = (rel) => new URL(rel, manifestUrl).href;
+	const cacheBust = options.cacheBust;
+	const withCacheBust = (href) => {
+		if (!cacheBust) return href;
+		try {
+			const u = new URL(href);
+			u.searchParams.set("_wv_rev", cacheBust);
+			return u.href;
+		} catch {
+			return href;
+		}
+	};
+	const assetUrl = (rel) => withCacheBust(new URL(rel, manifestUrl).href);
 	const allowedProxyOrigin = options.proxyOrigin && typeof window !== "undefined" && manifestUrl.origin === window.location.origin ? options.proxyOrigin : void 0;
-	const htmlViewUrl = (rel) => resolveSameOriginHtmlUrl(rel, manifestUrl, allowedProxyOrigin)?.href;
+	const htmlViewUrl = (rel) => {
+		const resolved = resolveSameOriginHtmlUrl(rel, manifestUrl, allowedProxyOrigin);
+		return resolved ? withCacheBust(resolved.href) : void 0;
+	};
 	function createLayerDom(space, wrapperZ, effectZ) {
 		const wrapper = document.createElement("div");
 		wrapper.className = "wv-layer";
@@ -2110,39 +2589,9 @@ function createWebVideoStage(options) {
 			effectCanvas
 		};
 	}
-	function needsDomMeasurement(target) {
-		return Boolean(target && (target.selector || target.text));
-	}
 	function requestHtmlMeasurements(entry, visualId) {
-		const targets = [];
-		for (const eff of manifest.effects ?? []) {
-			if (eff.visual !== visualId) continue;
-			if ("target" in eff && needsDomMeasurement(eff.target)) targets.push({
-				id: eff.id,
-				target: eff.target
-			});
-			if ("targets" in eff) eff.targets.forEach((t, idx) => {
-				if (needsDomMeasurement(t)) targets.push({
-					id: `${eff.id}:${idx}`,
-					target: t
-				});
-			});
-			if ("from" in eff && "target" in eff.from && needsDomMeasurement(eff.from.target)) targets.push({
-				id: `${eff.id}:from`,
-				target: eff.from.target
-			});
-			if ("to" in eff && "target" in eff.to && needsDomMeasurement(eff.to.target)) targets.push({
-				id: `${eff.id}:to`,
-				target: eff.to.target
-			});
-			if ("points" in eff) eff.points.forEach((pt, idx) => {
-				if ("target" in pt && needsDomMeasurement(pt.target)) targets.push({
-					id: `${eff.id}:pt:${idx}`,
-					target: pt.target
-				});
-			});
-		}
-		if (targets.length === 0) return;
+		const targets = timeline.measureTargetsByVisual.get(visualId);
+		if (!targets || targets.length === 0) return;
 		for (const [reqId, pending] of pendingMeasureVisual.entries()) {
 			if (pending.entry !== entry) continue;
 			if (pending.visualId === visualId && pending.view === entry.lastView && pending.step === entry.lastStep && pending.layoutGen === layoutGen) return;
@@ -2171,12 +2620,18 @@ function createWebVideoStage(options) {
 			let childUrl = resolveHttpUrl(v.src, manifestUrl);
 			if (!childUrl) throw new Error(`Unsupported nested WebVideo URL: ${v.src}`);
 			let canonical = assertValidSubVideoNesting(childUrl.href, ancestorUrls, depth + 1, maxDepth);
-			const res = await fetch(childUrl.href);
+			const stripCacheBust = (u) => {
+				if (!cacheBust) return u;
+				const clean = new URL(u.href);
+				clean.searchParams.delete("_wv_rev");
+				return clean;
+			};
+			const res = await fetch(withCacheBust(childUrl.href), cacheBust ? { cache: "no-store" } : void 0);
 			if (!res.ok) throw new Error(`HTTP ${res.status} loading ${childUrl.href}`);
 			if (res.url) {
 				const resolvedFinal = resolveHttpUrl(res.url, childUrl);
 				if (!resolvedFinal) throw new Error(`Unsupported redirected nested WebVideo URL: ${res.url}`);
-				childUrl = resolvedFinal;
+				childUrl = stripCacheBust(resolvedFinal);
 				canonical = assertValidSubVideoNesting(childUrl.href, ancestorUrls, depth + 1, maxDepth);
 			}
 			const data = await res.json();
@@ -2190,12 +2645,12 @@ function createWebVideoStage(options) {
 					if (!nextChildUrl) throw new Error(`Unsupported nested locale URL: ${loc.src}`);
 					childUrl = nextChildUrl;
 					canonical = assertValidSubVideoNesting(childUrl.href, ancestorUrls, depth + 1, maxDepth);
-					const locRes = await fetch(childUrl.href);
+					const locRes = await fetch(withCacheBust(childUrl.href), cacheBust ? { cache: "no-store" } : void 0);
 					if (!locRes.ok) throw new Error(`HTTP ${locRes.status} loading ${childUrl.href}`);
 					if (locRes.url) {
 						const resolvedLocFinal = resolveHttpUrl(locRes.url, childUrl);
 						if (!resolvedLocFinal) throw new Error(`Unsupported redirected nested locale URL: ${locRes.url}`);
-						childUrl = resolvedLocFinal;
+						childUrl = stripCacheBust(resolvedLocFinal);
 						canonical = assertValidSubVideoNesting(childUrl.href, ancestorUrls, depth + 1, maxDepth);
 					}
 					const locData = await locRes.json();
@@ -2213,6 +2668,7 @@ function createWebVideoStage(options) {
 			const childStage = createWebVideoStage({
 				manifest: childManifest,
 				manifestUrl: childUrl,
+				cacheBust,
 				proxyOrigin: allowedProxyOrigin,
 				stageEl: sub.subStageEl,
 				ancestorUrls: nextAncestors,
@@ -2288,22 +2744,20 @@ function createWebVideoStage(options) {
 			sub.error = err instanceof Error ? err.message : String(err);
 		}
 	}
-	for (const v of manifest.visuals) visualsById.set(v.id, v);
-	for (const eff of manifest.effects ?? []) if (eff.visual) visualsWithEffects.add(eff.visual);
 	stageEl.style.background = manifest.background ?? "#0b0f19";
-	for (const v of manifest.visuals) if (v.kind === "svg") {
-		const u = assetUrl(v.src);
-		if (!imageCache.has(u)) {
-			const img = new Image();
-			img.src = u;
-			img.decode?.().catch(() => {});
-			imageCache.set(u, img);
-		}
-	} else if (v.kind === "image") {
-		const srcs = v.frames ? v.frames.map((f) => f.src) : v.src ? [v.src] : [];
-		for (const s of srcs) {
-			const u = assetUrl(s);
+	for (const pv of timeline.visualsOrdered) {
+		const v = pv.visual;
+		if (v.kind === "svg") {
+			const u = assetUrl(v.src);
 			if (!imageCache.has(u)) {
+				const img = new Image();
+				img.src = u;
+				img.decode?.().catch(() => {});
+				imageCache.set(u, img);
+			}
+		} else if (v.kind === "image") {
+			const urls = pv.imageFrames ? pv.imageFrames.map((f) => f.url) : v.src ? [assetUrl(v.src)] : [];
+			for (const u of urls) if (!imageCache.has(u)) {
 				const img = new Image();
 				img.src = u;
 				img.decode?.().catch(() => {});
@@ -2311,18 +2765,9 @@ function createWebVideoStage(options) {
 			}
 		}
 	}
-	const sortedVisuals = [...manifest.visuals].sort((a, b) => {
-		const sa = (a.space ?? "stage") === "frame" ? 1 : 0;
-		const sb = (b.space ?? "stage") === "frame" ? 1 : 0;
-		if (sa !== sb) return sa - sb;
-		const za = a.z ?? 0;
-		const zb = b.z ?? 0;
-		if (za !== zb) return za - zb;
-		return a.start_ms - b.start_ms;
-	});
-	const htmlVisuals = sortedVisuals.filter((v) => v.kind === "html");
 	const htmlBySrc = /* @__PURE__ */ new Map();
-	for (const hv of htmlVisuals) {
+	for (const pv of timeline.htmlVisuals) {
+		const hv = pv.visual;
 		const u = htmlViewUrl(hv.src);
 		if (!u) continue;
 		const list = htmlBySrc.get(u) ?? [];
@@ -2367,6 +2812,10 @@ function createWebVideoStage(options) {
 				iframe,
 				wrapper,
 				effectCanvas,
+				dom: createLayerDomCache(sampleStack.wrapperZ, sampleStack.effectZ),
+				effectCanvasDirty: false,
+				effectCanvasVisible: false,
+				effectStaticKey: "",
 				loaded: false,
 				ready: false,
 				measured: /* @__PURE__ */ new Map()
@@ -2398,12 +2847,10 @@ function createWebVideoStage(options) {
 		}
 	}
 	const initialMuted = host.getAudioState().muted;
-	for (const v of sortedVisuals) {
+	for (const pv of timeline.visualsOrdered) {
+		const v = pv.visual;
 		if (v.kind === "html") continue;
-		const vStack = stackOrder.byId.get(v.id) ?? {
-			wrapperZ: 2,
-			effectZ: 3
-		};
+		const vStack = pv.stack;
 		const { wrapper, effectCanvas } = createLayerDom(v.space ?? "stage", vStack.wrapperZ, vStack.effectZ);
 		const inner = document.createElement("div");
 		inner.className = "wv-layer-crop";
@@ -2413,11 +2860,16 @@ function createWebVideoStage(options) {
 			subStageEl.className = "wv-substage";
 			inner.appendChild(subStageEl);
 			const sub = {
+				prepared: pv,
 				visual: v,
 				wrapper,
 				inner,
 				subStageEl,
-				effectCanvas
+				effectCanvas,
+				dom: createLayerDomCache(vStack.wrapperZ, vStack.effectZ),
+				effectCanvasDirty: false,
+				effectCanvasVisible: false,
+				effectStaticKey: ""
 			};
 			subVideos.set(v.id, sub);
 			loadSubVideo(sub);
@@ -2439,99 +2891,198 @@ function createWebVideoStage(options) {
 			img.style.objectFit = v.fit ?? "contain";
 			if (v.kind === "svg") img.src = assetUrl(v.src);
 			else if (v.src) img.src = assetUrl(v.src);
-			else if (v.frames && v.frames.length > 0) img.src = assetUrl(v.frames[0].src);
+			else if (pv.imageFrames && pv.imageFrames.length > 0) img.src = pv.imageFrames[0].url;
 			el = img;
 		}
 		inner.appendChild(el);
 		mediaLayers.set(v.id, {
+			prepared: pv,
 			visual: v,
 			wrapper,
 			inner,
 			el,
-			effectCanvas
+			effectCanvas,
+			dom: createLayerDomCache(vStack.wrapperZ, vStack.effectZ),
+			effectCanvasDirty: false,
+			effectCanvasVisible: false,
+			effectStaticKey: ""
 		});
 	}
-	function applyLayerTransform(wrapper, effectCanvas, visual, nowMs, innerCrop) {
-		const stageAspect = manifest.viewport.width / manifest.viewport.height;
-		const st = evaluateVisualState(visual, nowMs, visualsById, stageAspect);
+	function applyLayerTransform(wrapper, effectCanvas, dom, pv, nowMs, innerCrop) {
+		const visual = pv.visual;
+		if (pv.isStaticEffective && dom.display === "block" && dom.appliedStaticVisualId === visual.id && dom.appliedLayoutGen === layoutGen) return {
+			widthPx: dom.lastWidthPx,
+			heightPx: dom.lastHeightPx
+		};
+		const st = evaluatePreparedVisualState(timeline, pv, nowMs);
 		const leftPx = (st.box.x + st.offsetX) * stagePxW;
 		const topPx = (st.box.y + st.offsetY) * stagePxH;
 		const widthPx = st.box.width * stagePxW;
 		const heightPx = st.box.height * stagePxH;
+		dom.lastWidthPx = widthPx;
+		dom.lastHeightPx = heightPx;
+		dom.appliedLayoutGen = layoutGen;
+		dom.appliedStaticVisualId = pv.isStaticEffective ? visual.id : void 0;
 		const radiusPx = st.radius * Math.min(widthPx, heightPx);
 		const parent = (visual.space ?? "stage") === "frame" ? frameGroup : stageGroup;
 		if (wrapper.parentElement !== parent) {
 			parent.appendChild(wrapper);
 			parent.appendChild(effectCanvas);
 		}
-		const layerStack = stackOrder.byId.get(visual.id) ?? {
-			wrapperZ: 2,
-			effectZ: 3
-		};
+		const layerStack = pv.stack;
 		const styleRec = wrapper.style;
-		wrapper.style.display = "block";
-		wrapper.style.zIndex = String(layerStack.wrapperZ);
-		wrapper.style.left = `${leftPx}px`;
-		wrapper.style.top = `${topPx}px`;
-		wrapper.style.width = `${widthPx}px`;
-		wrapper.style.height = `${heightPx}px`;
-		wrapper.style.opacity = String(st.opacity);
-		wrapper.style.borderRadius = `${radiusPx}px`;
-		wrapper.style.background = visual.background ?? "transparent";
-		wrapper.classList.toggle("wv-shadow", Boolean(visual.shadow));
-		setIfChanged(styleRec, "mixBlendMode", visual.blend && visual.blend !== "normal" ? visual.blend : "");
-		const filters = [];
-		if (st.blur > .001) filters.push(`blur(${st.blur.toFixed(2)}px)`);
-		if (visual.filter?.brightness !== void 0 && visual.filter.brightness !== 1) filters.push(`brightness(${visual.filter.brightness})`);
-		if (visual.filter?.contrast !== void 0 && visual.filter.contrast !== 1) filters.push(`contrast(${visual.filter.contrast})`);
-		if (visual.filter?.saturate !== void 0 && visual.filter.saturate !== 1) filters.push(`saturate(${visual.filter.saturate})`);
-		if (visual.filter?.grayscale !== void 0 && visual.filter.grayscale > 0) filters.push(`grayscale(${visual.filter.grayscale})`);
-		setIfChanged(styleRec, "filter", filters.length > 0 ? filters.join(" ") : "");
-		const bf = visual.backdrop_blur !== void 0 && visual.backdrop_blur > 0 ? `blur(${visual.backdrop_blur}px)` : "";
-		setIfChanged(styleRec, "backdropFilter", bf);
-		setIfChanged(styleRec, "webkitBackdropFilter", bf);
+		if (dom.display !== "block") {
+			dom.display = "block";
+			wrapper.style.display = "block";
+		}
+		const zStr = String(layerStack.wrapperZ);
+		if (dom.zIndex !== zStr) {
+			dom.zIndex = zStr;
+			wrapper.style.zIndex = zStr;
+		}
+		const leftStr = `${leftPx}px`;
+		if (dom.left !== leftStr) {
+			dom.left = leftStr;
+			wrapper.style.left = leftStr;
+		}
+		const topStr = `${topPx}px`;
+		if (dom.top !== topStr) {
+			dom.top = topStr;
+			wrapper.style.top = topStr;
+		}
+		const widthStr = `${widthPx}px`;
+		if (dom.width !== widthStr) {
+			dom.width = widthStr;
+			wrapper.style.width = widthStr;
+		}
+		const heightStr = `${heightPx}px`;
+		if (dom.height !== heightStr) {
+			dom.height = heightStr;
+			wrapper.style.height = heightStr;
+		}
+		const opacityStr = String(st.opacity);
+		if (dom.opacity !== opacityStr) {
+			dom.opacity = opacityStr;
+			wrapper.style.opacity = opacityStr;
+		}
+		const radiusStr = `${radiusPx}px`;
+		if (dom.borderRadius !== radiusStr) {
+			dom.borderRadius = radiusStr;
+			wrapper.style.borderRadius = radiusStr;
+		}
+		if (dom.background !== pv.backgroundCss) {
+			dom.background = pv.backgroundCss;
+			wrapper.style.background = pv.backgroundCss;
+		}
+		const hasShadow = Boolean(visual.shadow);
+		if (dom.shadow !== hasShadow) {
+			dom.shadow = hasShadow;
+			wrapper.classList.toggle("wv-shadow", hasShadow);
+		}
+		if (dom.mixBlendMode !== pv.blendCss) {
+			dom.mixBlendMode = pv.blendCss;
+			styleRec.mixBlendMode = pv.blendCss;
+		}
+		let filterCss = "";
+		if (st.blur > .001) filterCss = pv.staticFilterParts.length > 0 ? `blur(${st.blur.toFixed(2)}px) ${pv.staticFilterParts.join(" ")}` : `blur(${st.blur.toFixed(2)}px)`;
+		else if (pv.staticFilterParts.length > 0) filterCss = pv.staticFilterParts.join(" ");
+		if (dom.filter !== filterCss) {
+			dom.filter = filterCss;
+			styleRec.filter = filterCss;
+		}
+		if (dom.backdropFilter !== pv.backdropBlurCss) {
+			dom.backdropFilter = pv.backdropBlurCss;
+			styleRec.backdropFilter = pv.backdropBlurCss;
+			styleRec.webkitBackdropFilter = pv.backdropBlurCss;
+		}
 		const clipCss = st.clipInset ? `inset(${(st.clipInset.top * 100).toFixed(3)}% ${(st.clipInset.right * 100).toFixed(3)}% ${(st.clipInset.bottom * 100).toFixed(3)}% ${(st.clipInset.left * 100).toFixed(3)}%)` : "";
-		setIfChanged(styleRec, "clipPath", clipCss);
-		const maskCss = formatMaskCss(visual.mask, assetUrl);
-		setIfChanged(styleRec, "maskImage", maskCss);
-		setIfChanged(styleRec, "webkitMaskImage", maskCss);
-		const maskSize = maskCss ? "100% 100%" : "";
-		const maskRepeat = maskCss ? "no-repeat" : "";
-		const maskPos = maskCss ? "center" : "";
-		setIfChanged(styleRec, "maskSize", maskSize);
-		setIfChanged(styleRec, "webkitMaskSize", maskSize);
-		setIfChanged(styleRec, "maskRepeat", maskRepeat);
-		setIfChanged(styleRec, "webkitMaskRepeat", maskRepeat);
-		setIfChanged(styleRec, "maskPosition", maskPos);
-		setIfChanged(styleRec, "webkitMaskPosition", maskPos);
-		const transforms = [];
-		if (st.scale !== 1) transforms.push(`scale(${st.scale})`);
-		if (st.rotationDeg !== 0) transforms.push(`rotate(${st.rotationDeg}deg)`);
-		wrapper.style.transform = transforms.length > 0 ? transforms.join(" ") : "";
+		if (dom.clipPath !== clipCss) {
+			dom.clipPath = clipCss;
+			styleRec.clipPath = clipCss;
+		}
+		const maskCss = cacheBust && visual.mask?.kind === "svg" ? formatMaskCss(visual.mask, assetUrl) : pv.maskCss;
+		if (dom.maskImage !== maskCss) {
+			dom.maskImage = maskCss;
+			styleRec.maskImage = maskCss;
+			styleRec.webkitMaskImage = maskCss;
+			const maskSize = maskCss ? "100% 100%" : "";
+			const maskRepeat = maskCss ? "no-repeat" : "";
+			const maskPos = maskCss ? "center" : "";
+			styleRec.maskSize = maskSize;
+			styleRec.webkitMaskSize = maskSize;
+			styleRec.maskRepeat = maskRepeat;
+			styleRec.webkitMaskRepeat = maskRepeat;
+			styleRec.maskPosition = maskPos;
+			styleRec.webkitMaskPosition = maskPos;
+		}
+		let transformStr = "";
+		if (st.scale !== 1 && st.rotationDeg !== 0) transformStr = `scale(${st.scale}) rotate(${st.rotationDeg}deg)`;
+		else if (st.scale !== 1) transformStr = `scale(${st.scale})`;
+		else if (st.rotationDeg !== 0) transformStr = `rotate(${st.rotationDeg}deg)`;
+		if (dom.transform !== transformStr) {
+			dom.transform = transformStr;
+			wrapper.style.transform = transformStr;
+		}
 		if (innerCrop) {
 			if (st.crop) {
 				const sx = 1 / Math.max(.01, st.crop.width);
 				const sy = 1 / Math.max(.01, st.crop.height);
-				innerCrop.style.transformOrigin = "0 0";
-				innerCrop.style.transform = `scale(${sx}, ${sy}) translate(${-st.crop.x * 100}%, ${-st.crop.y * 100}%)`;
-			} else innerCrop.style.transform = "";
+				if (dom.innerTransformOrigin !== "0 0") {
+					dom.innerTransformOrigin = "0 0";
+					innerCrop.style.transformOrigin = "0 0";
+				}
+				const innerT = `scale(${sx}, ${sy}) translate(${-st.crop.x * 100}%, ${-st.crop.y * 100}%)`;
+				if (dom.innerTransform !== innerT) {
+					dom.innerTransform = innerT;
+					innerCrop.style.transform = innerT;
+				}
+			} else if (dom.innerTransform !== "") {
+				dom.innerTransform = "";
+				innerCrop.style.transform = "";
+			}
 		}
 		if (visualsWithEffects.has(visual.id)) {
 			const effStyleRec = effectCanvas.style;
-			effectCanvas.style.zIndex = String(layerStack.effectZ);
-			effectCanvas.style.left = `${leftPx}px`;
-			effectCanvas.style.top = `${topPx}px`;
-			effectCanvas.style.width = `${widthPx}px`;
-			effectCanvas.style.height = `${heightPx}px`;
-			effectCanvas.style.opacity = String(st.opacity);
-			effectCanvas.style.transform = wrapper.style.transform;
-			setIfChanged(effStyleRec, "clipPath", clipCss);
+			const effZ = String(layerStack.effectZ);
+			if (dom.effZIndex !== effZ) {
+				dom.effZIndex = effZ;
+				effectCanvas.style.zIndex = effZ;
+			}
+			if (dom.effLeft !== leftStr) {
+				dom.effLeft = leftStr;
+				effectCanvas.style.left = leftStr;
+			}
+			if (dom.effTop !== topStr) {
+				dom.effTop = topStr;
+				effectCanvas.style.top = topStr;
+			}
+			if (dom.effWidth !== widthStr) {
+				dom.effWidth = widthStr;
+				effectCanvas.style.width = widthStr;
+			}
+			if (dom.effHeight !== heightStr) {
+				dom.effHeight = heightStr;
+				effectCanvas.style.height = heightStr;
+			}
+			if (dom.effOpacity !== opacityStr) {
+				dom.effOpacity = opacityStr;
+				effectCanvas.style.opacity = opacityStr;
+			}
+			if (dom.effTransform !== transformStr) {
+				dom.effTransform = transformStr;
+				effectCanvas.style.transform = transformStr;
+			}
+			if (dom.effClipPath !== clipCss) {
+				dom.effClipPath = clipCss;
+				effStyleRec.clipPath = clipCss;
+			}
 			const dpr = Math.min(window.devicePixelRatio || 1, 2);
 			const cw = Math.max(1, Math.round(widthPx * dpr));
 			const ch = Math.max(1, Math.round(heightPx * dpr));
 			if (effectCanvas.width !== cw || effectCanvas.height !== ch) {
 				effectCanvas.width = cw;
 				effectCanvas.height = ch;
+				geomVersion++;
 			}
 		}
 		return {
@@ -2555,41 +3106,130 @@ function createWebVideoStage(options) {
 			boxes: [target.box]
 		};
 	};
+	function clearCanvasOnce(canvas) {
+		if (canvas.width <= 0 || canvas.height <= 0) return;
+		const ctx = canvas.getContext("2d");
+		if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+	}
+	function hasActiveEffect(list, nowMs) {
+		for (let i = 0; i < list.length; i++) {
+			const e = list[i];
+			if (nowMs >= e.start_ms && nowMs < e.end_ms) return true;
+		}
+		return false;
+	}
 	function renderEffectsOnly(nowMs) {
-		const allEffects = manifest.effects ?? [];
-		const stageEffects = [];
-		const byVisual = /* @__PURE__ */ new Map();
-		for (const eff of allEffects) if (eff.visual) {
-			const arr = byVisual.get(eff.visual) ?? [];
-			arr.push(eff);
-			byVisual.set(eff.visual, arr);
-		} else stageEffects.push(eff);
-		const sCtx = stageEffectsCanvas.getContext("2d");
-		if (sCtx) paintWebVideoEffects(sCtx, stageEffectsCanvas.width, stageEffectsCanvas.height, stageEffects, nowMs, resolveGeometry);
+		const stageEffects = timeline.stageEffects;
+		if (stageEffects.length > 0 && hasActiveEffect(stageEffects, nowMs)) {
+			if (!stageEffectsVisible) {
+				stageEffectsCanvas.style.display = "block";
+				stageEffectsVisible = true;
+			}
+			const staticKey = computeStaticEffectsKey(stageEffects, nowMs, stageEffectsCanvas.width, stageEffectsCanvas.height, geomVersion);
+			if (!staticKey || staticKey !== stageEffectsStaticKey || !stageEffectsDirty) {
+				const sCtx = stageEffectsCanvas.getContext("2d");
+				if (sCtx) {
+					const painted = effectRenderer.paint(sCtx, stageEffectsCanvas.width, stageEffectsCanvas.height, stageEffects, nowMs, resolveGeometry);
+					stageEffectsDirty = painted;
+					stageEffectsStaticKey = painted && staticKey ? staticKey : "";
+				}
+			}
+		} else {
+			if (stageEffectsDirty) {
+				clearCanvasOnce(stageEffectsCanvas);
+				stageEffectsDirty = false;
+			}
+			stageEffectsStaticKey = "";
+			if (stageEffectsVisible) {
+				stageEffectsCanvas.style.display = "none";
+				stageEffectsVisible = false;
+			}
+		}
+		const byVisual = timeline.effectsByVisual;
 		for (const entry of htmlPool) {
 			const vid = entry.assignedVisualId;
-			const list = vid ? byVisual.get(vid) ?? [] : [];
-			const hasActive = list.some((e) => nowMs >= e.start_ms && nowMs < e.end_ms);
-			entry.effectCanvas.style.display = hasActive ? "block" : "none";
-			if (!hasActive) continue;
-			const ctx = entry.effectCanvas.getContext("2d");
-			if (ctx) paintWebVideoEffects(ctx, entry.effectCanvas.width, entry.effectCanvas.height, list, nowMs, resolveGeometry);
+			const list = vid ? byVisual.get(vid) : void 0;
+			if (Boolean(list && list.length > 0 && hasActiveEffect(list, nowMs))) {
+				if (!entry.effectCanvasVisible) {
+					entry.effectCanvas.style.display = "block";
+					entry.effectCanvasVisible = true;
+				}
+				const staticKey = computeStaticEffectsKey(list, nowMs, entry.effectCanvas.width, entry.effectCanvas.height, geomVersion);
+				if (!staticKey || staticKey !== entry.effectStaticKey || !entry.effectCanvasDirty) {
+					const ctx = entry.effectCanvas.getContext("2d");
+					if (ctx) {
+						const painted = effectRenderer.paint(ctx, entry.effectCanvas.width, entry.effectCanvas.height, list, nowMs, resolveGeometry);
+						entry.effectCanvasDirty = painted;
+						entry.effectStaticKey = painted && staticKey ? staticKey : "";
+					}
+				}
+			} else {
+				if (entry.effectCanvasDirty) {
+					clearCanvasOnce(entry.effectCanvas);
+					entry.effectCanvasDirty = false;
+				}
+				entry.effectStaticKey = "";
+				if (entry.effectCanvasVisible) {
+					entry.effectCanvas.style.display = "none";
+					entry.effectCanvasVisible = false;
+				}
+			}
 		}
 		for (const [vid, item] of mediaLayers.entries()) {
-			const list = byVisual.get(vid) ?? [];
-			const hasActive = list.some((e) => nowMs >= e.start_ms && nowMs < e.end_ms) && item.wrapper.style.display !== "none";
-			item.effectCanvas.style.display = hasActive ? "block" : "none";
-			if (!hasActive) continue;
-			const ctx = item.effectCanvas.getContext("2d");
-			if (ctx) paintWebVideoEffects(ctx, item.effectCanvas.width, item.effectCanvas.height, list, nowMs, resolveGeometry);
+			const list = byVisual.get(vid);
+			if (Boolean(list && list.length > 0 && item.dom.display !== "none" && hasActiveEffect(list, nowMs))) {
+				if (!item.effectCanvasVisible) {
+					item.effectCanvas.style.display = "block";
+					item.effectCanvasVisible = true;
+				}
+				const staticKey = computeStaticEffectsKey(list, nowMs, item.effectCanvas.width, item.effectCanvas.height, geomVersion);
+				if (!staticKey || staticKey !== item.effectStaticKey || !item.effectCanvasDirty) {
+					const ctx = item.effectCanvas.getContext("2d");
+					if (ctx) {
+						const painted = effectRenderer.paint(ctx, item.effectCanvas.width, item.effectCanvas.height, list, nowMs, resolveGeometry);
+						item.effectCanvasDirty = painted;
+						item.effectStaticKey = painted && staticKey ? staticKey : "";
+					}
+				}
+			} else {
+				if (item.effectCanvasDirty) {
+					clearCanvasOnce(item.effectCanvas);
+					item.effectCanvasDirty = false;
+				}
+				item.effectStaticKey = "";
+				if (item.effectCanvasVisible) {
+					item.effectCanvas.style.display = "none";
+					item.effectCanvasVisible = false;
+				}
+			}
 		}
 		for (const [vid, sub] of subVideos.entries()) {
-			const list = byVisual.get(vid) ?? [];
-			const hasActive = list.some((e) => nowMs >= e.start_ms && nowMs < e.end_ms) && sub.wrapper.style.display !== "none";
-			sub.effectCanvas.style.display = hasActive ? "block" : "none";
-			if (!hasActive) continue;
-			const ctx = sub.effectCanvas.getContext("2d");
-			if (ctx) paintWebVideoEffects(ctx, sub.effectCanvas.width, sub.effectCanvas.height, list, nowMs, resolveGeometry);
+			const list = byVisual.get(vid);
+			if (Boolean(list && list.length > 0 && sub.dom.display !== "none" && hasActiveEffect(list, nowMs))) {
+				if (!sub.effectCanvasVisible) {
+					sub.effectCanvas.style.display = "block";
+					sub.effectCanvasVisible = true;
+				}
+				const staticKey = computeStaticEffectsKey(list, nowMs, sub.effectCanvas.width, sub.effectCanvas.height, geomVersion);
+				if (!staticKey || staticKey !== sub.effectStaticKey || !sub.effectCanvasDirty) {
+					const ctx = sub.effectCanvas.getContext("2d");
+					if (ctx) {
+						const painted = effectRenderer.paint(ctx, sub.effectCanvas.width, sub.effectCanvas.height, list, nowMs, resolveGeometry);
+						sub.effectCanvasDirty = painted;
+						sub.effectStaticKey = painted && staticKey ? staticKey : "";
+					}
+				}
+			} else {
+				if (sub.effectCanvasDirty) {
+					clearCanvasOnce(sub.effectCanvas);
+					sub.effectCanvasDirty = false;
+				}
+				sub.effectStaticKey = "";
+				if (sub.effectCanvasVisible) {
+					sub.effectCanvas.style.display = "none";
+					sub.effectCanvasVisible = false;
+				}
+			}
 		}
 	}
 	function syncInteractions(nowMs, playing, isSeek) {
@@ -2638,9 +3278,9 @@ function createWebVideoStage(options) {
 				height: 0
 			};
 			if (inter.visual) {
-				const vis = visualsById.get(inter.visual);
-				if (vis) {
-					const vs = evaluateVisualState(vis, nowMs, visualsById, manifest.viewport.width / manifest.viewport.height);
+				const pv = timeline.visualsById.get(inter.visual);
+				if (pv) {
+					const vs = evaluatePreparedVisualState(timeline, pv, nowMs);
 					box = {
 						x: vs.box.x + vs.offsetX + box.x * vs.box.width,
 						y: vs.box.y + vs.offsetY + box.y * vs.box.height,
@@ -2719,7 +3359,7 @@ function createWebVideoStage(options) {
 		const sizeChanged = nextW !== stagePxW || nextH !== stagePxH;
 		const canvasChanged = stageEffectsCanvas.width !== nextCw || stageEffectsCanvas.height !== nextCh;
 		if (initialized && !sizeChanged && !canvasChanged) return false;
-		if (sizeChanged) layoutGen++;
+		if (sizeChanged || canvasChanged) layoutGen++;
 		stagePxW = nextW;
 		stagePxH = nextH;
 		stageEl.style.width = `${stagePxW}px`;
@@ -2727,6 +3367,9 @@ function createWebVideoStage(options) {
 		if (canvasChanged) {
 			stageEffectsCanvas.width = nextCw;
 			stageEffectsCanvas.height = nextCh;
+			stageEffectsDirty = false;
+			stageEffectsStaticKey = "";
+			geomVersion++;
 		}
 		if (sizeChanged) {
 			for (const entry of htmlPool) if (entry.loaded && entry.assignedVisualId) requestHtmlMeasurements(entry, entry.assignedVisualId);
@@ -2736,13 +3379,12 @@ function createWebVideoStage(options) {
 	function renderFrame(nowMs, isSeek, playing, playbackRate, muted, volume) {
 		lastRenderedNowMs = nowMs;
 		const visualNowMs = nowMs >= manifest.duration_ms ? Math.max(0, manifest.duration_ms - 1) : Math.max(0, nowMs);
-		const stageAspect = manifest.viewport.width / manifest.viewport.height;
-		const cam = evaluateCamera(manifest.camera, visualNowMs, (move, atMs) => {
+		const cam = evaluatePreparedCamera(timeline, visualNowMs, (move, atMs) => {
 			if (move.target?.box) {
 				if (move.visual) {
-					const vis = visualsById.get(move.visual);
-					if (vis) {
-						const vs = evaluateVisualState(vis, atMs, visualsById, stageAspect);
+					const pv = timeline.visualsById.get(move.visual);
+					if (pv) {
+						const vs = evaluatePreparedVisualState(timeline, pv, atMs);
 						return {
 							x: vs.box.x + vs.offsetX + move.target.box.x * vs.box.width,
 							y: vs.box.y + vs.offsetY + move.target.box.y * vs.box.height,
@@ -2755,11 +3397,15 @@ function createWebVideoStage(options) {
 			}
 			return FULL_STAGE_BOX;
 		});
-		stageGroup.style.transformOrigin = "50% 50%";
-		stageGroup.style.transform = cam.scale !== 1 ? `scale(${cam.scale}) translate(${cam.tx * 100}%, ${cam.ty * 100}%)` : "";
-		const activeHtml = manifest.visuals.filter((v) => v.kind === "html" && visualNowMs >= v.start_ms && visualNowMs < v.end_ms);
+		const nextStageTransform = cam.scale !== 1 ? `scale(${cam.scale}) translate(${cam.tx * 100}%, ${cam.ty * 100}%)` : "";
+		if (nextStageTransform !== lastStageTransform) {
+			lastStageTransform = nextStageTransform;
+			stageGroup.style.transform = nextStageTransform;
+		}
 		const usedPool = /* @__PURE__ */ new Set();
-		for (const hv of activeHtml) {
+		for (const pv of timeline.htmlVisuals) {
+			const hv = pv.visual;
+			if (visualNowMs < hv.start_ms || visualNowMs >= hv.end_ms) continue;
 			const src = htmlViewUrl(hv.src);
 			if (!src) continue;
 			let entry = htmlPool.find((e) => !usedPool.has(e) && e.src === src && e.assignedVisualId === hv.id) ?? htmlPool.find((e) => !usedPool.has(e) && e.src === src);
@@ -2767,24 +3413,24 @@ function createWebVideoStage(options) {
 			usedPool.add(entry);
 			const visualChanged = entry.assignedVisualId !== hv.id;
 			entry.assignedVisualId = hv.id;
-			applyLayerTransform(entry.wrapper, entry.effectCanvas, hv, visualNowMs);
+			applyLayerTransform(entry.wrapper, entry.effectCanvas, entry.dom, pv, visualNowMs);
 			const allowInteractive = !playing && hv.interactive_on_pause !== false;
-			entry.wrapper.classList.toggle("wv-interactive", allowInteractive);
-			let stepVal = 0;
-			if (hv.steps && hv.steps.length > 0) {
-				const sortedSteps = [...hv.steps].sort((a, b) => a.at_ms - b.at_ms);
-				stepVal = void 0;
-				for (const st of sortedSteps) if (visualNowMs >= st.at_ms) stepVal = st.step;
+			if (entry.dom.interactive !== allowInteractive) {
+				entry.dom.interactive = allowInteractive;
+				entry.wrapper.classList.toggle("wv-interactive", allowInteractive);
 			}
+			const stepVal = evaluatePreparedHtmlStep(pv, visualNowMs);
 			let mediaSync;
-			if (hv.media && hv.media.length > 0) mediaSync = hv.media.map((m) => ({
+			if (pv.htmlMedia && pv.htmlMedia.length > 0) mediaSync = pv.htmlMedia.map((m) => ({
 				target: m.target,
-				...evaluateVideoSegmentTime(m.segments, hv.start_ms, visualNowMs, playing, playbackRate, muted, volume)
+				...evaluateVideoSegmentTimeSorted(m.segments, hv.start_ms, visualNowMs, playing, playbackRate, muted, volume)
 			}));
 			const viewChanged = visualChanged || entry.lastView !== hv.view || entry.lastStep !== stepVal;
 			if (viewChanged) {
 				retirePendingMeasurements(entry);
 				entry.measured.clear();
+				entry.effectStaticKey = "";
+				geomVersion++;
 			}
 			entry.lastView = hv.view;
 			entry.lastStep = stepVal;
@@ -2811,40 +3457,89 @@ function createWebVideoStage(options) {
 				entry.lastView = void 0;
 				entry.lastStep = void 0;
 			}
-			entry.wrapper.style.display = "none";
-			entry.effectCanvas.style.display = "none";
-			entry.wrapper.classList.remove("wv-interactive");
+			if (entry.dom.display !== "none") {
+				entry.dom.display = "none";
+				entry.wrapper.style.display = "none";
+			}
+			if (entry.effectCanvasDirty) {
+				clearCanvasOnce(entry.effectCanvas);
+				entry.effectCanvasDirty = false;
+			}
+			if (entry.effectCanvasVisible) {
+				entry.effectCanvas.style.display = "none";
+				entry.effectCanvasVisible = false;
+			}
+			if (entry.dom.interactive) {
+				entry.dom.interactive = false;
+				entry.wrapper.classList.remove("wv-interactive");
+			}
 		}
 		for (const item of mediaLayers.values()) {
 			const v = item.visual;
 			if (!(visualNowMs >= v.start_ms && visualNowMs < v.end_ms)) {
-				item.wrapper.style.display = "none";
-				item.effectCanvas.style.display = "none";
+				if (item.dom.display !== "none") {
+					item.dom.display = "none";
+					item.wrapper.style.display = "none";
+				}
+				if (item.effectCanvasDirty) {
+					clearCanvasOnce(item.effectCanvas);
+					item.effectCanvasDirty = false;
+				}
+				if (item.effectCanvasVisible) {
+					item.effectCanvas.style.display = "none";
+					item.effectCanvasVisible = false;
+				}
 				if (v.kind === "video") {
 					const vid = item.el;
 					if (!vid.paused) vid.pause();
+					item.lastHoldTargetSec = void 0;
 				}
 				continue;
 			}
-			applyLayerTransform(item.wrapper, item.effectCanvas, v, visualNowMs, item.inner);
-			if (v.kind === "image" && v.frames && v.frames.length > 0) {
-				let chosen = v.frames[0];
-				for (const f of v.frames) if (f.at_ms <= visualNowMs) chosen = f;
-				const resolved = assetUrl(chosen.src);
-				if (item.lastFrameSrc !== resolved) {
-					item.lastFrameSrc = resolved;
-					item.el.src = resolved;
+			applyLayerTransform(item.wrapper, item.effectCanvas, item.dom, item.prepared, visualNowMs, item.inner);
+			if (v.kind === "image" && item.prepared.imageFrames && item.prepared.imageFrames.length > 0) {
+				const resolved = evaluatePreparedImageFrameUrl(item.prepared, visualNowMs);
+				const busted = resolved ? withCacheBust(resolved) : void 0;
+				if (busted && item.lastFrameSrc !== busted) {
+					item.lastFrameSrc = busted;
+					item.el.src = busted;
 				}
 			} else if (v.kind === "video") {
 				const vid = item.el;
-				const segState = evaluateVideoSegmentTime(v.segments, v.start_ms, visualNowMs, playing, playbackRate, v.muted ?? muted, v.volume ?? volume);
-				vid.muted = muted || segState.muted;
-				vid.volume = clamp(segState.volume * volume, 0, 1);
-				vid.playbackRate = clamp(segState.rate, .1, 16);
-				const drift = Math.abs(vid.currentTime - segState.timeSec);
-				if ((isSeek || drift > .28 || !segState.playing) && vid.readyState >= 1) try {
-					vid.currentTime = Math.min(segState.timeSec, Math.max(0, (vid.duration || segState.timeSec) - .01));
-				} catch {}
+				const segState = evaluatePreparedVideoSegment(item.prepared, visualNowMs, playing, playbackRate, v.muted ?? muted, v.volume ?? volume);
+				const nextMuted = muted || segState.muted;
+				if (item.lastMediaMuted !== nextMuted) {
+					item.lastMediaMuted = nextMuted;
+					vid.muted = nextMuted;
+				}
+				const nextVolume = clamp(segState.volume * volume, 0, 1);
+				if (item.lastMediaVolume !== nextVolume) {
+					item.lastMediaVolume = nextVolume;
+					vid.volume = nextVolume;
+				}
+				const nextRate = clamp(segState.rate, .1, 16);
+				if (item.lastMediaRate !== nextRate) {
+					item.lastMediaRate = nextRate;
+					vid.playbackRate = nextRate;
+				}
+				if (vid.readyState >= 1) {
+					const clampedTarget = Math.min(segState.timeSec, Math.max(0, (vid.duration || segState.timeSec) - .01));
+					if (segState.playing) {
+						item.lastHoldTargetSec = void 0;
+						const drift = Math.abs(vid.currentTime - clampedTarget);
+						if (isSeek || !vid.seeking && drift > .28) try {
+							vid.currentTime = clampedTarget;
+						} catch {}
+					} else {
+						const targetChanged = item.lastHoldTargetSec === void 0 || Math.abs(item.lastHoldTargetSec - clampedTarget) > .005;
+						if (isSeek || targetChanged) {
+							item.lastHoldTargetSec = clampedTarget;
+							if (Math.abs(vid.currentTime - clampedTarget) > .005 || isSeek) try {
+								vid.currentTime = clampedTarget;
+							} catch {}
+						}
+					}
+				} else item.lastHoldTargetSec = void 0;
 				if (segState.playing && vid.paused) vid.play().catch(() => {});
 				else if (!segState.playing && !vid.paused) vid.pause();
 			}
@@ -2852,8 +3547,18 @@ function createWebVideoStage(options) {
 		for (const sub of subVideos.values()) {
 			const v = sub.visual;
 			if (!(visualNowMs >= v.start_ms && visualNowMs < v.end_ms)) {
-				sub.wrapper.style.display = "none";
-				sub.effectCanvas.style.display = "none";
+				if (sub.dom.display !== "none") {
+					sub.dom.display = "none";
+					sub.wrapper.style.display = "none";
+				}
+				if (sub.effectCanvasDirty) {
+					clearCanvasOnce(sub.effectCanvas);
+					sub.effectCanvasDirty = false;
+				}
+				if (sub.effectCanvasVisible) {
+					sub.effectCanvas.style.display = "none";
+					sub.effectCanvasVisible = false;
+				}
 				if (sub.lastActive && sub.stage) sub.stage.suspendMedia();
 				sub.lastActive = false;
 				sub.lastRenderedChildMs = void 0;
@@ -2862,7 +3567,7 @@ function createWebVideoStage(options) {
 				continue;
 			}
 			sub.lastActive = true;
-			const { widthPx, heightPx } = applyLayerTransform(sub.wrapper, sub.effectCanvas, v, visualNowMs, sub.inner);
+			const { widthPx, heightPx } = applyLayerTransform(sub.wrapper, sub.effectCanvas, sub.dom, sub.prepared, visualNowMs, sub.inner);
 			if (!sub.stage) continue;
 			const childVp = sub.stage.manifest.viewport;
 			const childAspect = childVp.width / childVp.height;
@@ -2873,10 +3578,18 @@ function createWebVideoStage(options) {
 				subH = heightPx;
 				subW = subH * childAspect;
 			}
-			sub.subStageEl.style.left = `${(widthPx - subW) / 2}px`;
-			sub.subStageEl.style.top = `${(heightPx - subH) / 2}px`;
+			const subLeftStr = `${(widthPx - subW) / 2}px`;
+			const subTopStr = `${(heightPx - subH) / 2}px`;
+			if (sub.dom.subLeft !== subLeftStr) {
+				sub.dom.subLeft = subLeftStr;
+				sub.subStageEl.style.left = subLeftStr;
+			}
+			if (sub.dom.subTop !== subTopStr) {
+				sub.dom.subTop = subTopStr;
+				sub.subStageEl.style.top = subTopStr;
+			}
 			sub.stage.resize(subW, subH);
-			const subClock = evaluateSubVideoClock(v, visualNowMs, playing, playbackRate, sub.stage.manifest.duration_ms, sub.cutIntervals);
+			const subClock = evaluatePreparedSubVideoClock(sub.prepared, visualNowMs, playing, playbackRate, sub.stage.manifest.duration_ms, sub.cutIntervals);
 			const childJump = !isSeek && subClock.playing && sub.lastRenderedChildMs !== void 0 && (subClock.timeMs < sub.lastRenderedChildMs || subClock.timeMs - sub.lastRenderedChildMs > Math.max(150, 250 * subClock.rate));
 			sub.lastRenderedChildMs = subClock.playing ? subClock.timeMs : void 0;
 			sub.stage.renderFrame(subClock.timeMs, isSeek || childJump, subClock.playing, subClock.rate, muted || subClock.muted, clamp(volume * subClock.volume, 0, 1));
@@ -2959,8 +3672,8 @@ function createWebVideoStage(options) {
 	}
 	function isAudioReady() {
 		if (typeof AudioContext === "undefined") return true;
-		for (const clip of manifest.audio ?? []) {
-			const url = assetUrl(clip.src);
+		for (const pc of timeline.audioClips) {
+			const url = withCacheBust(pc.url);
 			if (!audioBufferCache.has(url) && !failedAudioUrls.has(url)) return false;
 		}
 		if (playSoundtrack && manifest.soundtrack) {
@@ -2972,7 +3685,7 @@ function createWebVideoStage(options) {
 	}
 	async function preloadAudio(decode = false) {
 		const urls = /* @__PURE__ */ new Set();
-		for (const clip of manifest.audio ?? []) urls.add(assetUrl(clip.src));
+		for (const pc of timeline.audioClips) urls.add(withCacheBust(pc.url));
 		if (playSoundtrack && manifest.soundtrack) urls.add(assetUrl(manifest.soundtrack.src));
 		const ctx = decode ? host.ensureAudioContext() : host.getAudioContext?.();
 		await Promise.all([...urls].map(async (url) => {
@@ -3021,7 +3734,8 @@ function createWebVideoStage(options) {
 		if (!ctx || !dest) return;
 		if (forceRestart) stopAllAudio();
 		const effectiveScale = mutedOverride ? 0 : clamp(volumeScale, 0, 2);
-		for (const clip of manifest.audio ?? []) {
+		for (const pc of timeline.audioClips) {
+			const clip = pc.clip;
 			const inWindow = nowMs >= clip.start_ms && nowMs < clip.end_ms;
 			const existing = activeAudioSources.get(clip.id);
 			if (!inWindow) {
@@ -3036,9 +3750,9 @@ function createWebVideoStage(options) {
 				}
 				continue;
 			}
-			const targetClipGain = evaluateAudioClipGain(clip, nowMs) * effectiveScale;
+			const targetClipGain = evaluateAudioClipGainSorted(clip, pc.gainKeyframes, nowMs) * effectiveScale;
 			if (!existing) {
-				const buf = audioBufferCache.get(assetUrl(clip.src));
+				const buf = audioBufferCache.get(withCacheBust(pc.url));
 				if (!buf) continue;
 				const offsetSec = ((clip.trim_start_ms ?? 0) + (nowMs - clip.start_ms)) / 1e3;
 				if (offsetSec >= buf.duration) continue;
@@ -3048,7 +3762,7 @@ function createWebVideoStage(options) {
 				const gain = ctx.createGain();
 				gain.gain.value = targetClipGain;
 				src.connect(gain);
-				const panValue = evaluateAudioClipPan(clip);
+				const panValue = pc.pan;
 				let panner;
 				if (panValue !== 0 && typeof ctx.createStereoPanner === "function") {
 					panner = ctx.createStereoPanner();
@@ -3075,7 +3789,7 @@ function createWebVideoStage(options) {
 		if (playSoundtrack && manifest.soundtrack && soundtrackBuffer) {
 			const audioState = host.getAudioState();
 			const extraSpeech = getProjectedSpeechWindows();
-			const targetGain = evaluateSoundtrackGain(manifest.soundtrack, manifest.audio, nowMs, manifest.duration_ms, extraSpeech) * (audioState.musicMuted ? 0 : audioState.musicVolume) * effectiveScale;
+			const targetGain = evaluatePreparedSoundtrackGain(timeline, nowMs, extraSpeech) * (audioState.musicMuted ? 0 : audioState.musicVolume) * effectiveScale;
 			if (!soundtrackSource) {
 				const src = ctx.createBufferSource();
 				src.buffer = soundtrackBuffer;
@@ -3103,7 +3817,7 @@ function createWebVideoStage(options) {
 				sub.lastAudioChildMs = void 0;
 				continue;
 			}
-			const subClock = evaluateSubVideoClock(v, nowMs, playing, playbackRate, sub.stage.manifest.duration_ms, sub.cutIntervals);
+			const subClock = evaluatePreparedSubVideoClock(sub.prepared, nowMs, playing, playbackRate, sub.stage.manifest.duration_ms, sub.cutIntervals);
 			const childMuted = mutedOverride || subClock.muted;
 			const childVol = childMuted ? 0 : clamp(subClock.volume * effectiveScale, 0, 2);
 			if (sub.gainNode) sub.gainNode.gain.setTargetAtTime(childVol, ctx.currentTime, .015);
@@ -3148,6 +3862,8 @@ function createWebVideoStage(options) {
 						const prefix = `${pending.visualId}:`;
 						for (const existingKey of [...entry.measured.keys()]) if (existingKey.startsWith(prefix)) entry.measured.delete(existingKey);
 						for (const [key, geom] of Object.entries(parsedGeom.geometry)) entry.measured.set(`${prefix}${key}`, geom);
+						entry.effectStaticKey = "";
+						geomVersion++;
 						renderEffectsOnly(lastRenderedNowMs);
 					}
 					break;
@@ -3190,10 +3906,16 @@ function createWebVideoStage(options) {
 	}
 	function destroy() {
 		destroyed = true;
+		effectRenderer.destroy();
 		retirePendingMeasurements();
 		stopAllAudio();
 		for (const item of htmlPool) {
 			item.measured.clear();
+			try {
+				item.iframe.src = "about:blank";
+			} catch {}
+			item.effectCanvas.width = 0;
+			item.effectCanvas.height = 0;
 			item.wrapper.remove();
 			item.effectCanvas.remove();
 		}
@@ -3203,21 +3925,30 @@ function createWebVideoStage(options) {
 				const vid = item.el;
 				try {
 					vid.pause();
+					vid.removeAttribute("src");
+					vid.load();
 				} catch {}
 			}
+			item.effectCanvas.width = 0;
+			item.effectCanvas.height = 0;
 			item.wrapper.remove();
 			item.effectCanvas.remove();
 		}
 		mediaLayers.clear();
+		imageCache.clear();
 		for (const sub of subVideos.values()) {
 			sub.stage?.destroy();
 			sub.gainNode?.disconnect();
+			sub.effectCanvas.width = 0;
+			sub.effectCanvas.height = 0;
 			sub.wrapper.remove();
 			sub.effectCanvas.remove();
 		}
 		subVideos.clear();
 		triggeredPauses.clear();
 		renderedInteractionIds.clear();
+		audioBufferCache.clear();
+		soundtrackBuffer = void 0;
 		rawAudioCache.clear();
 		failedAudioUrls.clear();
 		pendingAudioFetches.clear();
@@ -3386,7 +4117,14 @@ function mountScrubber(host, onSeek, resolveThumbnail) {
 	let currentChapters = [];
 	let segNodes = [];
 	let dragging = false;
+	let lastChaptersRef;
+	let lastDurationForSegs = -1;
 	let lastSegSig = "";
+	let lastThumbLeft = "";
+	let lastAriaNow = "";
+	let lastAriaText = "";
+	let lastActiveSegIdx = -1;
+	let segsSortedNonOverlapping = true;
 	let lastSeekAt = 0;
 	let pendingSeekTimer;
 	let pendingSeekMs;
@@ -3403,8 +4141,8 @@ function mountScrubber(host, onSeek, resolveThumbnail) {
 		};
 	};
 	const chapterAt = (ms) => {
-		for (const ch of currentChapters) if (ms >= ch.start_ms && ms < ch.end_ms) return ch;
-		return currentChapters[currentChapters.length - 1];
+		const idx = findChapterIndexAt(currentChapters, ms);
+		return idx >= 0 ? currentChapters[idx] : void 0;
 	};
 	const showTip = (clientX) => {
 		const rect = scrub.getBoundingClientRect();
@@ -3514,6 +4252,9 @@ function mountScrubber(host, onSeek, resolveThumbnail) {
 		}
 	});
 	function rebuildSegments(durationMs, chapters) {
+		if (chapters === lastChaptersRef && durationMs === lastDurationForSegs) return;
+		lastChaptersRef = chapters;
+		lastDurationForSegs = durationMs;
 		const list = chapters && chapters.length > 0 ? chapters.map((c) => ({
 			startMs: c.start_ms,
 			endMs: Math.max(c.start_ms + 1, c.end_ms)
@@ -3524,6 +4265,7 @@ function mountScrubber(host, onSeek, resolveThumbnail) {
 		const sig = `${durationMs}|${list.map((s) => `${s.startMs}-${s.endMs}`).join(",")}`;
 		if (sig === lastSegSig) return;
 		lastSegSig = sig;
+		lastActiveSegIdx = -1;
 		segsHost.innerHTML = "";
 		segsHost.style.gap = list.length > 60 ? "0px" : list.length > 20 ? "1px" : "3px";
 		segNodes = [];
@@ -3539,8 +4281,29 @@ function mountScrubber(host, onSeek, resolveThumbnail) {
 				el,
 				fill,
 				startMs: seg.startMs,
-				endMs: seg.endMs
+				endMs: seg.endMs,
+				lastPct: -1,
+				lastActive: false
 			});
+		}
+		segsSortedNonOverlapping = true;
+		for (let i = 1; i < segNodes.length; i++) if (segNodes[i].startMs < segNodes[i - 1].endMs || segNodes[i].startMs < segNodes[i - 1].startMs) {
+			segsSortedNonOverlapping = false;
+			break;
+		}
+	}
+	function syncSegNode(seg, elapsedMs) {
+		const span = Math.max(1, seg.endMs - seg.startMs);
+		const segPct = elapsedMs <= seg.startMs ? 0 : elapsedMs >= seg.endMs ? 100 : (elapsedMs - seg.startMs) / span * 100;
+		const roundedPct = Math.round(segPct * 100) / 100;
+		if (seg.lastPct !== roundedPct) {
+			seg.lastPct = roundedPct;
+			seg.fill.style.width = `${roundedPct}%`;
+		}
+		const isActive = elapsedMs >= seg.startMs && elapsedMs < seg.endMs;
+		if (seg.lastActive !== isActive) {
+			seg.lastActive = isActive;
+			seg.el.classList.toggle("active", isActive);
 		}
 	}
 	return {
@@ -3550,14 +4313,37 @@ function mountScrubber(host, onSeek, resolveThumbnail) {
 			currentChapters = chapters ?? [];
 			rebuildSegments(currentDuration, chapters);
 			const pct = Math.max(0, Math.min(100, elapsedMs / currentDuration * 100));
-			thumb.style.left = `${pct}%`;
-			scrub.setAttribute("aria-valuenow", String(Math.round(pct)));
-			scrub.setAttribute("aria-valuetext", `${formatTimeMs(elapsedMs)} of ${formatTimeMs(currentDuration)}`);
-			for (const seg of segNodes) {
-				const span = Math.max(1, seg.endMs - seg.startMs);
-				const segPct = elapsedMs <= seg.startMs ? 0 : elapsedMs >= seg.endMs ? 100 : (elapsedMs - seg.startMs) / span * 100;
-				seg.fill.style.width = `${segPct}%`;
-				seg.el.classList.toggle("active", elapsedMs >= seg.startMs && elapsedMs < seg.endMs);
+			const thumbLeft = `${pct}%`;
+			if (lastThumbLeft !== thumbLeft) {
+				lastThumbLeft = thumbLeft;
+				thumb.style.left = thumbLeft;
+			}
+			const ariaNow = String(Math.round(pct));
+			if (lastAriaNow !== ariaNow) {
+				lastAriaNow = ariaNow;
+				scrub.setAttribute("aria-valuenow", ariaNow);
+			}
+			const ariaText = `${formatTimeMs(elapsedMs)} of ${formatTimeMs(currentDuration)}`;
+			if (lastAriaText !== ariaText) {
+				lastAriaText = ariaText;
+				scrub.setAttribute("aria-valuetext", ariaText);
+			}
+			if (segNodes.length === 0) return;
+			if (!segsSortedNonOverlapping) {
+				for (let i = 0; i < segNodes.length; i++) syncSegNode(segNodes[i], elapsedMs);
+				lastActiveSegIdx = -1;
+				return;
+			}
+			const nextActiveIdx = Math.max(0, findLastAtOrBefore(segNodes, elapsedMs, (s) => s.startMs));
+			if (lastActiveSegIdx === nextActiveIdx && segNodes[nextActiveIdx].lastPct >= 0) syncSegNode(segNodes[nextActiveIdx], elapsedMs);
+			else if (lastActiveSegIdx >= 0 && Math.abs(nextActiveIdx - lastActiveSegIdx) <= 2) {
+				const lo = Math.max(0, Math.min(lastActiveSegIdx, nextActiveIdx));
+				const hi = Math.min(segNodes.length - 1, Math.max(lastActiveSegIdx, nextActiveIdx));
+				for (let i = lo; i <= hi; i++) syncSegNode(segNodes[i], elapsedMs);
+				lastActiveSegIdx = nextActiveIdx;
+			} else {
+				for (let i = 0; i < segNodes.length; i++) syncSegNode(segNodes[i], elapsedMs);
+				lastActiveSegIdx = nextActiveIdx;
 			}
 		},
 		isDragging() {
@@ -3572,9 +4358,22 @@ function mountCompanionPanel(host, callbacks) {
 	let activeTab = "all";
 	let query = "";
 	let currentMs = 0;
+	let panelVisible = false;
+	let pendingHighlight = false;
 	let autoFollow = true;
 	let programmaticScrollUntil = 0;
 	let lastScrolledWord;
+	let chapterNodes = [];
+	let chapterNodeById = /* @__PURE__ */ new Map();
+	let wordNodes = [];
+	let wordPrefixMaxEndMs = [];
+	let lastActiveChapterNode;
+	let lastActiveChapterId;
+	let chapterProgressDirty = true;
+	let chaptersNonOverlapping = true;
+	let lastActiveWordEl;
+	let wordBoundaryIdx = -1;
+	let activeWordIndices = [];
 	host.innerHTML = `<aside class="wv-panel" aria-label="Companion panel">
     <div class="wv-head">
       <div class="wv-tabs" role="tablist">
@@ -3648,12 +4447,12 @@ function mountCompanionPanel(host, callbacks) {
 		render();
 	}
 	function getActiveChapter() {
-		for (const ch of chapters) if (currentMs >= ch.start_ms && currentMs < ch.end_ms) return ch;
-		return chapters[chapters.length - 1];
+		const idx = findChapterIndexAt(chapters, currentMs);
+		return idx >= 0 ? chapters[idx] : void 0;
 	}
 	function scrollActiveWordIntoView(force = false) {
 		if (activeTab !== "all" || !autoFollow && !force) return;
-		const activeWord = body.querySelector(".wv-word-active");
+		const activeWord = lastActiveWordEl;
 		if (!activeWord || !force && activeWord === lastScrolledWord) return;
 		const bodyRect = body.getBoundingClientRect();
 		if (bodyRect.height <= 0) return;
@@ -3665,12 +4464,23 @@ function mountCompanionPanel(host, callbacks) {
 			const targetTop = body.scrollTop + (wordRect.top - bodyRect.top) - bodyRect.height * .32;
 			body.scrollTo({
 				top: Math.max(0, targetTop),
-				behavior: force ? "smooth" : "smooth"
+				behavior: "smooth"
 			});
 		}
 	}
 	function render() {
 		body.innerHTML = "";
+		chapterNodes = [];
+		chapterNodeById = /* @__PURE__ */ new Map();
+		wordNodes = [];
+		wordPrefixMaxEndMs = [];
+		lastActiveChapterNode = void 0;
+		lastActiveChapterId = void 0;
+		chapterProgressDirty = true;
+		chaptersNonOverlapping = true;
+		lastActiveWordEl = void 0;
+		wordBoundaryIdx = -1;
+		activeWordIndices = [];
 		const q = query;
 		let renderedCount = 0;
 		const activeCut = activeCutId ? cuts.find((c) => c.id === activeCutId) : void 0;
@@ -3742,14 +4552,26 @@ function mountCompanionPanel(host, callbacks) {
 				callbacks.onSeek(ch.start_ms);
 			});
 			card.appendChild(head);
+			let progFill = null;
 			if (activeTab === "chapters") {
 				const prog = document.createElement("div");
 				prog.className = "wv-chapter-prog";
-				const fill = document.createElement("div");
-				fill.className = "wv-chapter-prog-fill";
-				prog.appendChild(fill);
+				progFill = document.createElement("div");
+				progFill.className = "wv-chapter-prog-fill";
+				prog.appendChild(progFill);
 				card.appendChild(prog);
 			}
+			const chNode = {
+				el: card,
+				id: ch.id,
+				startMs: ch.start_ms,
+				endMs: ch.end_ms,
+				fill: progFill,
+				lastActive: false,
+				lastPct: -1
+			};
+			chapterNodes.push(chNode);
+			chapterNodeById.set(ch.id, chNode);
 			if (activeTab === "all") for (const block of matchingTranscript) {
 				const p = document.createElement("p");
 				p.className = "wv-para";
@@ -3770,22 +4592,34 @@ function mountCompanionPanel(host, callbacks) {
 				}
 				if (block.words.length > 0) for (const w of block.words) {
 					const span = document.createElement("span");
-					span.className = "wv-word";
+					span.className = "wv-word wv-word-future";
 					span.dataset.startMs = String(w.start_ms);
 					span.dataset.endMs = String(w.end_ms);
 					span.textContent = w.text;
 					span.addEventListener("click", () => callbacks.onSeek(w.start_ms));
 					p.appendChild(span);
 					p.appendChild(document.createTextNode(" "));
+					wordNodes.push({
+						el: span,
+						startMs: w.start_ms,
+						endMs: w.end_ms,
+						state: 0
+					});
 				}
 				else {
 					const span = document.createElement("span");
-					span.className = "wv-word";
+					span.className = "wv-word wv-word-future";
 					span.dataset.startMs = String(block.start_ms);
 					span.dataset.endMs = String(block.end_ms);
 					span.textContent = block.text;
 					span.addEventListener("click", () => callbacks.onSeek(block.start_ms));
 					p.appendChild(span);
+					wordNodes.push({
+						el: span,
+						startMs: block.start_ms,
+						endMs: block.end_ms,
+						state: 0
+					});
 				}
 				card.appendChild(p);
 			}
@@ -3860,29 +4694,108 @@ function mountCompanionPanel(host, callbacks) {
 			empty.textContent = q ? "No matching entries." : "No companion items in this tab.";
 			body.appendChild(empty);
 		}
-		highlightActive(false);
+		chaptersNonOverlapping = true;
+		for (let i = 1; i < chapterNodes.length; i++) if (chapterNodes[i].startMs < chapterNodes[i - 1].endMs || chapterNodes[i].startMs < chapterNodes[i - 1].startMs) {
+			chaptersNonOverlapping = false;
+			break;
+		}
+		if (wordNodes.length > 1) {
+			let sorted = true;
+			for (let i = 1; i < wordNodes.length; i++) if (wordNodes[i].startMs < wordNodes[i - 1].startMs) {
+				sorted = false;
+				break;
+			}
+			if (!sorted) wordNodes.sort((a, b) => a.startMs - b.startMs);
+		}
+		let maxEnd = 0;
+		for (let i = 0; i < wordNodes.length; i++) {
+			if (wordNodes[i].endMs > maxEnd) maxEnd = wordNodes[i].endMs;
+			wordPrefixMaxEndMs.push(maxEnd);
+		}
+		if (panelVisible) highlightActive(false);
+		else pendingHighlight = true;
+	}
+	function applyWordState(node, nextState) {
+		if (node.state === nextState) return;
+		node.state = nextState;
+		node.el.className = nextState === 1 ? "wv-word wv-word-active" : nextState === 2 ? "wv-word wv-word-past" : "wv-word wv-word-future";
+	}
+	function syncChapterProgress(node) {
+		if (!node.fill) return;
+		const pct = currentMs <= node.startMs ? 0 : currentMs >= node.endMs ? 100 : (currentMs - node.startMs) / Math.max(1, node.endMs - node.startMs) * 100;
+		const rounded = Math.round(pct * 10) / 10;
+		if (node.lastPct !== rounded) {
+			node.lastPct = rounded;
+			node.fill.style.width = `${rounded}%`;
+		}
 	}
 	function highlightActive(playing) {
-		const activeCh = getActiveChapter();
-		for (const el of body.querySelectorAll(".wv-chapter")) {
-			const htmlEl = el;
-			htmlEl.classList.toggle("active", htmlEl.dataset.chapterId === activeCh?.id);
-			const fill = htmlEl.querySelector(".wv-chapter-prog-fill");
-			if (fill) {
-				const start = Number(htmlEl.dataset.startMs ?? 0);
-				const end = Number(htmlEl.dataset.endMs ?? start + 1);
-				const pct = currentMs <= start ? 0 : currentMs >= end ? 100 : (currentMs - start) / Math.max(1, end - start) * 100;
-				fill.style.width = `${pct}%`;
+		pendingHighlight = false;
+		const activeChId = getActiveChapter()?.id;
+		const nextChNode = activeChId ? chapterNodeById.get(activeChId) : void 0;
+		if (lastActiveChapterNode !== nextChNode || lastActiveChapterId !== activeChId || chapterProgressDirty && activeTab === "chapters") {
+			if (lastActiveChapterNode && lastActiveChapterNode !== nextChNode) {
+				lastActiveChapterNode.lastActive = false;
+				lastActiveChapterNode.el.classList.remove("active");
 			}
+			if (nextChNode && lastActiveChapterNode !== nextChNode) {
+				nextChNode.lastActive = true;
+				nextChNode.el.classList.add("active");
+			}
+			if (activeTab === "chapters") {
+				for (let i = 0; i < chapterNodes.length; i++) syncChapterProgress(chapterNodes[i]);
+				chapterProgressDirty = false;
+			}
+			lastActiveChapterNode = nextChNode;
+			lastActiveChapterId = activeChId;
+		} else if (activeTab === "chapters") {
+			if (!chaptersNonOverlapping) for (let i = 0; i < chapterNodes.length; i++) syncChapterProgress(chapterNodes[i]);
+			else if (nextChNode) syncChapterProgress(nextChNode);
 		}
-		for (const el of body.querySelectorAll(".wv-word")) {
-			const htmlEl = el;
-			const start = Number(htmlEl.dataset.startMs ?? 0);
-			const end = Number(htmlEl.dataset.endMs ?? 0);
-			const isNow = currentMs >= start && currentMs < end;
-			htmlEl.classList.toggle("wv-word-past", currentMs >= end);
-			htmlEl.classList.toggle("wv-word-active", isNow);
-			htmlEl.classList.toggle("wv-word-future", currentMs < start);
+		const totalWords = wordNodes.length;
+		if (totalWords > 0) {
+			const nextBoundary = findLastAtOrBefore(wordNodes, currentMs, (w) => w.startMs);
+			const prevBoundary = wordBoundaryIdx;
+			if (prevBoundary < 0) for (let i = 0; i <= nextBoundary; i++) {
+				const w = wordNodes[i];
+				applyWordState(w, currentMs >= w.endMs ? 2 : 1);
+			}
+			else if (nextBoundary >= prevBoundary) {
+				for (let k = 0; k < activeWordIndices.length; k++) {
+					const idx = activeWordIndices[k];
+					const w = wordNodes[idx];
+					applyWordState(w, currentMs >= w.endMs ? 2 : currentMs >= w.startMs ? 1 : 0);
+				}
+				const start = Math.max(0, prevBoundary);
+				for (let i = start; i <= nextBoundary; i++) {
+					const w = wordNodes[i];
+					applyWordState(w, currentMs >= w.endMs ? 2 : currentMs >= w.startMs ? 1 : 0);
+				}
+			} else {
+				const hi = Math.min(totalWords - 1, prevBoundary);
+				for (let i = Math.max(0, nextBoundary + 1); i <= hi; i++) applyWordState(wordNodes[i], 0);
+				for (let k = 0; k < activeWordIndices.length; k++) {
+					const idx = activeWordIndices[k];
+					if (idx <= nextBoundary) {
+						const w = wordNodes[idx];
+						applyWordState(w, currentMs >= w.endMs ? 2 : currentMs >= w.startMs ? 1 : 0);
+					}
+				}
+			}
+			activeWordIndices = [];
+			lastActiveWordEl = void 0;
+			for (let i = nextBoundary; i >= 0; i--) {
+				if (wordPrefixMaxEndMs[i] <= currentMs) break;
+				const w = wordNodes[i];
+				if (currentMs >= w.startMs && currentMs < w.endMs) {
+					applyWordState(w, 1);
+					activeWordIndices.push(i);
+					if (!lastActiveWordEl) lastActiveWordEl = w.el;
+				} else if (currentMs >= w.endMs) {
+					if (w.state !== 2) applyWordState(w, 2);
+				}
+			}
+			wordBoundaryIdx = nextBoundary;
 		}
 		if (playing) scrollActiveWordIntoView(false);
 	}
@@ -3899,7 +4812,15 @@ function mountCompanionPanel(host, callbacks) {
 		},
 		setActiveTime(elapsedMs, playing = false) {
 			currentMs = elapsedMs;
+			if (!panelVisible) {
+				pendingHighlight = true;
+				return;
+			}
 			highlightActive(playing);
+		},
+		setVisible(visible) {
+			panelVisible = visible;
+			if (visible && pendingHighlight) highlightActive(false);
 		},
 		setTab,
 		getTab() {
@@ -4094,9 +5015,9 @@ async function mountWebVideoPlayer(root) {
 			detail
 		}, expectedParentOrigin ?? "*");
 	}
-	async function fetchManifest(url) {
+	async function fetchManifest(url, cacheMode) {
 		if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error(`Unsupported manifest URL protocol: ${url.protocol}`);
-		const res = await fetch(url.href);
+		const res = await fetch(url.href, cacheMode ? { cache: cacheMode } : void 0);
 		if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url.href}`);
 		const finalUrl = res.url ? resolveHttpUrl(res.url, url) : url;
 		if (!finalUrl) throw new Error(`Unsupported redirected manifest URL: ${res.url}`);
@@ -4163,7 +5084,12 @@ async function mountWebVideoPlayer(root) {
 		emitParent("webvideo:error", { message });
 		return;
 	}
-	const assetUrl = (rel) => new URL(rel, manifestUrl).href;
+	let currentCacheBust;
+	const assetUrl = (rel) => {
+		const u = new URL(rel, manifestUrl);
+		if (currentCacheBust) u.searchParams.set("_wv_rev", currentCacheBust);
+		return u.href;
+	};
 	root.innerHTML = `<div id="wv-workspace">
     <div id="wv-stage-wrap">
       <div id="wv-stage">
@@ -4301,6 +5227,8 @@ async function mountWebVideoPlayer(root) {
 	const guideBtn = root.querySelector("#wv-guide-btn");
 	const guideDialog = root.querySelector("#wv-guide");
 	const guideCloseBtn = root.querySelector("#wv-guide-close");
+	const lifecycleAbort = new AbortController();
+	const listenerSignal = lifecycleAbort.signal;
 	if (query.controls === "hidden") footer.hidden = true;
 	if (query.theme) themeSelect.value = query.theme;
 	const isEmbedded = Boolean(query.embed) || window.self !== window.top;
@@ -4339,7 +5267,7 @@ async function mountWebVideoPlayer(root) {
 			}
 		};
 		syncCompactControls();
-		compactMq.addEventListener?.("change", syncCompactControls);
+		compactMq.addEventListener?.("change", syncCompactControls, { signal: listenerSignal });
 	}
 	const PREFS_KEY = "webvideo:prefs";
 	const loadPrefs = () => {
@@ -4386,10 +5314,20 @@ async function mountWebVideoPlayer(root) {
 	const triggeredCompanionCues = /* @__PURE__ */ new Set();
 	let lastCompanionPlayMs;
 	let lastChapterId;
+	let lastTimeText = "";
+	let lastChapterPillText = "";
+	let lastPrevDisabled;
+	let lastNextDisabled;
+	let lastCaptionHidden = true;
+	let lastCaptionText = "";
 	let readyEmitted = false;
 	let rafId = 0;
 	let lastTickTs = 0;
 	let playSessionId = 0;
+	let revisionId = 1;
+	let reloadSeq = 0;
+	let destroyed = false;
+	let preparedTimeline;
 	let rootStage;
 	rateSelect.value = String(playbackRate);
 	volumeInput.value = String(volume);
@@ -4463,6 +5401,7 @@ async function mountWebVideoPlayer(root) {
 	function setPanelOpen(open) {
 		workspace.classList.toggle("panel-open", open);
 		panelBtn.setAttribute("aria-pressed", open ? "true" : "false");
+		companion.setVisible?.(open);
 		requestAnimationFrame(resizeStage);
 	}
 	function setPanelWidth(px) {
@@ -4518,7 +5457,8 @@ async function mountWebVideoPlayer(root) {
 		if (rootStage && !rootStage.resize(w, h)) return;
 		renderFrame(elapsedMs, false);
 	}
-	new ResizeObserver(scheduleResize).observe(stageWrap);
+	const ro = new ResizeObserver(scheduleResize);
+	ro.observe(stageWrap);
 	function applyAccent() {
 		const accent = normalizeHexColor(customAccent) ?? normalizeHexColor(query.accent) ?? normalizeHexColor(manifest.accent);
 		const resolved = accent ?? "#60a5fa";
@@ -4628,13 +5568,26 @@ async function mountWebVideoPlayer(root) {
 			return;
 		}
 		rootStage?.handleWindowMessage(event);
-	});
-	function buildLayers() {
+	}, { signal: listenerSignal });
+	function resetControlCaches() {
+		lastTimeText = "";
+		lastChapterPillText = "";
+		lastPrevDisabled = void 0;
+		lastNextDisabled = void 0;
+		lastCaptionHidden = Boolean(captionsEl.hidden);
+		lastCaptionText = captionsEl.textContent ?? "";
+	}
+	function buildLayers(precomputed) {
+		const buildRev = revisionId;
 		rootStage?.destroy();
+		resetControlCaches();
 		applyAccent();
+		preparedTimeline = precomputed ?? prepareTimeline(manifest, manifestUrl);
 		rootStage = createWebVideoStage({
 			manifest,
 			manifestUrl,
+			prepared: preparedTimeline,
+			cacheBust: currentCacheBust,
 			proxyOrigin,
 			stageEl,
 			stageGroup,
@@ -4661,6 +5614,7 @@ async function mountWebVideoPlayer(root) {
 					musicVolume
 				}),
 				onInteractionAction: (inter, action, choice) => {
+					if (buildRev !== revisionId) return;
 					emitParent("webvideo:interaction", {
 						id: inter.id,
 						kind: inter.kind,
@@ -4692,12 +5646,22 @@ async function mountWebVideoPlayer(root) {
 					}
 				},
 				onPauseRequest: (pauseAtMs) => {
+					if (buildRev !== revisionId) return;
 					if (typeof pauseAtMs === "number") elapsedMs = clamp(pauseAtMs, 0, manifest.duration_ms);
 					pause();
 				},
-				onNavigate: (targetMs) => seek(targetMs),
-				onShortcutKey: (key) => handleShortcutKey(key),
-				onSubStageLoaded: () => renderFrame(elapsedMs, true)
+				onNavigate: (targetMs) => {
+					if (buildRev !== revisionId) return;
+					seek(targetMs);
+				},
+				onShortcutKey: (key) => {
+					if (buildRev !== revisionId) return;
+					handleShortcutKey(key);
+				},
+				onSubStageLoaded: () => {
+					if (buildRev !== revisionId) return;
+					renderFrame(elapsedMs, true);
+				}
 			}
 		});
 		const chapters = manifest.chapters ?? [];
@@ -4778,12 +5742,16 @@ async function mountWebVideoPlayer(root) {
 		const vttUrl = assetUrl(track.vtt);
 		if (loadedVttCues.has(vttUrl)) return loadedVttCues.get(vttUrl) ?? void 0;
 		if (!pendingVttLoads.has(vttUrl)) {
+			const fetchRev = revisionId;
 			pendingVttLoads.add(vttUrl);
-			fetch(vttUrl).then((res) => res.ok ? res.text() : Promise.reject(/* @__PURE__ */ new Error(`HTTP ${res.status}`))).then((text) => {
+			fetch(vttUrl, currentCacheBust ? { cache: "no-store" } : void 0).then((res) => res.ok ? res.text() : Promise.reject(/* @__PURE__ */ new Error(`HTTP ${res.status}`))).then((text) => {
+				if (fetchRev !== revisionId) return;
 				loadedVttCues.set(vttUrl, parseWebVtt(text));
 			}).catch(() => {
+				if (fetchRev !== revisionId) return;
 				loadedVttCues.set(vttUrl, null);
 			}).finally(() => {
+				if (fetchRev !== revisionId) return;
 				pendingVttLoads.delete(vttUrl);
 				renderCaptions(elapsedMs);
 			});
@@ -4792,16 +5760,29 @@ async function mountWebVideoPlayer(root) {
 	function renderCaptions(nowMs) {
 		const tracks = manifest.captions ?? [];
 		if (!captionsEnabled || tracks.length === 0) {
-			captionsEl.hidden = true;
+			if (!lastCaptionHidden) {
+				lastCaptionHidden = true;
+				captionsEl.hidden = true;
+			}
 			return;
 		}
 		const cue = (resolveTrackCues(tracks.find((t) => t.lang === selectedCaptionLang) ?? tracks[0]) ?? []).find((c) => nowMs >= c.start_ms && nowMs < c.end_ms);
 		if (!cue) {
-			captionsEl.hidden = true;
+			if (!lastCaptionHidden) {
+				lastCaptionHidden = true;
+				captionsEl.hidden = true;
+			}
 			return;
 		}
-		captionsEl.hidden = false;
-		captionsEl.textContent = cue.speaker ? `${cue.speaker}: ${cue.text}` : cue.text;
+		const nextText = cue.speaker ? `${cue.speaker}: ${cue.text}` : cue.text;
+		if (lastCaptionHidden) {
+			lastCaptionHidden = false;
+			captionsEl.hidden = false;
+		}
+		if (lastCaptionText !== nextText) {
+			lastCaptionText = nextText;
+			captionsEl.textContent = nextText;
+		}
 	}
 	function syncCompanionCues(nowMs, isSeek, excludeEndBoundary = false) {
 		const cues = manifest.companion?.cues;
@@ -4836,16 +5817,30 @@ async function mountWebVideoPlayer(root) {
 		scrubber.update(nowMs, manifest.duration_ms, manifest.chapters);
 		companion.setActiveTime(nowMs, mediaPlaying);
 		if (!waitingForAudio) syncCompanionCues(nowMs, isSeek);
-		timeLabel.textContent = `${formatTimeMs(nowMs)} / ${formatTimeMs(manifest.duration_ms)}`;
+		const nextTimeText = `${formatTimeMs(nowMs)} / ${formatTimeMs(manifest.duration_ms)}`;
+		if (lastTimeText !== nextTimeText) {
+			lastTimeText = nextTimeText;
+			timeLabel.textContent = nextTimeText;
+		}
 		const chs = manifest.chapters ?? [];
 		const ch = companion.getActiveChapter();
 		if (ch) {
-			const idxStr = String(ch.index).padStart(2, "0");
-			const totalStr = String(chs.length).padStart(2, "0");
-			chapterPill.textContent = `${idxStr}/${totalStr} · ${ch.title} ▾`;
+			const nextPillText = `${String(ch.index).padStart(2, "0")}/${String(chs.length).padStart(2, "0")} · ${ch.title} ▾`;
+			if (lastChapterPillText !== nextPillText) {
+				lastChapterPillText = nextPillText;
+				chapterPill.textContent = nextPillText;
+			}
 			const chPos = chs.findIndex((c) => c.id === ch.id);
-			prevBtn.disabled = chPos <= 0;
-			nextBtn.disabled = chPos < 0 || chPos >= chs.length - 1;
+			const nextPrevDisabled = chPos <= 0;
+			const nextNextDisabled = chPos < 0 || chPos >= chs.length - 1;
+			if (lastPrevDisabled !== nextPrevDisabled) {
+				lastPrevDisabled = nextPrevDisabled;
+				prevBtn.disabled = nextPrevDisabled;
+			}
+			if (lastNextDisabled !== nextNextDisabled) {
+				lastNextDisabled = nextNextDisabled;
+				nextBtn.disabled = nextNextDisabled;
+			}
 			if (ch.id !== lastChapterId) {
 				lastChapterId = ch.id;
 				if (readyEmitted) emitParent("webvideo:chapter", {
@@ -4856,8 +5851,14 @@ async function mountWebVideoPlayer(root) {
 				});
 			}
 		} else {
-			prevBtn.disabled = true;
-			nextBtn.disabled = true;
+			if (lastPrevDisabled !== true) {
+				lastPrevDisabled = true;
+				prevBtn.disabled = true;
+			}
+			if (lastNextDisabled !== true) {
+				lastNextDisabled = true;
+				nextBtn.disabled = true;
+			}
 		}
 	}
 	function emitState(status) {
@@ -5029,7 +6030,66 @@ async function mountWebVideoPlayer(root) {
 		}
 		emitState(playing ? "playing" : "paused");
 	}
+	function replaceManifest(nextManifestData, nextUrl, options) {
+		if (destroyed) return;
+		const validationErr = validateWebVideoManifest(nextManifestData);
+		if (validationErr || !isWebVideoManifest(nextManifestData)) throw new Error(`Invalid WebVideo 1.0 manifest: ${validationErr ?? "failed validation"}`);
+		validateVisualParentGraph(nextManifestData.visuals);
+		const resolvedUrl = nextUrl ? nextUrl instanceof URL ? nextUrl : new URL(nextUrl, manifestUrl) : manifestUrl;
+		const nextPrepared = prepareTimeline(nextManifestData, resolvedUrl);
+		const wasPlaying = playing;
+		const prevElapsedMs = elapsedMs;
+		const prevCutId = activeCut?.id;
+		const prevCaptionLang = selectedCaptionLang;
+		playSessionId++;
+		reloadSeq++;
+		waitingForAudio = false;
+		playing = false;
+		cancelAnimationFrame(rafId);
+		rafId = 0;
+		stopAllAudio();
+		revisionId++;
+		loadedVttCues.clear();
+		pendingVttLoads.clear();
+		lastChapterId = void 0;
+		manifest = nextManifestData;
+		manifestUrl = resolvedUrl;
+		currentCacheBust = options?.cacheBust ?? String(revisionId);
+		activeLang = manifest.lang ?? activeLang;
+		preparedTimeline = nextPrepared;
+		buildLayers(nextPrepared);
+		const restoredCut = prevCutId ? (manifest.cuts ?? []).find((c) => c.id === prevCutId) : void 0;
+		activeCut = restoredCut;
+		activeCutIntervals = resolveCutIntervals(manifest.chapters, restoredCut);
+		companion.setCuts(manifest.cuts ?? [], restoredCut?.id);
+		shareCutSelect.value = restoredCut?.id ?? "";
+		populateShareChapters(restoredCut);
+		if (prevCaptionLang && (manifest.captions ?? []).some((t) => t.lang === prevCaptionLang)) {
+			selectedCaptionLang = prevCaptionLang;
+			ccSelect.value = prevCaptionLang;
+		}
+		resizeStage();
+		seek(options?.preserveTime === false ? 0 : clamp(prevElapsedMs, 0, manifest.duration_ms));
+		if (wasPlaying) play();
+	}
+	async function reload(options) {
+		if (destroyed) return;
+		const expectedRev = revisionId;
+		const reqSeq = ++reloadSeq;
+		const bust = options?.cacheBust ?? String(revisionId + 1);
+		const fetchUrl = new URL(manifestUrl.href);
+		fetchUrl.searchParams.set("_wv_rev", bust);
+		const loaded = await fetchManifest(fetchUrl, "no-store");
+		if (destroyed || expectedRev !== revisionId || reqSeq !== reloadSeq) return;
+		const cleanUrl = new URL(loaded.finalUrl.href);
+		cleanUrl.searchParams.delete("_wv_rev");
+		replaceManifest(loaded.manifest, cleanUrl, {
+			cacheBust: bust,
+			preserveTime: options?.preserveTime ?? true
+		});
+	}
 	async function switchLocale(lang) {
+		if (destroyed) return;
 		const target = (manifest.locales ?? []).find((l) => l.lang.toLowerCase() === lang.toLowerCase());
 		if (!target) return;
 		const nextUrl = resolveHttpUrl(target.src, manifestUrl);
@@ -5037,20 +6097,21 @@ async function mountWebVideoPlayer(root) {
 			emitParent("webvideo:error", { message: `Unsupported locale manifest URL: ${target.src}` });
 			return;
 		}
+		const expectedRev = revisionId;
+		const reqSeq = ++reloadSeq;
 		const prevChapterId = lastChapterId;
-		const wasPlaying = playing;
-		pause();
 		try {
 			const nextLoaded = await fetchManifest(nextUrl);
-			manifestUrl = nextLoaded.finalUrl;
-			manifest = nextLoaded.manifest;
+			if (destroyed || expectedRev !== revisionId || reqSeq !== reloadSeq) return;
+			const shouldResume = playing;
+			if (playing) pause();
+			replaceManifest(nextLoaded.manifest, nextLoaded.finalUrl, { preserveTime: false });
 			activeLang = manifest.lang ?? target.lang;
-			buildLayers();
-			resizeStage();
 			if (prevChapterId) jumpToChapter(prevChapterId);
 			else seek(0);
-			if (wasPlaying) play();
+			if (shouldResume) play();
 		} catch (err) {
+			if (destroyed || expectedRev !== revisionId || reqSeq !== reloadSeq) return;
 			emitParent("webvideo:error", { message: err instanceof Error ? err.message : String(err) });
 		}
 	}
@@ -5175,10 +6236,10 @@ async function mountWebVideoPlayer(root) {
 	};
 	fsBtn.addEventListener("click", () => toggleFullscreenMode(false));
 	fsStageBtn.addEventListener("click", () => toggleFullscreenMode(true));
-	document.addEventListener("fullscreenchange", syncFullscreenButtons);
-	document.addEventListener("webkitfullscreenchange", syncFullscreenButtons);
-	document.addEventListener("fullscreenerror", syncFullscreenButtons);
-	document.addEventListener("webkitfullscreenerror", syncFullscreenButtons);
+	document.addEventListener("fullscreenchange", syncFullscreenButtons, { signal: listenerSignal });
+	document.addEventListener("webkitfullscreenchange", syncFullscreenButtons, { signal: listenerSignal });
+	document.addEventListener("fullscreenerror", syncFullscreenButtons, { signal: listenerSignal });
+	document.addEventListener("webkitfullscreenerror", syncFullscreenButtons, { signal: listenerSignal });
 	function populateShareChapters(cut) {
 		const allChapters = manifest.chapters ?? [];
 		const allowed = cut ? allChapters.filter((ch) => cut.chapters.includes(ch.id)) : allChapters;
@@ -5317,7 +6378,7 @@ async function mountWebVideoPlayer(root) {
 			musicMenu.hidden = true;
 			musicBtn.setAttribute("aria-expanded", "false");
 		}
-	});
+	}, { signal: listenerSignal });
 	function handleShortcutKey(key) {
 		switch (key) {
 			case " ":
@@ -5386,7 +6447,7 @@ async function mountWebVideoPlayer(root) {
 			"?"
 		].includes(e.key)) e.preventDefault();
 		handleShortcutKey(e.key);
-	});
+	}, { signal: listenerSignal });
 	buildLayers();
 	resizeStage();
 	let startMs = 0;
@@ -5424,6 +6485,41 @@ async function mountWebVideoPlayer(root) {
 		startMs: initialChapter.start_ms
 	});
 	if (query.autoplay) play();
+	function destroy() {
+		destroyed = true;
+		playSessionId++;
+		reloadSeq++;
+		revisionId++;
+		lifecycleAbort.abort();
+		playing = false;
+		waitingForAudio = false;
+		cancelAnimationFrame(rafId);
+		rafId = 0;
+		if (resizeRafId !== void 0) {
+			cancelAnimationFrame(resizeRafId);
+			resizeRafId = void 0;
+		}
+		if (idleTimer !== void 0) {
+			clearTimeout(idleTimer);
+			idleTimer = void 0;
+		}
+		ro.disconnect();
+		rootStage?.destroy();
+		rootStage = void 0;
+		loadedVttCues.clear();
+		pendingVttLoads.clear();
+	}
+	return {
+		replaceManifest,
+		reload,
+		getRevisionId: () => revisionId,
+		getElapsedMs: () => elapsedMs,
+		isPlaying: () => playing,
+		seek,
+		play,
+		pause,
+		destroy
+	};
 }
 if (typeof document !== "undefined") {
 	const root = document.getElementById("webvideo-root");

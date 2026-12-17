@@ -93,6 +93,7 @@ export default defineConfig({
       },
       { text: 'Examples', link: '/examples' },
       { text: 'Reference', link: '/spec' },
+      { text: 'Changelog', link: '/changelog' },
       { text: 'Open a video', link: '/play/', target: '_blank', rel: 'noopener' },
     ],
     sidebar: [
