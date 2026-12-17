@@ -1,35 +1,269 @@
 // dist/contracts.js
-function isWebVideoManifest(value) {
+function isFiniteNumber(value) {
+	return typeof value === "number" && Number.isFinite(value);
+}
+function isNonEmptyString(value) {
+	return typeof value === "string" && value.length > 0;
+}
+function isNormalizedBox(value) {
 	if (!value || typeof value !== "object") return false;
+	const b = value;
+	return isFiniteNumber(b.x) && isFiniteNumber(b.y) && isFiniteNumber(b.width) && b.width > 0 && isFiniteNumber(b.height) && b.height > 0;
+}
+function isValidEffectTarget(value) {
+	if (!value || typeof value !== "object") return false;
+	const t = value;
+	const hasSelector = isNonEmptyString(t.selector);
+	const hasText = isNonEmptyString(t.text);
+	const hasBox = t.box !== void 0;
+	const hasBoxes = t.boxes !== void 0;
+	if (hasBox && !isNormalizedBox(t.box)) return false;
+	if (hasBoxes && (!Array.isArray(t.boxes) || t.boxes.length === 0 || !t.boxes.every(isNormalizedBox))) return false;
+	if (t.selector !== void 0 && !hasSelector) return false;
+	if (t.text !== void 0 && !hasText) return false;
+	if (t.occurrence !== void 0 && (!isFiniteNumber(t.occurrence) || t.occurrence < 0)) return false;
+	return hasSelector || hasText || hasBox || hasBoxes;
+}
+function isValidEffectEndpoint(value) {
+	if (!value || typeof value !== "object") return false;
+	const ep = value;
+	if ("x" in ep || "y" in ep) return isFiniteNumber(ep.x) && isFiniteNumber(ep.y);
+	return "target" in ep && isValidEffectTarget(ep.target);
+}
+function isValidEffectPoint(value) {
+	if (!isValidEffectEndpoint(value)) return false;
+	const pt = value;
+	if (pt.dwell_ms !== void 0 && (!isFiniteNumber(pt.dwell_ms) || pt.dwell_ms < 0)) return false;
+	return true;
+}
+function validateInterval(label, start, end) {
+	if (!isFiniteNumber(start) || start < 0) return `${label} has an invalid start_ms`;
+	if (!isFiniteNumber(end) || end <= start) return `${label} must have end_ms > start_ms`;
+	return null;
+}
+function validateSegments(label, segments) {
+	if (segments === void 0) return null;
+	if (!Array.isArray(segments)) return `${label} segments must be an array`;
+	for (let i = 0; i < segments.length; i++) {
+		const seg = segments[i];
+		if (!seg || typeof seg !== "object") return `${label} segment[${i}] must be an object`;
+		const s = seg;
+		const err = validateInterval(`${label} segment[${i}]`, s.start_ms, s.end_ms);
+		if (err) return err;
+	}
+	return null;
+}
+function validateEffect(eff, index, visualIds, effectIds) {
+	if (!eff || typeof eff !== "object") return `Effect[${index}] must be an object`;
+	const e = eff;
+	if (!isNonEmptyString(e.id)) return `Effect[${index}] requires a non-empty string id`;
+	if (effectIds.has(e.id)) return `Duplicate effect id "${e.id}"`;
+	effectIds.add(e.id);
+	const label = `Effect "${e.id}"`;
+	const intervalErr = validateInterval(label, e.start_ms, e.end_ms);
+	if (intervalErr) return intervalErr;
+	if (e.visual !== void 0) {
+		if (!isNonEmptyString(e.visual) || !visualIds.has(e.visual)) return `${label} references missing visual "${String(e.visual)}"`;
+	}
+	switch (e.kind) {
+		case "highlight":
+			if (!isValidEffectTarget(e.target)) return `${label} (highlight) requires a valid target`;
+			if (!isNonEmptyString(e.color)) return `${label} (highlight) requires a color`;
+			if (!isFiniteNumber(e.opacity) || e.opacity < 0 || e.opacity > 1) return `${label} (highlight) requires opacity in [0, 1]`;
+			return null;
+		case "underline":
+			if (!isValidEffectTarget(e.target)) return `${label} (underline) requires a valid target`;
+			if (!isNonEmptyString(e.color)) return `${label} (underline) requires a color`;
+			if (!isFiniteNumber(e.opacity) || e.opacity < 0 || e.opacity > 1) return `${label} (underline) requires opacity in [0, 1]`;
+			if (!isFiniteNumber(e.width) || e.width <= 0) return `${label} (underline) requires width > 0`;
+			return null;
+		case "spotlight":
+			if (!Array.isArray(e.targets) || e.targets.length === 0 || !e.targets.every(isValidEffectTarget)) return `${label} (spotlight) requires a non-empty targets array`;
+			if (!isFiniteNumber(e.opacity) || e.opacity < 0 || e.opacity > 1) return `${label} (spotlight) requires opacity in [0, 1]`;
+			return null;
+		case "laser":
+			if (!Array.isArray(e.points) || e.points.length === 0 || !e.points.every(isValidEffectPoint)) return `${label} (laser) requires a non-empty points array`;
+			if (!isNonEmptyString(e.color)) return `${label} (laser) requires a color`;
+			if (!isFiniteNumber(e.opacity) || e.opacity < 0 || e.opacity > 1) return `${label} (laser) requires opacity in [0, 1]`;
+			if (!isFiniteNumber(e.radius) || e.radius <= 0) return `${label} (laser) requires radius > 0`;
+			return null;
+		case "arrow":
+			if (!isValidEffectEndpoint(e.from)) return `${label} (arrow) requires a valid from endpoint`;
+			if (!isValidEffectEndpoint(e.to)) return `${label} (arrow) requires a valid to endpoint`;
+			if (!isNonEmptyString(e.color)) return `${label} (arrow) requires a color`;
+			if (!isFiniteNumber(e.opacity) || e.opacity < 0 || e.opacity > 1) return `${label} (arrow) requires opacity in [0, 1]`;
+			if (!isFiniteNumber(e.width) || e.width <= 0) return `${label} (arrow) requires width > 0`;
+			return null;
+		case "stamp":
+			if (!isValidEffectTarget(e.target)) return `${label} (stamp) requires a valid target`;
+			if (!isNonEmptyString(e.color)) return `${label} (stamp) requires a color`;
+			return null;
+		case "cursor":
+			if (!Array.isArray(e.samples) || e.samples.length === 0) return `${label} (cursor) requires a non-empty samples array`;
+			for (let i = 0; i < e.samples.length; i++) {
+				const s = e.samples[i];
+				if (!s || typeof s !== "object" || !isFiniteNumber(s.at_ms) || !isFiniteNumber(s.x) || !isFiniteNumber(s.y)) return `${label} (cursor) sample[${i}] requires numeric at_ms, x, y`;
+			}
+			if (e.clicks !== void 0) {
+				if (!Array.isArray(e.clicks)) return `${label} (cursor) clicks must be an array`;
+				for (let i = 0; i < e.clicks.length; i++) {
+					const c = e.clicks[i];
+					if (!c || typeof c !== "object" || !isFiniteNumber(c.at_ms) || !isFiniteNumber(c.x) || !isFiniteNumber(c.y)) return `${label} (cursor) click[${i}] requires numeric at_ms, x, y`;
+				}
+			}
+			return null;
+		default: return `${label} has unsupported kind "${String(e.kind)}"`;
+	}
+}
+const VALID_VISUAL_KINDS = /* @__PURE__ */ new Set([
+	"html",
+	"svg",
+	"image",
+	"video",
+	"webvideo"
+]);
+const VALID_INTERACTION_KINDS = /* @__PURE__ */ new Set([
+	"cta",
+	"hotspot",
+	"choice"
+]);
+function validateWebVideoManifest(value) {
+	if (!value || typeof value !== "object") return "Manifest must be a JSON object";
 	const candidate = value;
-	if (candidate.version !== 1) return false;
-	if (!Array.isArray(candidate.visuals)) return false;
-	if (typeof candidate.duration_ms !== "number" || !(candidate.duration_ms > 0)) return false;
+	if (candidate.version !== 1) return "Manifest version must be 1";
+	if (!Array.isArray(candidate.visuals)) return "Manifest visuals must be an array";
+	if (!isFiniteNumber(candidate.duration_ms) || candidate.duration_ms <= 0) return "Manifest duration_ms must be a positive number";
 	const vp = candidate.viewport;
-	if (!vp || typeof vp.width !== "number" || typeof vp.height !== "number" || vp.width <= 0 || vp.height <= 0) return false;
+	if (!vp || typeof vp !== "object" || !isFiniteNumber(vp.width) || !isFiniteNumber(vp.height) || vp.width <= 0 || vp.height <= 0) return "Manifest viewport requires positive width and height";
 	const byId = /* @__PURE__ */ new Map();
-	for (const item of candidate.visuals) {
-		if (!item || typeof item !== "object") return false;
+	for (let i = 0; i < candidate.visuals.length; i++) {
+		const item = candidate.visuals[i];
+		if (!item || typeof item !== "object") return `Visual[${i}] must be an object`;
 		const v = item;
-		if (typeof v.id === "string") byId.set(v.id, {
+		if (!isNonEmptyString(v.id)) return `Visual[${i}] requires a non-empty string id`;
+		if (byId.has(v.id)) return `Duplicate visual id "${v.id}"`;
+		if (!isNonEmptyString(v.kind) || !VALID_VISUAL_KINDS.has(v.kind)) return `Visual "${v.id}" has unsupported kind "${String(v.kind)}"`;
+		const intervalErr = validateInterval(`Visual "${v.id}"`, v.start_ms, v.end_ms);
+		if (intervalErr) return intervalErr;
+		if (v.kind === "video" || v.kind === "webvideo") {
+			const segErr = validateSegments(`Visual "${v.id}"`, v.segments);
+			if (segErr) return segErr;
+		}
+		if (v.kind === "html" && v.media !== void 0) {
+			if (!Array.isArray(v.media)) return `Visual "${v.id}" media must be an array`;
+			for (let m = 0; m < v.media.length; m++) {
+				const track = v.media[m];
+				if (!track || typeof track !== "object") return `Visual "${v.id}" media[${m}] must be an object`;
+				const segErr = validateSegments(`Visual "${v.id}" media[${m}]`, track.segments);
+				if (segErr) return segErr;
+			}
+		}
+		byId.set(v.id, {
 			space: typeof v.space === "string" ? v.space : "stage",
 			parent: typeof v.parent === "string" ? v.parent : void 0
 		});
 	}
+	const visualIds = new Set(byId.keys());
 	for (const [id, info] of byId) {
 		if (!info.parent) continue;
 		const visited = /* @__PURE__ */ new Set([id]);
 		let curId = info.parent;
 		while (curId) {
-			if (visited.has(curId)) return false;
+			if (visited.has(curId)) return `Visual parent cycle detected involving "${id}"`;
 			visited.add(curId);
 			const parentInfo = byId.get(curId);
-			if (!parentInfo) break;
-			if (parentInfo.space !== info.space) return false;
+			if (!parentInfo) return `Visual "${id}" references missing parent "${curId}"`;
+			if (parentInfo.space !== info.space) return `Visual "${id}" cannot parent to "${curId}" across different coordinate spaces`;
 			curId = parentInfo.parent;
 		}
 	}
-	return true;
+	if (candidate.audio !== void 0) {
+		if (!Array.isArray(candidate.audio)) return "Manifest audio must be an array";
+		const audioIds = /* @__PURE__ */ new Set();
+		for (let i = 0; i < candidate.audio.length; i++) {
+			const item = candidate.audio[i];
+			if (!item || typeof item !== "object") return `Audio[${i}] must be an object`;
+			const a = item;
+			if (!isNonEmptyString(a.id)) return `Audio[${i}] requires a non-empty string id`;
+			if (audioIds.has(a.id)) return `Duplicate audio id "${a.id}"`;
+			audioIds.add(a.id);
+			if (!isNonEmptyString(a.src)) return `Audio "${a.id}" requires a non-empty src`;
+			const intervalErr = validateInterval(`Audio "${a.id}"`, a.start_ms, a.end_ms);
+			if (intervalErr) return intervalErr;
+			if (!isFiniteNumber(a.duration_ms) || a.duration_ms <= 0) return `Audio "${a.id}" requires duration_ms > 0`;
+		}
+	}
+	const chapterIds = /* @__PURE__ */ new Set();
+	if (candidate.chapters !== void 0) {
+		if (!Array.isArray(candidate.chapters)) return "Manifest chapters must be an array";
+		for (let i = 0; i < candidate.chapters.length; i++) {
+			const item = candidate.chapters[i];
+			if (!item || typeof item !== "object") return `Chapter[${i}] must be an object`;
+			const ch = item;
+			if (!isNonEmptyString(ch.id)) return `Chapter[${i}] requires a non-empty string id`;
+			if (chapterIds.has(ch.id)) return `Duplicate chapter id "${ch.id}"`;
+			chapterIds.add(ch.id);
+			const intervalErr = validateInterval(`Chapter "${ch.id}"`, ch.start_ms, ch.end_ms);
+			if (intervalErr) return intervalErr;
+		}
+	}
+	if (candidate.cuts !== void 0) {
+		if (!Array.isArray(candidate.cuts)) return "Manifest cuts must be an array";
+		const cutIds = /* @__PURE__ */ new Set();
+		for (let i = 0; i < candidate.cuts.length; i++) {
+			const item = candidate.cuts[i];
+			if (!item || typeof item !== "object") return `Cut[${i}] must be an object`;
+			const cut = item;
+			if (!isNonEmptyString(cut.id)) return `Cut[${i}] requires a non-empty string id`;
+			if (cutIds.has(cut.id)) return `Duplicate cut id "${cut.id}"`;
+			cutIds.add(cut.id);
+			if (!Array.isArray(cut.chapters) || cut.chapters.length === 0) return `Cut "${cut.id}" requires a non-empty chapters array`;
+			for (const chId of cut.chapters) if (!isNonEmptyString(chId) || !chapterIds.has(chId)) return `Cut "${cut.id}" references missing chapter "${String(chId)}"`;
+		}
+	}
+	if (candidate.camera !== void 0) {
+		if (!Array.isArray(candidate.camera)) return "Manifest camera must be an array";
+		const cameraIds = /* @__PURE__ */ new Set();
+		for (let i = 0; i < candidate.camera.length; i++) {
+			const item = candidate.camera[i];
+			if (!item || typeof item !== "object") return `Camera[${i}] must be an object`;
+			const cam = item;
+			if (!isNonEmptyString(cam.id)) return `Camera[${i}] requires a non-empty string id`;
+			if (cameraIds.has(cam.id)) return `Duplicate camera id "${cam.id}"`;
+			cameraIds.add(cam.id);
+			const intervalErr = validateInterval(`Camera "${cam.id}"`, cam.start_ms, cam.end_ms);
+			if (intervalErr) return intervalErr;
+			if (cam.visual !== void 0 && (!isNonEmptyString(cam.visual) || !visualIds.has(cam.visual))) return `Camera "${cam.id}" references missing visual "${String(cam.visual)}"`;
+		}
+	}
+	if (candidate.effects !== void 0) {
+		if (!Array.isArray(candidate.effects)) return "Manifest effects must be an array";
+		const effectIds = /* @__PURE__ */ new Set();
+		for (let i = 0; i < candidate.effects.length; i++) {
+			const err = validateEffect(candidate.effects[i], i, visualIds, effectIds);
+			if (err) return err;
+		}
+	}
+	if (candidate.interactions !== void 0) {
+		if (!Array.isArray(candidate.interactions)) return "Manifest interactions must be an array";
+		const interIds = /* @__PURE__ */ new Set();
+		for (let i = 0; i < candidate.interactions.length; i++) {
+			const item = candidate.interactions[i];
+			if (!item || typeof item !== "object") return `Interaction[${i}] must be an object`;
+			const inter = item;
+			if (!isNonEmptyString(inter.id)) return `Interaction[${i}] requires a non-empty string id`;
+			if (interIds.has(inter.id)) return `Duplicate interaction id "${inter.id}"`;
+			interIds.add(inter.id);
+			if (!isNonEmptyString(inter.kind) || !VALID_INTERACTION_KINDS.has(inter.kind)) return `Interaction "${inter.id}" has unsupported kind "${String(inter.kind)}"`;
+			const intervalErr = validateInterval(`Interaction "${inter.id}"`, inter.start_ms, inter.end_ms);
+			if (intervalErr) return intervalErr;
+			if (inter.visual !== void 0 && (!isNonEmptyString(inter.visual) || !visualIds.has(inter.visual))) return `Interaction "${inter.id}" references missing visual "${String(inter.visual)}"`;
+		}
+	}
+	return null;
+}
+function isWebVideoManifest(value) {
+	return validateWebVideoManifest(value) === null;
 }
 // dist/motion.js
 const FULL_STAGE_BOX = {
@@ -498,14 +732,30 @@ function evaluateVideoSegmentTime(segments, layerStartMs, elapsedMs, isPlaying, 
 			volume: seg.volume ?? defaultVolume
 		};
 	}
-	let hold = sorted[0];
-	let atEnd = false;
-	for (const seg of sorted) if (elapsedMs >= seg.end_ms) {
-		hold = seg;
-		atEnd = true;
-	} else if (elapsedMs < seg.start_ms) {
-		if (!atEnd) hold = seg;
+	let prev;
+	let next;
+	for (const seg of sorted) if (elapsedMs >= seg.end_ms) prev = seg;
+	else if (elapsedMs < seg.start_ms) {
+		next = seg;
 		break;
+	}
+	let hold;
+	let atEnd;
+	if (prev && next) {
+		const distPrev = elapsedMs - prev.end_ms;
+		if (next.start_ms - elapsedMs < distPrev) {
+			hold = next;
+			atEnd = false;
+		} else {
+			hold = prev;
+			atEnd = true;
+		}
+	} else if (prev) {
+		hold = prev;
+		atEnd = true;
+	} else {
+		hold = next ?? sorted[0];
+		atEnd = false;
 	}
 	const holdRate = hold.rate ?? 1;
 	const holdTrim = hold.trim_start_ms ?? 0;
@@ -606,7 +856,7 @@ function evaluateSubVideoClock(layer, elapsedMs, isPlaying, masterRate, childDur
 		volume: seg.volume
 	};
 }
-function mapChildTimeToParent(layer, childTimeMs, cutIntervals) {
+function mapChildTimeToParent(layer, childTimeMs, cutIntervals, referenceParentMs) {
 	let localMs;
 	if (cutIntervals && cutIntervals.length > 0) {
 		let cursor = 0;
@@ -626,26 +876,44 @@ function mapChildTimeToParent(layer, childTimeMs, cutIntervals) {
 		trim_start_ms: 0,
 		rate: 1
 	}];
-	for (const seg of segments) {
+	const mapInSegment = (seg) => {
 		const rate = seg.rate ?? 1;
-		if (rate <= 0) continue;
+		if (rate <= 0) return void 0;
 		const trim = seg.trim_start_ms ?? 0;
 		const segStart = Math.max(layer.start_ms, seg.start_ms);
 		const segEnd = Math.min(layer.end_ms, seg.end_ms);
-		if (segEnd <= segStart) continue;
+		if (segEnd <= segStart) return void 0;
 		const localStart = trim + (segStart - seg.start_ms) * rate;
 		const localEnd = trim + (segEnd - seg.start_ms) * rate;
 		if (localMs >= localStart && localMs <= localEnd) return clamp(seg.start_ms + (localMs - trim) / rate, layer.start_ms, layer.end_ms);
+	};
+	if (referenceParentMs !== void 0) for (const seg of segments) {
+		const segStart = Math.max(layer.start_ms, seg.start_ms);
+		const segEnd = Math.min(layer.end_ms, seg.end_ms);
+		if (referenceParentMs >= segStart && referenceParentMs <= segEnd) {
+			const hit = mapInSegment(seg);
+			if (hit !== void 0) return hit;
+		}
 	}
+	for (const seg of segments) {
+		const hit = mapInSegment(seg);
+		if (hit !== void 0) return hit;
+	}
+}
+function isAudibleSpeechClip(clip) {
+	if ((clip.kind ?? "speech") !== "speech") return false;
+	if (clip.end_ms <= clip.start_ms) return false;
+	if ((clip.volume ?? 1) <= 0) return false;
+	if (clip.gain && clip.gain.length > 0 && clip.gain.every((k) => k.value <= 0)) return false;
+	return true;
 }
 function projectChildSpeechWindows(layer, childAudio, childDurationMs, cutIntervals, childExtraSpeechWindows) {
 	const baseMuted = layer.muted ?? false;
 	const baseVolume = layer.volume ?? 1;
 	const rawSpeech = [];
 	for (const clip of childAudio ?? []) {
-		if ((clip.kind ?? "speech") !== "speech") continue;
-		if ((clip.volume ?? 1) <= 0) continue;
-		if (clip.end_ms > clip.start_ms) rawSpeech.push({
+		if (!isAudibleSpeechClip(clip)) continue;
+		rawSpeech.push({
 			start_ms: clip.start_ms,
 			end_ms: clip.end_ms
 		});
@@ -734,7 +1002,7 @@ function evaluateSoundtrackGain(soundtrack, audioClips, elapsedMs, totalDuration
 			}
 		};
 		for (const clip of audioClips ?? []) {
-			if ((clip.kind ?? "speech") !== "speech") continue;
+			if (!isAudibleSpeechClip(clip)) continue;
 			applyWindow(clip.start_ms, clip.end_ms);
 		}
 		for (const win of extraSpeechWindows ?? []) applyWindow(win.start_ms, win.end_ms);
@@ -775,6 +1043,143 @@ function nextCutTimestamp(intervals, elapsedMs) {
 		timeMs: intervals[intervals.length - 1].endMs,
 		ended: true
 	};
+}
+function computeLayerStackOrder(visuals) {
+	const byId = /* @__PURE__ */ new Map();
+	const stage = [];
+	const frame = [];
+	visuals.forEach((v, idx) => {
+		const entry = {
+			id: v.id,
+			z: v.z ?? 0,
+			idx
+		};
+		if ((v.space ?? "stage") === "frame") frame.push(entry);
+		else stage.push(entry);
+	});
+	const cmp = (a, b) => a.z - b.z || a.idx - b.idx;
+	stage.sort(cmp);
+	frame.sort(cmp);
+	stage.forEach((entry, rank) => {
+		const base = (rank + 1) * 2;
+		byId.set(entry.id, {
+			wrapperZ: base,
+			effectZ: base + 1
+		});
+	});
+	frame.forEach((entry, rank) => {
+		const base = (rank + 1) * 2;
+		byId.set(entry.id, {
+			wrapperZ: base,
+			effectZ: base + 1
+		});
+	});
+	return {
+		byId,
+		stageEffectsZ: (stage.length + 1) * 2 + 1
+	};
+}
+function collectCrossedCompanionCues(cues, prevMs, nowMs, triggered, includeStartBoundary = false, excludeEndBoundary = false) {
+	if (!cues || cues.length === 0 || nowMs < prevMs) return [];
+	const ordered = cues.map((cue, index) => ({
+		cue,
+		index
+	})).sort((a, b) => a.cue.at_ms - b.cue.at_ms || a.index - b.index);
+	const fired = [];
+	for (const item of ordered) {
+		if (triggered.has(item.index)) continue;
+		const t = item.cue.at_ms;
+		if ((includeStartBoundary ? t >= prevMs : t > prevMs) && (excludeEndBoundary ? t < nowMs : t <= nowMs)) fired.push(item);
+	}
+	return fired;
+}
+function findTriggeredInteractionPause(interactions, prevMs, nowMs, triggered, includeStartBoundary = false) {
+	if (!interactions || interactions.length === 0 || nowMs < prevMs) return void 0;
+	let best;
+	for (const inter of interactions) {
+		if (!inter.pause) continue;
+		const key = `${inter.id}:${inter.pause}`;
+		if (triggered.has(key)) continue;
+		let triggerMs;
+		let pauseAtMs;
+		if (inter.pause === "start") {
+			triggerMs = inter.start_ms;
+			pauseAtMs = inter.start_ms;
+		} else {
+			triggerMs = Math.max(inter.start_ms, inter.end_ms - 1);
+			pauseAtMs = triggerMs;
+		}
+		if ((includeStartBoundary ? triggerMs >= prevMs && triggerMs <= nowMs : triggerMs > prevMs && triggerMs <= nowMs) && (!best || pauseAtMs < best.pauseAtMs)) best = {
+			key,
+			interaction: inter,
+			pauseAtMs
+		};
+	}
+	return best;
+}
+// dist/vtt.js
+function parseVttTimestampMs(raw) {
+	const parts = raw.trim().replace(",", ".").split(":");
+	if (parts.length !== 2 && parts.length !== 3) return void 0;
+	let hours = 0;
+	let minutes = 0;
+	let seconds = 0;
+	if (parts.length === 3) {
+		hours = Number(parts[0]);
+		minutes = Number(parts[1]);
+		seconds = Number(parts[2]);
+	} else {
+		minutes = Number(parts[0]);
+		seconds = Number(parts[1]);
+	}
+	if (!Number.isFinite(hours) || !Number.isFinite(minutes) || !Number.isFinite(seconds)) return void 0;
+	if (hours < 0 || minutes < 0 || seconds < 0) return void 0;
+	return Math.round(((hours * 60 + minutes) * 60 + seconds) * 1e3);
+}
+function decodeVttEntities(text) {
+	return text.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ");
+}
+function parseVttCueBody(lines) {
+	const raw = lines.join("\n").trim();
+	let speaker;
+	const voiceMatch = raw.match(/^<v(?:\.[^>\s]+)*\s+([^>]+)>/i);
+	if (voiceMatch) speaker = decodeVttEntities(voiceMatch[1].trim());
+	return {
+		text: decodeVttEntities(raw.replace(/<\/?v(?:\.[^>\s]+)*(?:\s+[^>]*)?>/gi, "").replace(/<\/?(?:c|b|i|u|ruby|rt|lang)(?:\.[^>\s]+)*(?:\s+[^>]*)?>/gi, "").replace(/<\d{2}:\d{2}(?::\d{2})?[.,]\d{3}>/g, "")).trim(),
+		...speaker ? { speaker } : {}
+	};
+}
+function parseWebVtt(input) {
+	const blocks = input.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split(/\n{2,}/);
+	const cues = [];
+	for (const block of blocks) {
+		const lines = block.split("\n").map((l) => l.trimEnd()).filter((l) => l.length > 0);
+		if (lines.length === 0) continue;
+		const first = lines[0].trim();
+		if (/^WEBVTT(?:$|[ \t])/.test(first) || /^NOTE(?:$|[ \t])/.test(first) || first === "STYLE" || first === "REGION") continue;
+		let timingIdx = 0;
+		if (!lines[0].includes("-->") && lines.length >= 2 && lines[1].includes("-->")) timingIdx = 1;
+		const timingLine = lines[timingIdx];
+		if (!timingLine || !timingLine.includes("-->")) continue;
+		const arrowIdx = timingLine.indexOf("-->");
+		const startRaw = timingLine.slice(0, arrowIdx).trim();
+		const endPart = timingLine.slice(arrowIdx + 3).trim().split(/\s+/)[0] ?? "";
+		const startMs = parseVttTimestampMs(startRaw);
+		const endMs = parseVttTimestampMs(endPart);
+		if (startMs === void 0 || endMs === void 0 || endMs <= startMs) continue;
+		const bodyLines = lines.slice(timingIdx + 1);
+		if (bodyLines.length === 0) continue;
+		const { text, speaker } = parseVttCueBody(bodyLines);
+		if (!text) continue;
+		cues.push({
+			index: cues.length + 1,
+			start_ms: startMs,
+			end_ms: endMs,
+			text,
+			...speaker ? { speaker } : {}
+		});
+	}
+	return cues;
 }
 // dist/effects.js
 function hexToRgba(hex, alpha) {
@@ -944,6 +1349,63 @@ function drawStampIcon(ctx, icon, size, color) {
 	}
 	ctx.restore();
 }
+function sampleLaserPosition(points, startMs, endMs, tMs, interpolation = "linear") {
+	if (points.length === 0) return {
+		x: 0,
+		y: 0
+	};
+	if (points.length === 1) return {
+		x: points[0].x,
+		y: points[0].y
+	};
+	const totalDur = Math.max(1, endMs - startMs);
+	const elapsed = clamp(tMs - startMs, 0, totalDur);
+	const rawDwells = points.map((p) => Math.max(0, p.dwell_ms ?? 0));
+	const totalDwell = rawDwells.reduce((sum, d) => sum + d, 0);
+	let dwells;
+	let movePerSeg;
+	if (totalDwell >= totalDur && totalDwell > 0) {
+		const scale = totalDur / totalDwell;
+		dwells = rawDwells.map((d) => d * scale);
+		movePerSeg = 0;
+	} else {
+		dwells = rawDwells;
+		movePerSeg = (totalDur - totalDwell) / (points.length - 1);
+	}
+	let cursor = 0;
+	for (let i = 0; i < points.length; i++) {
+		const dwellEnd = cursor + dwells[i];
+		if (elapsed <= dwellEnd || i === points.length - 1) return {
+			x: points[i].x,
+			y: points[i].y
+		};
+		cursor = dwellEnd;
+		const moveEnd = cursor + movePerSeg;
+		if (movePerSeg > 0 && elapsed < moveEnd) {
+			const localT = clamp((elapsed - cursor) / movePerSeg, 0, 1);
+			if (interpolation === "smooth" && points.length >= 3) {
+				const p0 = points[Math.max(0, i - 1)];
+				const p1 = points[i];
+				const p2 = points[i + 1];
+				const p3 = points[Math.min(points.length - 1, i + 2)];
+				return {
+					x: catmullRom(p0.x, p1.x, p2.x, p3.x, localT),
+					y: catmullRom(p0.y, p1.y, p2.y, p3.y, localT)
+				};
+			}
+			return {
+				x: lerp(points[i].x, points[i + 1].x, localT),
+				y: lerp(points[i].y, points[i + 1].y, localT)
+			};
+		}
+		cursor = moveEnd;
+	}
+	const last = points[points.length - 1];
+	return {
+		x: last.x,
+		y: last.y
+	};
+}
 function paintWebVideoEffects(ctx, width, height, effects, elapsedMs, resolveGeometry) {
 	ctx.clearRect(0, 0, width, height);
 	if (effects.length === 0 || width <= 0 || height <= 0) return;
@@ -1036,7 +1498,9 @@ function paintWebVideoEffects(ctx, width, height, effects, elapsedMs, resolveGeo
 			}
 			case "spotlight": {
 				const allBoxes = [];
-				for (const t of effect.targets) allBoxes.push(...resolveBoxes(effect.id, t, effect.visual, resolveGeometry).boxes);
+				effect.targets.forEach((t, idx) => {
+					allBoxes.push(...resolveBoxes(`${effect.id}:${idx}`, t, effect.visual, resolveGeometry).boxes);
+				});
 				const padX = (effect.padding?.x ?? .012) * width;
 				const padY = (effect.padding?.y ?? .012) * height;
 				const r = effect.radius ?? 14;
@@ -1082,38 +1546,16 @@ function paintWebVideoEffects(ctx, width, height, effects, elapsedMs, resolveGeo
 			}
 			case "laser": {
 				const resolvedPts = [];
-				for (const pt of effect.points) {
-					const coord = resolveEndpoint(effect.id, pt, effect.visual, resolveGeometry);
+				effect.points.forEach((pt, idx) => {
+					const coord = resolveEndpoint(`${effect.id}:pt:${idx}`, pt, effect.visual, resolveGeometry);
 					if (coord) resolvedPts.push({
 						x: coord.x,
 						y: coord.y,
-						dwell: pt.dwell_ms ?? 0
+						dwell_ms: pt.dwell_ms ?? 0
 					});
-				}
+				});
 				if (resolvedPts.length === 0) break;
-				const totalDur = Math.max(1, effect.end_ms - effect.start_ms);
-				const samplePos = (tMs) => {
-					if (resolvedPts.length === 1) return resolvedPts[0];
-					const progress = clamp((tMs - effect.start_ms) / totalDur, 0, 1);
-					const segs = resolvedPts.length - 1;
-					const f = progress * segs;
-					const idx = Math.min(segs - 1, Math.floor(f));
-					const localT = f - idx;
-					if (effect.interpolation === "smooth" && resolvedPts.length >= 3) {
-						const p0 = resolvedPts[Math.max(0, idx - 1)];
-						const p1 = resolvedPts[idx];
-						const p2 = resolvedPts[idx + 1];
-						const p3 = resolvedPts[Math.min(resolvedPts.length - 1, idx + 2)];
-						return {
-							x: catmullRom(p0.x, p1.x, p2.x, p3.x, localT),
-							y: catmullRom(p0.y, p1.y, p2.y, p3.y, localT)
-						};
-					}
-					return {
-						x: lerp(resolvedPts[idx].x, resolvedPts[idx + 1].x, localT),
-						y: lerp(resolvedPts[idx].y, resolvedPts[idx + 1].y, localT)
-					};
-				};
+				const samplePos = (tMs) => sampleLaserPosition(resolvedPts, effect.start_ms, effect.end_ms, tMs, effect.interpolation ?? "linear");
 				const trailMs = effect.trail_ms ?? 260;
 				const steps = 28;
 				const rPx = Math.max(2, effect.radius * (height / 720));
@@ -1166,8 +1608,8 @@ function paintWebVideoEffects(ctx, width, height, effects, elapsedMs, resolveGeo
 				break;
 			}
 			case "arrow": {
-				const pFrom = resolveEndpoint(effect.id, effect.from, effect.visual, resolveGeometry);
-				const pTo = resolveEndpoint(effect.id, effect.to, effect.visual, resolveGeometry);
+				const pFrom = resolveEndpoint(`${effect.id}:from`, effect.from, effect.visual, resolveGeometry);
+				const pTo = resolveEndpoint(`${effect.id}:to`, effect.to, effect.visual, resolveGeometry);
 				if (!pFrom || !pTo) break;
 				const x1 = pFrom.x * width;
 				const y1 = pFrom.y * height;
@@ -1348,6 +1790,9 @@ function createWebVideoStage(options) {
 	let stagePxW = manifest.viewport.width;
 	let stagePxH = manifest.viewport.height;
 	let lastRenderedNowMs = 0;
+	let lastInteractionPlayMs;
+	const stackOrder = computeLayerStackOrder(manifest.visuals);
+	stageEffectsCanvas.style.zIndex = String(stackOrder.stageEffectsZ);
 	const htmlPool = [];
 	const mediaLayers = /* @__PURE__ */ new Map();
 	const subVideos = /* @__PURE__ */ new Map();
@@ -1365,16 +1810,16 @@ function createWebVideoStage(options) {
 	let measureSeq = 0;
 	const pendingMeasureVisual = /* @__PURE__ */ new Map();
 	const assetUrl = (rel) => new URL(rel, manifestUrl).href;
-	function createLayerDom(space, z) {
+	function createLayerDom(space, wrapperZ, effectZ) {
 		const wrapper = document.createElement("div");
 		wrapper.className = "wv-layer";
-		wrapper.style.zIndex = String(z);
+		wrapper.style.zIndex = String(wrapperZ);
 		wrapper.style.display = "none";
 		const effectCanvas = document.createElement("canvas");
 		effectCanvas.className = "wv-effect-canvas";
 		effectCanvas.width = 1;
 		effectCanvas.height = 1;
-		effectCanvas.style.zIndex = String(z);
+		effectCanvas.style.zIndex = String(effectZ);
 		effectCanvas.style.display = "none";
 		const parent = space === "frame" ? frameGroup : stageGroup;
 		parent.appendChild(wrapper);
@@ -1384,30 +1829,33 @@ function createWebVideoStage(options) {
 			effectCanvas
 		};
 	}
+	function needsDomMeasurement(target) {
+		return Boolean(target && (target.selector || target.text));
+	}
 	function requestHtmlMeasurements(entry, visualId) {
 		const targets = [];
 		for (const eff of manifest.effects ?? []) {
 			if (eff.visual !== visualId) continue;
-			if ("target" in eff && eff.target?.selector) targets.push({
+			if ("target" in eff && needsDomMeasurement(eff.target)) targets.push({
 				id: eff.id,
 				target: eff.target
 			});
 			if ("targets" in eff) eff.targets.forEach((t, idx) => {
-				if (t.selector) targets.push({
+				if (needsDomMeasurement(t)) targets.push({
 					id: `${eff.id}:${idx}`,
 					target: t
 				});
 			});
-			if ("from" in eff && "target" in eff.from && eff.from.target.selector) targets.push({
+			if ("from" in eff && "target" in eff.from && needsDomMeasurement(eff.from.target)) targets.push({
 				id: `${eff.id}:from`,
 				target: eff.from.target
 			});
-			if ("to" in eff && "target" in eff.to && eff.to.target.selector) targets.push({
+			if ("to" in eff && "target" in eff.to && needsDomMeasurement(eff.to.target)) targets.push({
 				id: `${eff.id}:to`,
 				target: eff.to.target
 			});
 			if ("points" in eff) eff.points.forEach((pt, idx) => {
-				if ("target" in pt && pt.target.selector) targets.push({
+				if ("target" in pt && needsDomMeasurement(pt.target)) targets.push({
 					id: `${eff.id}:pt:${idx}`,
 					target: pt.target
 				});
@@ -1417,7 +1865,9 @@ function createWebVideoStage(options) {
 		const requestId = `m-${depth}-${++measureSeq}`;
 		pendingMeasureVisual.set(requestId, {
 			entry,
-			visualId
+			visualId,
+			view: entry.lastView,
+			step: entry.lastStep
 		});
 		entry.iframe.contentWindow?.postMessage({
 			type: "webvideo:measure",
@@ -1435,7 +1885,8 @@ function createWebVideoStage(options) {
 			const res = await fetch(childUrl.href);
 			if (!res.ok) throw new Error(`HTTP ${res.status} loading ${childUrl.href}`);
 			const data = await res.json();
-			if (!isWebVideoManifest(data)) throw new Error(`Nested manifest "${childUrl.href}" is not a valid WebVideo 1.0 document`);
+			const validationErr = validateWebVideoManifest(data);
+			if (validationErr || !isWebVideoManifest(data)) throw new Error(`Nested manifest "${childUrl.href}" is invalid: ${validationErr ?? "failed validation"}`);
 			let childManifest = data;
 			if (v.lang && childManifest.locales && v.lang.toLowerCase() !== (childManifest.lang ?? "").toLowerCase()) {
 				const loc = childManifest.locales.find((l) => l.lang.toLowerCase() === v.lang.toLowerCase());
@@ -1445,7 +1896,8 @@ function createWebVideoStage(options) {
 					const locRes = await fetch(childUrl.href);
 					if (!locRes.ok) throw new Error(`HTTP ${locRes.status} loading ${childUrl.href}`);
 					const locData = await locRes.json();
-					if (!isWebVideoManifest(locData)) throw new Error(`Nested localized manifest "${childUrl.href}" is not a valid WebVideo 1.0 document`);
+					const locErr = validateWebVideoManifest(locData);
+					if (locErr || !isWebVideoManifest(locData)) throw new Error(`Nested localized manifest "${childUrl.href}" is invalid: ${locErr ?? "failed validation"}`);
 					childManifest = locData;
 				}
 			}
@@ -1512,7 +1964,10 @@ function createWebVideoStage(options) {
 						}
 						host.onInteractionAction?.(mappedInter, action);
 					},
-					onPauseRequest: host.onPauseRequest,
+					onPauseRequest: (childPauseAtMs) => {
+						const parentMs = childPauseAtMs !== void 0 ? mapChildTimeToParent(v, childPauseAtMs, sub.cutIntervals, lastRenderedNowMs) : void 0;
+						host.onPauseRequest?.(parentMs);
+					},
 					onNavigate: (childTargetMs) => {
 						const parentMs = mapChildTimeToParent(v, childTargetMs, sub.cutIntervals);
 						if (parentMs !== void 0) host.onNavigate?.(parentMs);
@@ -1589,7 +2044,11 @@ function createWebVideoStage(options) {
 		}
 		for (let i = 0; i < peak; i++) {
 			const sample = list[0];
-			const { wrapper, effectCanvas } = createLayerDom(sample.space ?? "stage", sample.z ?? 0);
+			const sampleStack = stackOrder.byId.get(sample.id) ?? {
+				wrapperZ: 2,
+				effectZ: 3
+			};
+			const { wrapper, effectCanvas } = createLayerDom(sample.space ?? "stage", sampleStack.wrapperZ, sampleStack.effectZ);
 			const iframe = document.createElement("iframe");
 			iframe.title = sample.title ?? sample.id;
 			iframe.style.opacity = "0";
@@ -1628,7 +2087,11 @@ function createWebVideoStage(options) {
 	const initialMuted = host.getAudioState().muted;
 	for (const v of sortedVisuals) {
 		if (v.kind === "html") continue;
-		const { wrapper, effectCanvas } = createLayerDom(v.space ?? "stage", v.z ?? 0);
+		const vStack = stackOrder.byId.get(v.id) ?? {
+			wrapperZ: 2,
+			effectZ: 3
+		};
+		const { wrapper, effectCanvas } = createLayerDom(v.space ?? "stage", vStack.wrapperZ, vStack.effectZ);
 		const inner = document.createElement("div");
 		inner.className = "wv-layer-crop";
 		wrapper.appendChild(inner);
@@ -1688,10 +2151,13 @@ function createWebVideoStage(options) {
 			parent.appendChild(wrapper);
 			parent.appendChild(effectCanvas);
 		}
-		const z = visual.z ?? 0;
+		const layerStack = stackOrder.byId.get(visual.id) ?? {
+			wrapperZ: 2,
+			effectZ: 3
+		};
 		const styleRec = wrapper.style;
 		wrapper.style.display = "block";
-		wrapper.style.zIndex = String(z);
+		wrapper.style.zIndex = String(layerStack.wrapperZ);
 		wrapper.style.left = `${leftPx}px`;
 		wrapper.style.top = `${topPx}px`;
 		wrapper.style.width = `${widthPx}px`;
@@ -1739,7 +2205,7 @@ function createWebVideoStage(options) {
 		}
 		if (visualsWithEffects.has(visual.id)) {
 			const effStyleRec = effectCanvas.style;
-			effectCanvas.style.zIndex = String(z);
+			effectCanvas.style.zIndex = String(layerStack.effectZ);
 			effectCanvas.style.left = `${leftPx}px`;
 			effectCanvas.style.top = `${topPx}px`;
 			effectCanvas.style.width = `${widthPx}px`;
@@ -1813,25 +2279,29 @@ function createWebVideoStage(options) {
 			if (ctx) paintWebVideoEffects(ctx, sub.effectCanvas.width, sub.effectCanvas.height, list, nowMs, resolveGeometry);
 		}
 	}
-	function syncInteractions(nowMs, playing) {
+	function syncInteractions(nowMs, playing, isSeek) {
 		const interactions = manifest.interactions ?? [];
 		if (interactions.length === 0) {
 			if (renderedInteractionIds.size > 0) {
 				renderedInteractionIds.clear();
 				interactionsHost.innerHTML = "";
 			}
+			lastInteractionPlayMs = playing ? nowMs : void 0;
 			return;
 		}
-		if (playing && host.onPauseRequest) {
-			for (const inter of interactions) if (inter.pause === "start" && nowMs >= inter.start_ms && nowMs <= Math.min(inter.end_ms, inter.start_ms + 250) && !triggeredPauses.has(`${inter.id}:start`)) {
-				triggeredPauses.add(`${inter.id}:start`);
-				host.onPauseRequest();
-			} else if (inter.pause === "end" && nowMs >= inter.end_ms - 120 && nowMs <= inter.end_ms + 250 && !triggeredPauses.has(`${inter.id}:end`)) {
-				triggeredPauses.add(`${inter.id}:end`);
-				host.onPauseRequest();
-			}
+		let effectiveNowMs = nowMs;
+		if (!playing) lastInteractionPlayMs = void 0;
+		else if (isSeek) lastInteractionPlayMs = nowMs;
+		else if (host.onPauseRequest) {
+			const hit = findTriggeredInteractionPause(interactions, lastInteractionPlayMs ?? nowMs, nowMs, triggeredPauses, lastInteractionPlayMs === void 0);
+			if (hit) {
+				triggeredPauses.add(hit.key);
+				effectiveNowMs = hit.pauseAtMs;
+				lastInteractionPlayMs = void 0;
+				host.onPauseRequest(hit.pauseAtMs);
+			} else lastInteractionPlayMs = nowMs;
 		}
-		const activeNow = interactions.filter((i) => nowMs >= i.start_ms && nowMs <= i.end_ms);
+		const activeNow = interactions.filter((i) => effectiveNowMs >= i.start_ms && effectiveNowMs < i.end_ms);
 		const activeSet = new Set(activeNow.map((i) => i.id));
 		let changed = activeSet.size !== renderedInteractionIds.size;
 		if (!changed) {
@@ -1980,6 +2450,7 @@ function createWebVideoStage(options) {
 			let entry = htmlPool.find((e) => !usedPool.has(e) && e.src === src && e.assignedVisualId === hv.id) ?? htmlPool.find((e) => !usedPool.has(e) && e.src === src);
 			if (!entry) continue;
 			usedPool.add(entry);
+			const visualChanged = entry.assignedVisualId !== hv.id;
 			entry.assignedVisualId = hv.id;
 			applyLayerTransform(entry.wrapper, entry.effectCanvas, hv, visualNowMs);
 			const allowInteractive = !playing && hv.interactive_on_pause !== false;
@@ -1995,7 +2466,8 @@ function createWebVideoStage(options) {
 				target: m.target,
 				...evaluateVideoSegmentTime(m.segments, hv.start_ms, visualNowMs, playing, playbackRate, muted, volume)
 			}));
-			const viewChanged = entry.lastView !== hv.view || entry.lastStep !== stepVal;
+			const viewChanged = visualChanged || entry.lastView !== hv.view || entry.lastStep !== stepVal;
+			if (viewChanged) entry.measured.clear();
 			entry.lastView = hv.view;
 			entry.lastStep = stepVal;
 			if (entry.loaded || entry.ready) {
@@ -2059,6 +2531,7 @@ function createWebVideoStage(options) {
 				sub.effectCanvas.style.display = "none";
 				if (sub.lastActive && sub.stage) sub.stage.suspendMedia();
 				sub.lastActive = false;
+				sub.lastRenderedChildMs = void 0;
 				sub.lastAudioParentMs = void 0;
 				sub.lastAudioChildMs = void 0;
 				continue;
@@ -2079,11 +2552,13 @@ function createWebVideoStage(options) {
 			sub.subStageEl.style.top = `${(heightPx - subH) / 2}px`;
 			sub.stage.resize(subW, subH);
 			const subClock = evaluateSubVideoClock(v, visualNowMs, playing, playbackRate, sub.stage.manifest.duration_ms, sub.cutIntervals);
-			sub.stage.renderFrame(subClock.timeMs, isSeek, subClock.playing, subClock.rate, muted || subClock.muted, clamp(volume * subClock.volume, 0, 1));
+			const childJump = !isSeek && subClock.playing && sub.lastRenderedChildMs !== void 0 && (subClock.timeMs < sub.lastRenderedChildMs || subClock.timeMs - sub.lastRenderedChildMs > Math.max(150, 250 * subClock.rate));
+			sub.lastRenderedChildMs = subClock.playing ? subClock.timeMs : void 0;
+			sub.stage.renderFrame(subClock.timeMs, isSeek || childJump, subClock.playing, subClock.rate, muted || subClock.muted, clamp(volume * subClock.volume, 0, 1));
 			if (playing && !host.getAudioState().playing) return;
 		}
 		renderEffectsOnly(visualNowMs);
-		syncInteractions(visualNowMs, playing);
+		syncInteractions(visualNowMs, playing, isSeek);
 	}
 	function stopAllAudio() {
 		for (const active of activeAudioSources.values()) {
@@ -2297,8 +2772,10 @@ function createWebVideoStage(options) {
 					if (typeof msg.requestId === "string" && msg.geometry && typeof msg.geometry === "object") {
 						const pending = pendingMeasureVisual.get(msg.requestId);
 						pendingMeasureVisual.delete(msg.requestId);
-						if (pending && pending.entry === entry) {
-							for (const [key, geom] of Object.entries(msg.geometry)) entry.measured.set(`${pending.visualId}:${key}`, geom);
+						if (pending && pending.entry === entry && entry.assignedVisualId === pending.visualId && entry.lastView === pending.view && entry.lastStep === pending.step) {
+							const prefix = `${pending.visualId}:`;
+							for (const existingKey of [...entry.measured.keys()]) if (existingKey.startsWith(prefix)) entry.measured.delete(existingKey);
+							for (const [key, geom] of Object.entries(msg.geometry)) entry.measured.set(`${prefix}${key}`, geom);
 							renderEffectsOnly(lastRenderedNowMs);
 						}
 					}
@@ -2323,8 +2800,13 @@ function createWebVideoStage(options) {
 		for (const sub of subVideos.values()) if (sub.stage?.handleWindowMessage(event)) return true;
 		return false;
 	}
+	function resetInteractionClock() {
+		lastInteractionPlayMs = void 0;
+		for (const sub of subVideos.values()) sub.stage?.resetInteractionClock();
+	}
 	function resetInteractionPauses() {
 		triggeredPauses.clear();
+		lastInteractionPlayMs = void 0;
 		for (const sub of subVideos.values()) sub.stage?.resetInteractionPauses();
 	}
 	function destroy() {
@@ -2375,6 +2857,7 @@ function createWebVideoStage(options) {
 		handleWindowMessage,
 		getProjectedSpeechWindows,
 		resetInteractionPauses,
+		resetInteractionClock,
 		destroy
 	};
 }
@@ -3140,8 +3623,8 @@ html.wv-transparent, .wv-transparent body, .wv-transparent #wv-workspace, .wv-tr
 #wv-stage-wrap { position:relative; display:flex; align-items:center; justify-content:center; min-width:0; min-height:0; overflow:hidden; background:var(--wv-canvas) }
 #wv-stage { position:relative; overflow:hidden; background:#0b0f19; box-shadow:0 8px 32px #0006; user-select:none }
 #wv-stage-group, #wv-frame-group, #wv-interactions, .wv-stage-group, .wv-frame-group, .wv-interactions { position:absolute; inset:0; overflow:hidden }
-#wv-stage-group, .wv-stage-group { transform-origin:50% 50%; will-change:transform }
-#wv-frame-group, .wv-frame-group { pointer-events:none }
+#wv-stage-group, .wv-stage-group { transform-origin:50% 50%; will-change:transform; isolation:isolate; z-index:1 }
+#wv-frame-group, .wv-frame-group { pointer-events:none; isolation:isolate; z-index:2 }
 #wv-interactions, .wv-interactions { container-type:inline-size; pointer-events:none; z-index:45 }
 .wv-substage { position:absolute; overflow:hidden; background:#0b0f19 }
 .wv-layer { position:absolute; overflow:hidden; transform-origin:center center; will-change:transform,opacity; pointer-events:none }
@@ -3151,7 +3634,7 @@ html.wv-transparent, .wv-transparent body, .wv-transparent #wv-workspace, .wv-tr
 .wv-layer > iframe { color-scheme:normal }
 .wv-layer-crop { position:absolute; inset:0; overflow:hidden }
 .wv-effect-canvas { position:absolute; pointer-events:none; top:0; left:0; width:100%; height:100% }
-#wv-stage-effects, .wv-stage-effects { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:999 }
+#wv-stage-effects, .wv-stage-effects { position:absolute; inset:0; width:100%; height:100%; pointer-events:none }
 #wv-captions { position:absolute; left:50%; bottom:16px; transform:translateX(-50%); max-width:88%; padding:6px 14px; border-radius:8px; background:rgba(11,15,25,0.82); color:#f8fafc; font:500 clamp(13px,1.8vw,19px)/1.4 system-ui,sans-serif; text-align:center; pointer-events:none; z-index:50; backdrop-filter:blur(4px) }
 #wv-captions[hidden] { display:none }
 #wv-poster { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; pointer-events:none; z-index:47; background:#0b0f19 }
@@ -3281,7 +3764,8 @@ async function mountWebVideoPlayer(root) {
 		const res = await fetch(url.href);
 		if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url.href}`);
 		const data = await res.json();
-		if (!isWebVideoManifest(data)) throw new Error("Manifest is not a valid WebVideo 1.0 document");
+		const validationErr = validateWebVideoManifest(data);
+		if (validationErr || !isWebVideoManifest(data)) throw new Error(`Invalid WebVideo 1.0 manifest: ${validationErr ?? "failed validation"}`);
 		validateVisualParentGraph(data.visuals);
 		return data;
 	}
@@ -3549,9 +4033,12 @@ async function mountWebVideoPlayer(root) {
 	let loop = query.loop ?? false;
 	let captionsEnabled = query.captions ?? prefs.captions ?? false;
 	let selectedCaptionLang;
+	const loadedVttCues = /* @__PURE__ */ new Map();
+	const pendingVttLoads = /* @__PURE__ */ new Set();
 	let activeCut;
 	let activeCutIntervals = [];
 	const triggeredCompanionCues = /* @__PURE__ */ new Set();
+	let lastCompanionPlayMs;
 	let lastChapterId;
 	let rafId = 0;
 	let lastTickTs = 0;
@@ -3840,7 +4327,7 @@ async function mountWebVideoPlayer(root) {
 						return;
 					}
 					if (!action || action.type === "resume") {
-						if (elapsedMs >= inter.end_ms - 40) seek(Math.min(manifest.duration_ms, inter.end_ms + 20));
+						if (elapsedMs >= inter.end_ms - 40) seek(Math.min(manifest.duration_ms, inter.end_ms));
 						play();
 					} else if (action.type === "seek") {
 						if (action.chapter) jumpToChapter(action.chapter);
@@ -3851,7 +4338,10 @@ async function mountWebVideoPlayer(root) {
 						window.open(action.url, "_blank", "noopener,noreferrer");
 					}
 				},
-				onPauseRequest: () => pause(),
+				onPauseRequest: (pauseAtMs) => {
+					if (typeof pauseAtMs === "number") elapsedMs = clamp(pauseAtMs, 0, manifest.duration_ms);
+					pause();
+				},
 				onNavigate: (targetMs) => seek(targetMs),
 				onShortcutKey: (key) => handleShortcutKey(key),
 				onSubStageLoaded: () => renderFrame(elapsedMs, true)
@@ -3863,6 +4353,7 @@ async function mountWebVideoPlayer(root) {
 		panelBtn.dataset.resources = hasResources ? "true" : "false";
 		musicBtn.hidden = !manifest.soundtrack;
 		triggeredCompanionCues.clear();
+		lastCompanionPlayMs = void 0;
 		if (query.panel === void 0 && typeof manifest.companion?.open === "boolean") setPanelOpen(manifest.companion.open);
 		if (!query.tab && manifest.companion?.tab) companion.setTab(manifest.companion.tab);
 		heroTitleEl.textContent = manifest.title ?? "";
@@ -3928,13 +4419,30 @@ async function mountWebVideoPlayer(root) {
 		}
 		rootStage.preloadAudio();
 	}
+	function resolveTrackCues(track) {
+		if (track.cues && track.cues.length > 0) return track.cues;
+		if (!track.vtt) return void 0;
+		const vttUrl = assetUrl(track.vtt);
+		if (loadedVttCues.has(vttUrl)) return loadedVttCues.get(vttUrl) ?? void 0;
+		if (!pendingVttLoads.has(vttUrl)) {
+			pendingVttLoads.add(vttUrl);
+			fetch(vttUrl).then((res) => res.ok ? res.text() : Promise.reject(/* @__PURE__ */ new Error(`HTTP ${res.status}`))).then((text) => {
+				loadedVttCues.set(vttUrl, parseWebVtt(text));
+			}).catch(() => {
+				loadedVttCues.set(vttUrl, null);
+			}).finally(() => {
+				pendingVttLoads.delete(vttUrl);
+				renderCaptions(elapsedMs);
+			});
+		}
+	}
 	function renderCaptions(nowMs) {
 		const tracks = manifest.captions ?? [];
 		if (!captionsEnabled || tracks.length === 0) {
 			captionsEl.hidden = true;
 			return;
 		}
-		const cue = ((tracks.find((t) => t.lang === selectedCaptionLang) ?? tracks[0]).cues ?? []).find((c) => nowMs >= c.start_ms && nowMs < c.end_ms);
+		const cue = (resolveTrackCues(tracks.find((t) => t.lang === selectedCaptionLang) ?? tracks[0]) ?? []).find((c) => nowMs >= c.start_ms && nowMs < c.end_ms);
 		if (!cue) {
 			captionsEl.hidden = true;
 			return;
@@ -3942,21 +4450,38 @@ async function mountWebVideoPlayer(root) {
 		captionsEl.hidden = false;
 		captionsEl.textContent = cue.speaker ? `${cue.speaker}: ${cue.text}` : cue.text;
 	}
+	function syncCompanionCues(nowMs, isSeek, excludeEndBoundary = false) {
+		const cues = manifest.companion?.cues;
+		if (!playing) {
+			lastCompanionPlayMs = void 0;
+			return;
+		}
+		if (isSeek) {
+			lastCompanionPlayMs = nowMs;
+			return;
+		}
+		const prevMs = lastCompanionPlayMs ?? nowMs;
+		const includeStart = lastCompanionPlayMs === void 0;
+		lastCompanionPlayMs = nowMs;
+		if (!cues || cues.length === 0) return;
+		const crossed = collectCrossedCompanionCues(cues, prevMs, nowMs, triggeredCompanionCues, includeStart, excludeEndBoundary);
+		for (const item of crossed) {
+			triggeredCompanionCues.add(item.index);
+			if (typeof item.cue.open === "boolean") setPanelOpen(item.cue.open);
+			if (item.cue.tab) companion.setTab(item.cue.tab);
+		}
+	}
 	function renderFrame(nowMs, isSeek) {
 		const lastCutEnd = activeCutIntervals.length > 0 ? activeCutIntervals[activeCutIntervals.length - 1].endMs : manifest.duration_ms;
 		const endBoundary = Math.min(manifest.duration_ms, lastCutEnd);
 		const visualNowMs = nowMs >= endBoundary ? Math.max(0, endBoundary - 1) : nowMs;
+		const wasPlaying = playing;
 		rootStage?.renderFrame(visualNowMs, isSeek, playing, playbackRate, muted, volume);
+		if (wasPlaying && !playing) return;
 		renderCaptions(nowMs);
 		scrubber.update(nowMs, manifest.duration_ms, manifest.chapters);
 		companion.setActiveTime(nowMs, playing);
-		if (playing && manifest.companion?.cues?.length) manifest.companion.cues.forEach((cue, idx) => {
-			if (nowMs >= cue.at_ms && nowMs <= cue.at_ms + 300 && !triggeredCompanionCues.has(idx)) {
-				triggeredCompanionCues.add(idx);
-				if (typeof cue.open === "boolean") setPanelOpen(cue.open);
-				if (cue.tab) companion.setTab(cue.tab);
-			}
-		});
+		syncCompanionCues(nowMs, isSeek);
 		timeLabel.textContent = `${formatTimeMs(nowMs)} / ${formatTimeMs(manifest.duration_ms)}`;
 		const chs = manifest.chapters ?? [];
 		const ch = companion.getActiveChapter();
@@ -3995,6 +4520,7 @@ async function mountWebVideoPlayer(root) {
 	}
 	function tick(ts) {
 		if (!playing) return;
+		const prevElapsedMs = elapsedMs;
 		if (lastTickTs > 0) {
 			const delta = Math.min(100, ts - lastTickTs) * playbackRate;
 			elapsedMs += delta;
@@ -4004,27 +4530,40 @@ async function mountWebVideoPlayer(root) {
 			const next = nextCutTimestamp(activeCutIntervals, elapsedMs);
 			if (next.ended) {
 				if (loop) {
+					const prevSeg = activeCutIntervals.find((seg) => prevElapsedMs >= seg.startMs && prevElapsedMs < seg.endMs);
+					if (prevSeg) syncCompanionCues(prevSeg.endMs, false, true);
 					elapsedMs = activeCutIntervals[0].startMs;
 					rootStage?.resetInteractionPauses();
+					triggeredCompanionCues.clear();
+					lastCompanionPlayMs = void 0;
 					syncAudio(elapsedMs, true);
 				} else {
 					elapsedMs = next.timeMs;
+					renderFrame(elapsedMs, false);
+					if (!playing) return;
 					pause();
 					emitParent("webvideo:ended", { elapsedMs: Math.round(elapsedMs) });
 					return;
 				}
 			} else if (next.timeMs !== elapsedMs) {
+				const prevSeg = activeCutIntervals.find((seg) => prevElapsedMs >= seg.startMs && prevElapsedMs < seg.endMs);
+				if (prevSeg) syncCompanionCues(prevSeg.endMs, false, true);
 				elapsedMs = next.timeMs;
+				rootStage?.resetInteractionClock();
+				lastCompanionPlayMs = void 0;
 				syncAudio(elapsedMs, true);
 			}
 		} else if (elapsedMs >= manifest.duration_ms) {
 			if (loop) {
 				elapsedMs = 0;
 				rootStage?.resetInteractionPauses();
+				triggeredCompanionCues.clear();
+				lastCompanionPlayMs = void 0;
 				syncAudio(0, true);
 			} else {
 				elapsedMs = manifest.duration_ms;
 				renderFrame(elapsedMs, false);
+				if (!playing) return;
 				pause();
 				emitParent("webvideo:ended", { elapsedMs: Math.round(elapsedMs) });
 				return;
@@ -4032,6 +4571,7 @@ async function mountWebVideoPlayer(root) {
 		}
 		syncAudio(elapsedMs, false);
 		renderFrame(elapsedMs, false);
+		if (!playing) return;
 		rafId = requestAnimationFrame(tick);
 	}
 	function play() {
@@ -4040,6 +4580,7 @@ async function mountWebVideoPlayer(root) {
 			rootStage?.resetInteractionPauses();
 			triggeredCompanionCues.clear();
 		}
+		lastCompanionPlayMs = void 0;
 		playing = true;
 		posterImg.hidden = true;
 		heroBtn.hidden = true;
@@ -4056,6 +4597,7 @@ async function mountWebVideoPlayer(root) {
 	}
 	function pause() {
 		playing = false;
+		lastCompanionPlayMs = void 0;
 		playBtn.classList.remove("alt");
 		playBtn.setAttribute("aria-label", "Play");
 		cancelAnimationFrame(rafId);
@@ -4069,6 +4611,7 @@ async function mountWebVideoPlayer(root) {
 		elapsedMs = clamp(ms, 0, manifest.duration_ms);
 		rootStage?.resetInteractionPauses();
 		triggeredCompanionCues.clear();
+		lastCompanionPlayMs = void 0;
 		if (playing) syncAudio(elapsedMs, true);
 		renderFrame(elapsedMs, true);
 		emitState(playing ? "playing" : "paused");

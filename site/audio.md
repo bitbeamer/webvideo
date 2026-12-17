@@ -54,11 +54,11 @@ Configure a looping background bed with optional speech-triggered ducking:
 }
 ```
 
-The music begins to fade `attack_ms` before speech starts and returns to its regular level over `release_ms` after speech ends. The reference player includes local speech even at zero volume. It excludes muted child segments and zero-volume child speech. Viewers also get an independent music mixer (`♫`) in the player bar.
+The music begins to fade `attack_ms` before audible speech starts and returns to its regular level over `release_ms` after speech ends. Silent speech clips (`volume: 0` or an all-zero `gain[]` envelope) and muted child segments do not trigger ducking on either root or nested timelines. Viewers also get an independent music mixer (`♫`) in the player bar.
 
 ## Multi-track captions (`captions[]`)
 
-Use inline `cues[]` for each language in the reference player. The format also accepts a `vtt` file path, but the reference player reads only the inline cues. A [chapter transcript](/navigation) supplies searchable text in the Companion independently of captions.
+Provide inline `cues[]`, an external WebVTT `vtt` path resolved relative to the active manifest, or both (non-empty inline `cues[]` take precedence). A [chapter transcript](/navigation) supplies searchable text in the Companion independently of captions.
 
 ```json
 "captions": [
@@ -66,9 +66,7 @@ Use inline `cues[]` for each language in the reference player. The format also a
     "lang": "en",
     "label": "English",
     "default": true,
-    "cues": [
-      { "index": 1, "start_ms": 470, "end_ms": 3200, "text": "This is WebVideo." }
-    ]
+    "vtt": "assets/captions.en.vtt"
   }
 ]
 ```

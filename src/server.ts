@@ -5,7 +5,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
-import { defaultViewport, isWebVideoManifest, type Viewport } from './contracts.js';
+import { defaultViewport, isWebVideoManifest, validateWebVideoManifest, type Viewport } from './contracts.js';
 import { buildWebVideoPlayerHtml } from './html.js';
 import { isWebVideoManifestFilename, webVideoUrls } from './urls.js';
 
@@ -139,8 +139,9 @@ export async function serveWebVideo(
   } catch {
     throw new Error(`Invalid JSON in ${manifestName}`);
   }
-  if (!isWebVideoManifest(parsed)) {
-    throw new Error('Expected a WebVideo 1.0 manifest (version: 1, viewport, duration_ms, visuals[])');
+  const validationError = validateWebVideoManifest(parsed);
+  if (validationError || !isWebVideoManifest(parsed)) {
+    throw new Error(`Invalid WebVideo 1.0 manifest: ${validationError ?? 'failed validation'}`);
   }
 
   const viewport: Viewport = {

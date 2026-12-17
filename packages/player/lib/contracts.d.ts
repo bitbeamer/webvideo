@@ -487,4 +487,5 @@ export interface WebVideoKeyMessage {
     key: string;
     code?: string;
 }
+export declare function validateWebVideoManifest(value: unknown): string | null;
 export declare function isWebVideoManifest(value: unknown): value is WebVideoManifest;

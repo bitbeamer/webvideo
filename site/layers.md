@@ -26,7 +26,7 @@ Place layers in a [normalized box](/format#normalized-coordinates-spaces) relati
 
 Use `z` to control stacking order within each space, `fit: "contain" | "cover"` to frame media, `crop` for normalized source cropping, `radius` (`0..0.5`, where `0.5` rounds a square into a circle), and `shadow: true` for depth.
 
-In the reference player, choose distinct integer `z` values below 999 for stage layers so stage-wide effects remain visible. HTML views reflow inside their iframe. Handle fitting and cropping in the view’s CSS because the player does not apply `fit` or `crop` to HTML.
+Numeric `z` values (including fractional values and values above `999`) preserve exact stacking order within each space, with document order breaking equal-`z` ties; bound effects sit directly above their visual, and stage-wide effects always composite above all stage visuals and below `space: "frame"` layers. HTML views reflow inside their iframe—handle fitting and cropping in the view’s CSS because the player does not apply `fit` or `crop` to HTML.
 
 ## Compositing: `blend`, `filter`, `backdrop_blur` & `mask`
 

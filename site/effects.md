@@ -41,7 +41,7 @@ Seven built-in vector effects render on a DPR-scaled canvas without baking overl
 - **`highlight`** — Use `bottom_border.height` for the border and `words[]` entries with `index`, `start_ms` and `end_ms` for word timing.
 - **`underline`** — Set `width` and choose `solid` or `dashed`. The same indexed word schedule controls the wipe.
 - **`spotlight`** — Supply `targets[]` even for a single cutout. Choose `rounded-rect` or `ellipse`.
-- **`laser`** — Set `points[]`, `radius`, `color` and `opacity`. The reference player divides travel time evenly between points and ignores `dwell_ms`.
+- **`laser`** — Set `points[]`, `radius`, `color` and `opacity`. Each point can set `dwell_ms` to hold at that point before moving across the remaining effect duration (both head and trail honor `dwell_ms`).
 - **`arrow`** — Curved or straight directional arrow between normalized points or measured target anchors.
 - **`stamp`** — Animated callout badge (`fade` or `pop`) with optional icon (`check`, `cross`, `warning`, `star`, `info`, `arrow-right`) and label.
 - **`cursor`** — Each sample and click requires `at_ms`, `x` and `y`. Set `color` on the effect and optional `duration_ms` on each click.
@@ -73,7 +73,7 @@ For the [two-chapter example](/examples#explore-webvideo), add this property to 
 ]
 ```
 
-The format uses half-open intervals. The reference player also displays interactions at exactly `end_ms`, so avoid sharing an endpoint between two controls. For a required choice, prefer `pause: "start"` because an end pause can occur after the overlay disappears.
+Interactions use half-open `[start_ms, end_ms)` intervals, so adjacent controls can share a boundary (`[3000, 4500)` followed by `[4500, 6000)`) without overlapping. `pause: "end"` pauses at `max(start_ms, end_ms - 1)` so the overlay stays visible and clickable even at elevated playback rates.
 
 ## Companion panel cues (`companion`)
 
@@ -89,4 +89,4 @@ Set initial Companion defaults or open/switch tabs automatically at key moments 
 }
 ```
 
-A cue can change `open`, `tab` or both. Tabs are `all`, `chapters`, `code` and `links`. The reference player checks for a frame within 300 ms after the cue time. Fast playback can skip that window. Seeking clears the fired cues, while automatic looping retains them.
+A cue can change `open`, `tab` or both. Tabs are `all`, `chapters`, `code` and `links`. Cues fire in timeline order whenever continuous playback crosses `at_ms` (including at high playback speeds), skip excluded cut intervals, ignore seeks, and reset on replay or automatic loops.

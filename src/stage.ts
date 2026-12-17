@@ -14,10 +14,11 @@ import type {
   WebVideoSubVisual,
   WebVideoVisual,
 } from './contracts.js';
-import { isWebVideoManifest } from './contracts.js';
+import { isWebVideoManifest, validateWebVideoManifest } from './contracts.js';
 import {
   assertValidSubVideoNesting,
   clamp,
+  computeLayerStackOrder,
   DEFAULT_MAX_NESTING_DEPTH,
   evaluateAudioClipGain,
   evaluateAudioClipPan,
@@ -26,6 +27,7 @@ import {
   evaluateSubVideoClock,
   evaluateVideoSegmentTime,
   evaluateVisualState,
+  findTriggeredInteractionPause,
   formatMaskCss,
   FULL_STAGE_BOX,
   mapChildTimeToParent,
@@ -69,6 +71,7 @@ interface SubVideoEntry {
   cutIntervals?: CutInterval[];
   gainNode?: GainNode;
   lastActive?: boolean;
+  lastRenderedChildMs?: number;
   lastAudioParentMs?: number;
   lastAudioChildMs?: number;
   error?: string;
@@ -98,7 +101,7 @@ export interface WebVideoStageHost {
     action: WebVideoInteraction['action'],
     choice?: { label: string; chapter?: string; at_ms?: number; url?: string },
   ) => void;
-  onPauseRequest?: () => void;
+  onPauseRequest?: (pauseAtMs?: number) => void;
   onNavigate?: (targetMs: number) => void;
   onShortcutKey?: (key: string) => void;
   onSubStageLoaded?: () => void;
@@ -147,6 +150,7 @@ export interface WebVideoStage {
   handleWindowMessage: (event: MessageEvent) => boolean;
   getProjectedSpeechWindows: () => SpeechWindow[];
   resetInteractionPauses: () => void;
+  resetInteractionClock: () => void;
   destroy: () => void;
 }
 
@@ -195,6 +199,9 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
   let stagePxW = manifest.viewport.width;
   let stagePxH = manifest.viewport.height;
   let lastRenderedNowMs = 0;
+  let lastInteractionPlayMs: number | undefined;
+  const stackOrder = computeLayerStackOrder(manifest.visuals);
+  stageEffectsCanvas.style.zIndex = String(stackOrder.stageEffectsZ);
 
   const htmlPool: HtmlPoolEntry[] = [];
   const mediaLayers = new Map<string, MediaLayerEntry>();
@@ -212,20 +219,25 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
   let soundtrackGain: GainNode | undefined;
   let soundtrackStartOffsetSec = 0;
   let measureSeq = 0;
-  const pendingMeasureVisual = new Map<string, { entry: HtmlPoolEntry; visualId: string }>();
+  const pendingMeasureVisual = new Map<string, {
+    entry: HtmlPoolEntry;
+    visualId: string;
+    view?: string | number;
+    step?: number | string;
+  }>();
 
   const assetUrl = (rel: string): string => new URL(rel, manifestUrl).href;
 
-  function createLayerDom(space: 'stage' | 'frame', z: number): { wrapper: HTMLDivElement; effectCanvas: HTMLCanvasElement } {
+  function createLayerDom(space: 'stage' | 'frame', wrapperZ: number, effectZ: number): { wrapper: HTMLDivElement; effectCanvas: HTMLCanvasElement } {
     const wrapper = document.createElement('div');
     wrapper.className = 'wv-layer';
-    wrapper.style.zIndex = String(z);
+    wrapper.style.zIndex = String(wrapperZ);
     wrapper.style.display = 'none';
     const effectCanvas = document.createElement('canvas');
     effectCanvas.className = 'wv-effect-canvas';
     effectCanvas.width = 1;
     effectCanvas.height = 1;
-    effectCanvas.style.zIndex = String(z);
+    effectCanvas.style.zIndex = String(effectZ);
     effectCanvas.style.display = 'none';
     const parent = space === 'frame' ? frameGroup : stageGroup;
     parent.appendChild(wrapper);
@@ -233,31 +245,40 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     return { wrapper, effectCanvas };
   }
 
+  function needsDomMeasurement(target: EffectTarget | undefined): boolean {
+    return Boolean(target && (target.selector || target.text));
+  }
+
   function requestHtmlMeasurements(entry: HtmlPoolEntry, visualId: string): void {
     const targets: Array<{ id: string; target: EffectTarget }> = [];
     for (const eff of manifest.effects ?? []) {
       if (eff.visual !== visualId) continue;
-      if ('target' in eff && eff.target?.selector) targets.push({ id: eff.id, target: eff.target });
+      if ('target' in eff && needsDomMeasurement(eff.target)) targets.push({ id: eff.id, target: eff.target });
       if ('targets' in eff) {
         eff.targets.forEach((t, idx) => {
-          if (t.selector) targets.push({ id: `${eff.id}:${idx}`, target: t });
+          if (needsDomMeasurement(t)) targets.push({ id: `${eff.id}:${idx}`, target: t });
         });
       }
-      if ('from' in eff && 'target' in eff.from && eff.from.target.selector) {
+      if ('from' in eff && 'target' in eff.from && needsDomMeasurement(eff.from.target)) {
         targets.push({ id: `${eff.id}:from`, target: eff.from.target });
       }
-      if ('to' in eff && 'target' in eff.to && eff.to.target.selector) {
+      if ('to' in eff && 'target' in eff.to && needsDomMeasurement(eff.to.target)) {
         targets.push({ id: `${eff.id}:to`, target: eff.to.target });
       }
       if ('points' in eff) {
         eff.points.forEach((pt, idx) => {
-          if ('target' in pt && pt.target.selector) targets.push({ id: `${eff.id}:pt:${idx}`, target: pt.target });
+          if ('target' in pt && needsDomMeasurement(pt.target)) targets.push({ id: `${eff.id}:pt:${idx}`, target: pt.target });
         });
       }
     }
     if (targets.length === 0) return;
     const requestId = `m-${depth}-${++measureSeq}`;
-    pendingMeasureVisual.set(requestId, { entry, visualId });
+    pendingMeasureVisual.set(requestId, {
+      entry,
+      visualId,
+      view: entry.lastView,
+      step: entry.lastStep,
+    });
     entry.iframe.contentWindow?.postMessage({
       type: 'webvideo:measure',
       requestId,
@@ -275,8 +296,9 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       const res = await fetch(childUrl.href);
       if (!res.ok) throw new Error(`HTTP ${res.status} loading ${childUrl.href}`);
       const data: unknown = await res.json();
-      if (!isWebVideoManifest(data)) {
-        throw new Error(`Nested manifest "${childUrl.href}" is not a valid WebVideo 1.0 document`);
+      const validationErr = validateWebVideoManifest(data);
+      if (validationErr || !isWebVideoManifest(data)) {
+        throw new Error(`Nested manifest "${childUrl.href}" is invalid: ${validationErr ?? 'failed validation'}`);
       }
       let childManifest: WebVideoManifest = data;
       if (v.lang && childManifest.locales && v.lang.toLowerCase() !== (childManifest.lang ?? '').toLowerCase()) {
@@ -287,8 +309,9 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
           const locRes = await fetch(childUrl.href);
           if (!locRes.ok) throw new Error(`HTTP ${locRes.status} loading ${childUrl.href}`);
           const locData: unknown = await locRes.json();
-          if (!isWebVideoManifest(locData)) {
-            throw new Error(`Nested localized manifest "${childUrl.href}" is not a valid WebVideo 1.0 document`);
+          const locErr = validateWebVideoManifest(locData);
+          if (locErr || !isWebVideoManifest(locData)) {
+            throw new Error(`Nested localized manifest "${childUrl.href}" is invalid: ${locErr ?? 'failed validation'}`);
           }
           childManifest = locData;
         }
@@ -361,7 +384,12 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
             }
             host.onInteractionAction?.(mappedInter, action);
           },
-          onPauseRequest: host.onPauseRequest,
+          onPauseRequest: childPauseAtMs => {
+            const parentMs = childPauseAtMs !== undefined
+              ? mapChildTimeToParent(v, childPauseAtMs, sub.cutIntervals, lastRenderedNowMs)
+              : undefined;
+            host.onPauseRequest?.(parentMs);
+          },
           onNavigate: childTargetMs => {
             const parentMs = mapChildTimeToParent(v, childTargetMs, sub.cutIntervals);
             if (parentMs !== undefined) host.onNavigate?.(parentMs);
@@ -442,7 +470,8 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     }
     for (let i = 0; i < peak; i++) {
       const sample = list[0];
-      const { wrapper, effectCanvas } = createLayerDom(sample.space ?? 'stage', sample.z ?? 0);
+      const sampleStack = stackOrder.byId.get(sample.id) ?? { wrapperZ: 2, effectZ: 3 };
+      const { wrapper, effectCanvas } = createLayerDom(sample.space ?? 'stage', sampleStack.wrapperZ, sampleStack.effectZ);
       const iframe = document.createElement('iframe');
       iframe.title = sample.title ?? sample.id;
       iframe.style.opacity = '0';
@@ -487,7 +516,8 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
   const initialMuted = host.getAudioState().muted;
   for (const v of sortedVisuals) {
     if (v.kind === 'html') continue;
-    const { wrapper, effectCanvas } = createLayerDom(v.space ?? 'stage', v.z ?? 0);
+    const vStack = stackOrder.byId.get(v.id) ?? { wrapperZ: 2, effectZ: 3 };
+    const { wrapper, effectCanvas } = createLayerDom(v.space ?? 'stage', vStack.wrapperZ, vStack.effectZ);
     const inner = document.createElement('div');
     inner.className = 'wv-layer-crop';
     wrapper.appendChild(inner);
@@ -544,12 +574,12 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       parent.appendChild(wrapper);
       parent.appendChild(effectCanvas);
     }
-    const z = visual.z ?? 0;
+    const layerStack = stackOrder.byId.get(visual.id) ?? { wrapperZ: 2, effectZ: 3 };
 
     const styleRec = wrapper.style as unknown as Record<string, string>;
 
     wrapper.style.display = 'block';
-    wrapper.style.zIndex = String(z);
+    wrapper.style.zIndex = String(layerStack.wrapperZ);
     wrapper.style.left = `${leftPx}px`;
     wrapper.style.top = `${topPx}px`;
     wrapper.style.width = `${widthPx}px`;
@@ -616,7 +646,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
 
     if (visualsWithEffects.has(visual.id)) {
       const effStyleRec = effectCanvas.style as unknown as Record<string, string>;
-      effectCanvas.style.zIndex = String(z);
+      effectCanvas.style.zIndex = String(layerStack.effectZ);
       effectCanvas.style.left = `${leftPx}px`;
       effectCanvas.style.top = `${topPx}px`;
       effectCanvas.style.width = `${widthPx}px`;
@@ -701,29 +731,37 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     }
   }
 
-  function syncInteractions(nowMs: number, playing: boolean): void {
+  function syncInteractions(nowMs: number, playing: boolean, isSeek: boolean): void {
     const interactions = manifest.interactions ?? [];
     if (interactions.length === 0) {
       if (renderedInteractionIds.size > 0) {
         renderedInteractionIds.clear();
         interactionsHost.innerHTML = '';
       }
+      lastInteractionPlayMs = playing ? nowMs : undefined;
       return;
     }
 
-    if (playing && host.onPauseRequest) {
-      for (const inter of interactions) {
-        if (inter.pause === 'start' && nowMs >= inter.start_ms && nowMs <= Math.min(inter.end_ms, inter.start_ms + 250) && !triggeredPauses.has(`${inter.id}:start`)) {
-          triggeredPauses.add(`${inter.id}:start`);
-          host.onPauseRequest();
-        } else if (inter.pause === 'end' && nowMs >= inter.end_ms - 120 && nowMs <= inter.end_ms + 250 && !triggeredPauses.has(`${inter.id}:end`)) {
-          triggeredPauses.add(`${inter.id}:end`);
-          host.onPauseRequest();
-        }
+    let effectiveNowMs = nowMs;
+    if (!playing) {
+      lastInteractionPlayMs = undefined;
+    } else if (isSeek) {
+      lastInteractionPlayMs = nowMs;
+    } else if (host.onPauseRequest) {
+      const prevMs = lastInteractionPlayMs ?? nowMs;
+      const includeStart = lastInteractionPlayMs === undefined;
+      const hit = findTriggeredInteractionPause(interactions, prevMs, nowMs, triggeredPauses, includeStart);
+      if (hit) {
+        triggeredPauses.add(hit.key);
+        effectiveNowMs = hit.pauseAtMs;
+        lastInteractionPlayMs = undefined;
+        host.onPauseRequest(hit.pauseAtMs);
+      } else {
+        lastInteractionPlayMs = nowMs;
       }
     }
 
-    const activeNow = interactions.filter(i => nowMs >= i.start_ms && nowMs <= i.end_ms);
+    const activeNow = interactions.filter(i => effectiveNowMs >= i.start_ms && effectiveNowMs < i.end_ms);
     const activeSet = new Set(activeNow.map(i => i.id));
     let changed = activeSet.size !== renderedInteractionIds.size;
     if (!changed) {
@@ -885,6 +923,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         ?? htmlPool.find(e => !usedPool.has(e) && e.src === src);
       if (!entry) continue;
       usedPool.add(entry);
+      const visualChanged = entry.assignedVisualId !== hv.id;
       entry.assignedVisualId = hv.id;
       applyLayerTransform(entry.wrapper, entry.effectCanvas, hv, visualNowMs);
       const allowInteractive = !playing && hv.interactive_on_pause !== false;
@@ -907,7 +946,10 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         }));
       }
 
-      const viewChanged = entry.lastView !== hv.view || entry.lastStep !== stepVal;
+      const viewChanged = visualChanged || entry.lastView !== hv.view || entry.lastStep !== stepVal;
+      if (viewChanged) {
+        entry.measured.clear();
+      }
       entry.lastView = hv.view;
       entry.lastStep = stepVal;
       if (entry.loaded || entry.ready) {
@@ -996,6 +1038,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
           sub.stage.suspendMedia();
         }
         sub.lastActive = false;
+        sub.lastRenderedChildMs = undefined;
         sub.lastAudioParentMs = undefined;
         sub.lastAudioChildMs = undefined;
         continue;
@@ -1025,9 +1068,14 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         sub.stage.manifest.duration_ms,
         sub.cutIntervals,
       );
+      const childJump = !isSeek
+        && subClock.playing
+        && sub.lastRenderedChildMs !== undefined
+        && (subClock.timeMs < sub.lastRenderedChildMs || subClock.timeMs - sub.lastRenderedChildMs > Math.max(150, 250 * subClock.rate));
+      sub.lastRenderedChildMs = subClock.playing ? subClock.timeMs : undefined;
       sub.stage.renderFrame(
         subClock.timeMs,
-        isSeek,
+        isSeek || childJump,
         subClock.playing,
         subClock.rate,
         muted || subClock.muted,
@@ -1039,7 +1087,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
 
     // 5. Vector effects & stage interactions
     renderEffectsOnly(visualNowMs);
-    syncInteractions(visualNowMs, playing);
+    syncInteractions(visualNowMs, playing, isSeek);
   }
 
   function stopAllAudio(): void {
@@ -1314,9 +1362,19 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
           if (typeof msg.requestId === 'string' && msg.geometry && typeof msg.geometry === 'object') {
             const pending = pendingMeasureVisual.get(msg.requestId);
             pendingMeasureVisual.delete(msg.requestId);
-            if (pending && pending.entry === entry) {
+            if (
+              pending
+              && pending.entry === entry
+              && entry.assignedVisualId === pending.visualId
+              && entry.lastView === pending.view
+              && entry.lastStep === pending.step
+            ) {
+              const prefix = `${pending.visualId}:`;
+              for (const existingKey of [...entry.measured.keys()]) {
+                if (existingKey.startsWith(prefix)) entry.measured.delete(existingKey);
+              }
               for (const [key, geom] of Object.entries(msg.geometry as Record<string, WebVideoMeasuredGeometry>)) {
-                entry.measured.set(`${pending.visualId}:${key}`, geom);
+                entry.measured.set(`${prefix}${key}`, geom);
               }
               renderEffectsOnly(lastRenderedNowMs);
             }
@@ -1353,8 +1411,16 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     return false;
   }
 
+  function resetInteractionClock(): void {
+    lastInteractionPlayMs = undefined;
+    for (const sub of subVideos.values()) {
+      sub.stage?.resetInteractionClock();
+    }
+  }
+
   function resetInteractionPauses(): void {
     triggeredPauses.clear();
+    lastInteractionPlayMs = undefined;
     for (const sub of subVideos.values()) {
       sub.stage?.resetInteractionPauses();
     }
@@ -1407,6 +1473,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     handleWindowMessage,
     getProjectedSpeechWindows,
     resetInteractionPauses,
+    resetInteractionClock,
     destroy,
   };
 }

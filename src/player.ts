@@ -1,17 +1,20 @@
 import type {
+  WebVideoCaptionCue,
   WebVideoCaptionTrack,
   WebVideoCut,
   WebVideoManifest,
 } from './contracts.js';
-import { isWebVideoManifest } from './contracts.js';
+import { isWebVideoManifest, validateWebVideoManifest } from './contracts.js';
 import {
   canonicalManifestUrl,
   clamp,
+  collectCrossedCompanionCues,
   nextCutTimestamp,
   resolveCutIntervals,
   validateVisualParentGraph,
   type CutInterval,
 } from './motion.js';
+import { parseWebVtt } from './vtt.js';
 import { createWebVideoStage, type WebVideoStage } from './stage.js';
 import { companionCss, copyText, formatTimeMs, mountCompanionPanel, mountScrubber, type CompanionController, type CompanionTab, type ScrubberController } from './companion.js';
 import { normalizeHexColor, parsePlaybackQuery } from './urls.js';
@@ -59,8 +62,8 @@ html.wv-transparent, .wv-transparent body, .wv-transparent #wv-workspace, .wv-tr
 #wv-stage-wrap { position:relative; display:flex; align-items:center; justify-content:center; min-width:0; min-height:0; overflow:hidden; background:var(--wv-canvas) }
 #wv-stage { position:relative; overflow:hidden; background:#0b0f19; box-shadow:0 8px 32px #0006; user-select:none }
 #wv-stage-group, #wv-frame-group, #wv-interactions, .wv-stage-group, .wv-frame-group, .wv-interactions { position:absolute; inset:0; overflow:hidden }
-#wv-stage-group, .wv-stage-group { transform-origin:50% 50%; will-change:transform }
-#wv-frame-group, .wv-frame-group { pointer-events:none }
+#wv-stage-group, .wv-stage-group { transform-origin:50% 50%; will-change:transform; isolation:isolate; z-index:1 }
+#wv-frame-group, .wv-frame-group { pointer-events:none; isolation:isolate; z-index:2 }
 #wv-interactions, .wv-interactions { container-type:inline-size; pointer-events:none; z-index:45 }
 .wv-substage { position:absolute; overflow:hidden; background:#0b0f19 }
 .wv-layer { position:absolute; overflow:hidden; transform-origin:center center; will-change:transform,opacity; pointer-events:none }
@@ -70,7 +73,7 @@ html.wv-transparent, .wv-transparent body, .wv-transparent #wv-workspace, .wv-tr
 .wv-layer > iframe { color-scheme:normal }
 .wv-layer-crop { position:absolute; inset:0; overflow:hidden }
 .wv-effect-canvas { position:absolute; pointer-events:none; top:0; left:0; width:100%; height:100% }
-#wv-stage-effects, .wv-stage-effects { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:999 }
+#wv-stage-effects, .wv-stage-effects { position:absolute; inset:0; width:100%; height:100%; pointer-events:none }
 #wv-captions { position:absolute; left:50%; bottom:16px; transform:translateX(-50%); max-width:88%; padding:6px 14px; border-radius:8px; background:rgba(11,15,25,0.82); color:#f8fafc; font:500 clamp(13px,1.8vw,19px)/1.4 system-ui,sans-serif; text-align:center; pointer-events:none; z-index:50; backdrop-filter:blur(4px) }
 #wv-captions[hidden] { display:none }
 #wv-poster { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; pointer-events:none; z-index:47; background:#0b0f19 }
@@ -204,8 +207,9 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     const res = await fetch(url.href);
     if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url.href}`);
     const data: unknown = await res.json();
-    if (!isWebVideoManifest(data)) {
-      throw new Error('Manifest is not a valid WebVideo 1.0 document');
+    const validationErr = validateWebVideoManifest(data);
+    if (validationErr || !isWebVideoManifest(data)) {
+      throw new Error(`Invalid WebVideo 1.0 manifest: ${validationErr ?? 'failed validation'}`);
     }
     validateVisualParentGraph(data.visuals);
     return data;
@@ -493,9 +497,12 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   let loop = query.loop ?? false;
   let captionsEnabled = query.captions ?? prefs.captions ?? false;
   let selectedCaptionLang: string | undefined;
+  const loadedVttCues = new Map<string, WebVideoCaptionCue[] | null>();
+  const pendingVttLoads = new Set<string>();
   let activeCut: WebVideoCut | undefined;
   let activeCutIntervals: CutInterval[] = [];
   const triggeredCompanionCues = new Set<number>();
+  let lastCompanionPlayMs: number | undefined;
   let lastChapterId: string | undefined;
   let rafId = 0;
   let lastTickTs = 0;
@@ -774,7 +781,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
             return;
           }
           if (!action || action.type === 'resume') {
-            if (elapsedMs >= inter.end_ms - 40) seek(Math.min(manifest.duration_ms, inter.end_ms + 20));
+            if (elapsedMs >= inter.end_ms - 40) seek(Math.min(manifest.duration_ms, inter.end_ms));
             play();
           } else if (action.type === 'seek') {
             if (action.chapter) jumpToChapter(action.chapter);
@@ -785,7 +792,12 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
             window.open(action.url, '_blank', 'noopener,noreferrer');
           }
         },
-        onPauseRequest: () => pause(),
+        onPauseRequest: pauseAtMs => {
+          if (typeof pauseAtMs === 'number') {
+            elapsedMs = clamp(pauseAtMs, 0, manifest.duration_ms);
+          }
+          pause();
+        },
         onNavigate: targetMs => seek(targetMs),
         onShortcutKey: key => handleShortcutKey(key),
         onSubStageLoaded: () => renderFrame(elapsedMs, true),
@@ -799,6 +811,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     panelBtn.dataset.resources = hasResources ? 'true' : 'false';
     musicBtn.hidden = !manifest.soundtrack;
     triggeredCompanionCues.clear();
+    lastCompanionPlayMs = undefined;
     if (query.panel === undefined && typeof manifest.companion?.open === 'boolean') {
       setPanelOpen(manifest.companion.open);
     }
@@ -882,6 +895,33 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     void rootStage.preloadAudio();
   }
 
+  function resolveTrackCues(track: WebVideoCaptionTrack): WebVideoCaptionCue[] | undefined {
+    if (track.cues && track.cues.length > 0) {
+      return track.cues;
+    }
+    if (!track.vtt) return undefined;
+    const vttUrl = assetUrl(track.vtt);
+    if (loadedVttCues.has(vttUrl)) {
+      return loadedVttCues.get(vttUrl) ?? undefined;
+    }
+    if (!pendingVttLoads.has(vttUrl)) {
+      pendingVttLoads.add(vttUrl);
+      void fetch(vttUrl)
+        .then(res => (res.ok ? res.text() : Promise.reject(new Error(`HTTP ${res.status}`))))
+        .then(text => {
+          loadedVttCues.set(vttUrl, parseWebVtt(text));
+        })
+        .catch(() => {
+          loadedVttCues.set(vttUrl, null);
+        })
+        .finally(() => {
+          pendingVttLoads.delete(vttUrl);
+          renderCaptions(elapsedMs);
+        });
+    }
+    return undefined;
+  }
+
   function renderCaptions(nowMs: number): void {
     const tracks = manifest.captions ?? [];
     if (!captionsEnabled || tracks.length === 0) {
@@ -889,7 +929,8 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       return;
     }
     const track: WebVideoCaptionTrack = tracks.find(t => t.lang === selectedCaptionLang) ?? tracks[0];
-    const cue = (track.cues ?? []).find(c => nowMs >= c.start_ms && nowMs < c.end_ms);
+    const cues = resolveTrackCues(track);
+    const cue = (cues ?? []).find(c => nowMs >= c.start_ms && nowMs < c.end_ms);
     if (!cue) {
       captionsEl.hidden = true;
       return;
@@ -898,25 +939,42 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     captionsEl.textContent = cue.speaker ? `${cue.speaker}: ${cue.text}` : cue.text;
   }
 
+  function syncCompanionCues(nowMs: number, isSeek: boolean, excludeEndBoundary = false): void {
+    const cues = manifest.companion?.cues;
+    if (!playing) {
+      lastCompanionPlayMs = undefined;
+      return;
+    }
+    if (isSeek) {
+      lastCompanionPlayMs = nowMs;
+      return;
+    }
+    const prevMs = lastCompanionPlayMs ?? nowMs;
+    const includeStart = lastCompanionPlayMs === undefined;
+    lastCompanionPlayMs = nowMs;
+    if (!cues || cues.length === 0) return;
+    const crossed = collectCrossedCompanionCues(cues, prevMs, nowMs, triggeredCompanionCues, includeStart, excludeEndBoundary);
+    for (const item of crossed) {
+      triggeredCompanionCues.add(item.index);
+      if (typeof item.cue.open === 'boolean') setPanelOpen(item.cue.open);
+      if (item.cue.tab) companion.setTab(item.cue.tab);
+    }
+  }
+
   function renderFrame(nowMs: number, isSeek: boolean): void {
     // Hold the final frame when playback reaches the end instead of dropping to a blank stage
     const lastCutEnd = activeCutIntervals.length > 0 ? activeCutIntervals[activeCutIntervals.length - 1].endMs : manifest.duration_ms;
     const endBoundary = Math.min(manifest.duration_ms, lastCutEnd);
     const visualNowMs = nowMs >= endBoundary ? Math.max(0, endBoundary - 1) : nowMs;
 
+    const wasPlaying = playing;
     rootStage?.renderFrame(visualNowMs, isSeek, playing, playbackRate, muted, volume);
+    // If an interaction pause rewound and paused playback synchronously, pause() already rendered the updated clock
+    if (wasPlaying && !playing) return;
     renderCaptions(nowMs);
     scrubber.update(nowMs, manifest.duration_ms, manifest.chapters);
     companion.setActiveTime(nowMs, playing);
-    if (playing && manifest.companion?.cues?.length) {
-      manifest.companion.cues.forEach((cue, idx) => {
-        if (nowMs >= cue.at_ms && nowMs <= cue.at_ms + 300 && !triggeredCompanionCues.has(idx)) {
-          triggeredCompanionCues.add(idx);
-          if (typeof cue.open === 'boolean') setPanelOpen(cue.open);
-          if (cue.tab) companion.setTab(cue.tab);
-        }
-      });
-    }
+    syncCompanionCues(nowMs, isSeek);
     timeLabel.textContent = `${formatTimeMs(nowMs)} / ${formatTimeMs(manifest.duration_ms)}`;
 
     const chs = manifest.chapters ?? [];
@@ -953,6 +1011,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
 
   function tick(ts: number): void {
     if (!playing) return;
+    const prevElapsedMs = elapsedMs;
     if (lastTickTs > 0) {
       const delta = Math.min(100, ts - lastTickTs) * playbackRate;
       elapsedMs += delta;
@@ -963,27 +1022,40 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       const next = nextCutTimestamp(activeCutIntervals, elapsedMs);
       if (next.ended) {
         if (loop) {
+          const prevSeg = activeCutIntervals.find(seg => prevElapsedMs >= seg.startMs && prevElapsedMs < seg.endMs);
+          if (prevSeg) syncCompanionCues(prevSeg.endMs, false, true);
           elapsedMs = activeCutIntervals[0].startMs;
           rootStage?.resetInteractionPauses();
+          triggeredCompanionCues.clear();
+          lastCompanionPlayMs = undefined;
           syncAudio(elapsedMs, true);
         } else {
           elapsedMs = next.timeMs;
+          renderFrame(elapsedMs, false);
+          if (!playing) return;
           pause();
           emitParent('webvideo:ended', { elapsedMs: Math.round(elapsedMs) });
           return;
         }
       } else if (next.timeMs !== elapsedMs) {
+        const prevSeg = activeCutIntervals.find(seg => prevElapsedMs >= seg.startMs && prevElapsedMs < seg.endMs);
+        if (prevSeg) syncCompanionCues(prevSeg.endMs, false, true);
         elapsedMs = next.timeMs;
+        rootStage?.resetInteractionClock();
+        lastCompanionPlayMs = undefined;
         syncAudio(elapsedMs, true);
       }
     } else if (elapsedMs >= manifest.duration_ms) {
       if (loop) {
         elapsedMs = 0;
         rootStage?.resetInteractionPauses();
+        triggeredCompanionCues.clear();
+        lastCompanionPlayMs = undefined;
         syncAudio(0, true);
       } else {
         elapsedMs = manifest.duration_ms;
         renderFrame(elapsedMs, false);
+        if (!playing) return;
         pause();
         emitParent('webvideo:ended', { elapsedMs: Math.round(elapsedMs) });
         return;
@@ -992,6 +1064,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
 
     syncAudio(elapsedMs, false);
     renderFrame(elapsedMs, false);
+    if (!playing) return;
     rafId = requestAnimationFrame(tick);
   }
 
@@ -1001,6 +1074,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       rootStage?.resetInteractionPauses();
       triggeredCompanionCues.clear();
     }
+    lastCompanionPlayMs = undefined;
     playing = true;
     posterImg.hidden = true;
     heroBtn.hidden = true;
@@ -1018,6 +1092,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
 
   function pause(): void {
     playing = false;
+    lastCompanionPlayMs = undefined;
     playBtn.classList.remove('alt');
     playBtn.setAttribute('aria-label', 'Play');
     cancelAnimationFrame(rafId);
@@ -1032,6 +1107,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     elapsedMs = clamp(ms, 0, manifest.duration_ms);
     rootStage?.resetInteractionPauses();
     triggeredCompanionCues.clear();
+    lastCompanionPlayMs = undefined;
     if (playing) syncAudio(elapsedMs, true);
     renderFrame(elapsedMs, true);
     emitState(playing ? 'playing' : 'paused');
