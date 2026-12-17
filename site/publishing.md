@@ -1,0 +1,117 @@
+---
+title: Packaging & Static Hosting
+description: Optionally optimize a valid WebVideo bundle with standard web tools, decide whether to include player.js, and deploy to any static HTTP host or CDN.
+---
+
+# Packaging & static hosting
+
+Choose the URL you want to share before uploading anything. A **folder URL** needs a player page. A **manifest URL** needs a player somewhere else. Both use the same timeline and assets.
+
+## Should you include the player?
+
+### Share a playable page
+
+For a link that opens directly in a browser, save [player.js](/player/v1/player.js) and the `index.html` below beside the manifest. You can also copy both files from `packages/player/` in the [repository](https://github.com/bitbeamer/webvideo/tree/main/packages/player). If you [installed the player with npm](/player-api#install-with-npm), copy both files from `node_modules/@webvideo/player/`. With these two optional files, the [quick start bundle](/start) looks like this.
+
+```text
+my-video/
+  index.html
+  player.js
+  webvideo.json
+  title.svg
+```
+
+Upload this directory and share `https://example.com/my-video/`. An [iframe](/embed) can load the same page. Hosting all dependencies together avoids cross-origin requests. To customize the title or metadata, edit the copied shell or use this minimal `index.html` with [player.js](/player/v1/player.js).
+
+```html
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My WebVideo</title>
+<link rel="icon" href="data:,">
+<div id="webvideo-root" data-aspect="16 / 9"></div>
+<script type="module" src="./player.js"></script>
+</html>
+```
+
+To test the standalone page before uploading, run this command from the parent of `my-video` and open `http://127.0.0.1:8080/`.
+
+```sh
+npx http-server ./my-video -a 127.0.0.1 -p 8080 -c-1
+```
+
+### Share a manifest
+
+For multiple videos on one shared player, upload each manifest and its assets without `index.html` or `player.js`. Give viewers a [hosted player link](/player#hosted-web-player) or set [`player-src` on the custom element](/embed#use-a-shared-player). A raw JSON link opens the manifest itself.
+
+## Collect the files
+
+Include every referenced file, including posters, thumbnails, frame sequences, masks, fonts, captions, localized manifests and the scripts and styles used by HTML views. Keep relative paths intact. For [nested compositions](/layers#nested-kind-webvideo-compositions), also publish the child bundles at the expected URLs. Uploading only `nested/` breaks references such as `../dive/webvideo.json`.
+
+## Static hosting
+
+Upload the packaged folder to any static HTTPS host or CDN—Amazon S3 + CloudFront, Cloudflare Pages, GitHub Pages, Netlify, nginx, or an internal web server. No media streaming server is required.
+
+- Serve `webvideo.json` and all relative assets from the same directory tree.
+- Set standard MIME types (`application/json` for `.json`, `text/javascript` for `.js`, `image/svg+xml` for `.svg`, `text/vtt` for `.vtt`, `audio/mpeg` / `audio/mp4` for audio, `video/mp4` / `video/webm` for video).
+- Enable HTTP `Range` (`206 Partial Content`) support on your host/CDN so embedded `video` and audio layers seek smoothly.
+- Use long-lived immutable cache headers on versioned assets and short lifetimes (`max-age=60` or `no-cache`) on `webvideo.json` and `index.html`.
+
+## Cross-origin playback (CORS)
+
+Compare the origin of the **player page** with the origin serving the manifest and assets. A parent page on another domain can frame a standalone player that reads its own files without CORS. If the player itself reads files across origins, configure the public file host to return this header on the manifest and assets.
+
+```http
+Access-Control-Allow-Origin: *
+```
+
+For private or intranet bundles, restrict the header to the specific player origin instead of `*`.
+
+## Verify the upload
+
+1. Open the published folder URL or shared player link in a fresh tab. The preview CLI supplies its own page, so local playback alone cannot verify the upload.
+2. Check the browser’s Network panel for missing files, incorrect content types and blocked cross-origin requests. If the frame is blank, check the [embedding policy](/embed#origins-content-security-policy-csp).
+3. Play and seek across a transition. Test each cut, language, caption track and nested scene you included.
+
+## Optional optimization before publishing
+
+Because a WebVideo is pure browser-native files rather than a proprietary media container, everyday web build and compression tools work directly on your bundle:
+
+- **Bundle HTML views locally**: Use Vite, esbuild, Rollup, or Rolldown to bundle scripts, stylesheets, and libraries (such as Three.js or D3) directly inside each `views/<name>/` subfolder so the video runs with zero external CDN requests.
+- **Compress media assets**: Use SVGO for `.svg`, WebP or AVIF for raster `image` layers, AAC (`.m4a`) or MP3 for audio, and H.264/WebM for `video` clips to keep initial loads fast on mobile.
+
+## Poster & social link previews
+
+Merge these fields into your manifest and include the image in the upload.
+
+```json
+{
+  "version": 1,
+  "title": "2,400 Drone Show",
+  "description": "Interactive Three.js WebVideo synchronized on one master clock.",
+  "poster": "poster.jpg"
+}
+```
+
+`@webvideo/player` displays `poster` behind the Play button before first playback (unless deep-linked with `?t=`, `?chapter=`, or `?autoplay=1`).
+
+For social crawlers that skip JavaScript, include static Open Graph and Twitter Card tags in your standalone `index.html` pointing to the same absolute `poster.jpg` URL:
+
+```html
+<meta name="description" content="Interactive Three.js WebVideo synchronized on one master clock.">
+<link rel="canonical" href="https://example.com/my-video/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="2,400 Drone Show">
+<meta property="og:description" content="Interactive Three.js WebVideo synchronized on one master clock.">
+<meta property="og:url" content="https://example.com/my-video/">
+<meta property="og:image" content="https://example.com/my-video/poster.jpg">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="720">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="2,400 Drone Show">
+<meta name="twitter:description" content="Interactive Three.js WebVideo synchronized on one master clock.">
+<meta name="twitter:image" content="https://example.com/my-video/poster.jpg">
+```
+
+When generating static player pages from Node.js or build scripts, you can also call `buildWebVideoPlayerHtml(title, viewport, { description, canonicalUrl, posterUrl, playerScriptUrl })` from `@webvideo/player/html` to emit a dark/light-aware HTML shell with `description`, `canonical`, `og:description`, `og:url`, and `og:image` tags pre-wired.

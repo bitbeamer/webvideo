@@ -1,46 +1,54 @@
 ---
-title: Embedding Guide
-description: Embed WebVideo presentations with a zero-script iframe or the webvideo-player custom element, and self-host the standalone player beside your assets.
+title: Embedding & Docs Frameworks
+description: Embed WebVideo presentations with a zero-script iframe or the webvideo-player custom element, self-host player.js beside your assets, and integrate with VitePress, Mintlify, Docusaurus, Astro, and GitHub Pages.
 ---
 
-# Embed a WebVideo
+# Embedding & docs frameworks
 
-Use a frame for playback with no host script. Use the [custom element](/player) when the host needs playback controls or events.
+## Embed a player page
+
+Point an `<iframe>` at a [published player page](/publishing#share-a-playable-page). The host page needs no script. Use the folder or `index.html` URL here. A manifest URL would display JSON.
 
 ```html
-<iframe src="https://webvideo.dev/examples/dive/?embed=1"
-  title="Beneath the Surface"
+<iframe src="https://webvideo.dev/examples/drones/?embed=1"
+  title="2,400 Drone Show"
   style="width:100%;aspect-ratio:16/9;border:0"
   loading="lazy" allow="autoplay; fullscreen; clipboard-write"
   allowfullscreen></iframe>
 ```
 
-## Self-hosting
+Appending `?embed=1` optimizes the player chrome for embedded frames. For programmatic control (`play()`, `seek(ms)`, `setCut()`, `webvideo:interaction` events), use `<webvideo-player>`—see [Player API](/player-api).
 
-Place [player.js](/player/v1/player.js) beside `webvideo.json` and save the following as `index.html` in the same directory. Serve modules with a JavaScript MIME type. Keep every asset on the server for disconnected use. A compiler with an `--offline` export option can package the player with the video.
+## Use a shared player
+
+Use `<webvideo-player>` for JavaScript control or events. By default, even when `src` names a manifest, the element opens the sibling `index.html`. If your bundle contains only data and assets, set `player-src` to a player page that accepts `?url=`.
 
 ```html
-<!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>From point to triangle</title>
-<div id="webvideo-root" data-aspect="16 / 9"></div>
-<script type="module" src="./player.js"></script>
-</html>
+<script type="module" src="https://webvideo.dev/player/v1/embed.js"></script>
+<webvideo-player
+  player-src="https://webvideo.dev/play/"
+  src="https://webvideo.dev/examples/dive/webvideo.json"
+  title="Beneath the Surface">
+</webvideo-player>
 ```
 
-Serve the directory over HTTP, including on localhost. To register the custom element locally, also serve [embed.js](/player/v1/embed.js) from the embedding site.
+Replace `src` with your public HTTPS manifest URL and [enable cross-origin reads](/publishing#cross-origin-playback-cors) when required. For your own shared player, serve the package’s `index.html` and `player.js` together under `/player/` and use `player-src="/player/index.html"`.
 
-### Origins and content security policy
+## Self-hosting `player.js` and `embed.js`
 
-- Allow the player origin in the host's `frame-src`. If using the element, allow the module origin in `script-src`. A self-hosted module works with `script-src 'self'`.
-- The player page must permit the host in `frame-ancestors`. Allow its inline styles and the necessary image, font, media, frame and fetch origins. Include `blob:` for resources loaded through object URLs.
-- The default frame loads the video’s own page. With `player-src="https://webvideo.dev/play/"` the video host must allow cross-origin reads by that page. Allow the manifest and all referenced files. Remote SVGs lose embedded HTML, so use SVG text for portable labels. Serve the player beside the video to retain HTML labels.
+To host a self-contained WebVideo with zero external requests, include `player.js` and a sibling `index.html` beside `webvideo.json` (see [Should you include the player?](/publishing#should-you-include-the-player)). To register `<webvideo-player>` from your own origin as well, serve [`embed.js`](/player/v1/embed.js) alongside your site scripts.
+
+*(Note: To compose one WebVideo inside another WebVideo on a single synchronized master clock rather than embedding a separate player frame, use a [`kind: "webvideo"` visual layer](/layers#nested-kind-webvideo-compositions).)*
+
+### Origins & Content Security Policy (CSP)
+
+- **Host page**: Allow the player origin in `frame-src`. When loading `<webvideo-player>` via `embed.js`, allow its script origin in `script-src` (self-hosting works with `script-src 'self'`).
+- **Player page**: Allow the embedding site in `frame-ancestors`, permit inline styles for dynamic layer transforms, and allow image, font, media, frame, and fetch origins (plus `blob:` if loading object URLs).
+- **Cross-origin manifests**: When using a shared player page (`player-src="https://webvideo.dev/play/"`), the asset host must enable CORS (`Access-Control-Allow-Origin`) on `webvideo.json` and all referenced media, SVG, and font files.
 
 ## VitePress
 
-In the [VitePress configuration](https://vitepress.dev/guide/using-vue), register the browser module and tell Vue to preserve the tag. Then insert the element from the [player example](/player) in Markdown.
+In your [VitePress config](https://vitepress.dev/guide/using-vue), load `embed.js` and mark `webvideo-player` as a custom element so Vue passes it straight to the browser:
 
 ```ts
 export default {
@@ -53,23 +61,25 @@ export default {
 }
 ```
 
+Then drop `<webvideo-player src="..." />` directly into any Markdown page.
+
 ## Mintlify
 
-Place the following JSX in an MDX page. In [Mintlify](https://www.mintlify.com/docs/components/frames), wrap it in `<Frame>` to include a caption.
+Place the `<iframe>` JSX snippet in any MDX page (optionally wrapped in Mintlify's `<Frame>` for a caption):
 
 ```jsx
 <iframe
-  src="https://webvideo.dev/examples/dive/?embed=1"
-  title="Beneath the Surface"
+  src="https://webvideo.dev/examples/drones/?embed=1"
+  title="2,400 Drone Show"
   style={{ width: '100%', aspectRatio: '16 / 9', border: 0 }}
   allow="autoplay; fullscreen; clipboard-write"
   allowFullScreen
 />
 ```
 
-## Docusaurus and Fumadocs
+## Docusaurus & Fumadocs
 
-In [Docusaurus](https://docusaurus.io/docs/markdown-features/react) or [Fumadocs](https://fumadocs.dev/docs/mdx), paste the JSX above into an MDX page. To reuse it, export a React component from `Video.jsx` that returns the frame, then import it in MDX.
+In [Docusaurus](https://docusaurus.io/docs/markdown-features/react) or [Fumadocs](https://fumadocs.dev/docs/mdx), paste the JSX `<iframe>` above directly into MDX, or wrap it in a reusable `Video.jsx` component:
 
 ```mdx
 import Video from './Video.jsx'
@@ -77,37 +87,15 @@ import Video from './Video.jsx'
 <Video />
 ```
 
-## Astro and Starlight
+## Astro & Starlight
 
-Use an [Astro component](https://docs.astro.build/en/guides/client-side-scripts/) to load the remote script unchanged. Import the component in a Starlight MDX page.
+Load `embed.js` in an [Astro component](https://docs.astro.build/en/guides/client-side-scripts/) and render `<webvideo-player>` directly in Astro or Starlight MDX pages:
 
 ```astro
 <script is:inline type="module" src="https://webvideo.dev/player/v1/embed.js"></script>
-<webvideo-player src="https://webvideo.dev/examples/dive/" title="Beneath the Surface"></webvideo-player>
+<webvideo-player src="https://webvideo.dev/examples/drones/" title="2,400 Drone Show"></webvideo-player>
 ```
 
 ## GitHub Pages
 
-Copy the video directory into the [published site](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages) under `video/`. In the project’s root HTML file use the first frame with `src="./video/index.html?embed=1"`. The relative path preserves the repository prefix.
-
-## Nest a WebVideo inside another WebVideo
-
-To compose one WebVideo inside another on a single synchronized master clock (with shared scrubbing, pause, playback rate, and Web Audio ducking), add a `kind: "webvideo"` layer directly in `webvideo.json` instead of embedding an independent `<webvideo-player>` iframe:
-
-```json
-{
-  "id": "inset",
-  "kind": "webvideo",
-  "src": "../totality/webvideo.json",
-  "muted": true,
-  "soundtrack": false,
-  "start_ms": 1200,
-  "end_ms": 16000,
-  "box": { "x": 0.67, "y": 0.16, "width": 0.29, "height": 0.29 },
-  "segments": [
-    { "start_ms": 1200, "end_ms": 9000, "trim_start_ms": 12600, "rate": 1.25 }
-  ]
-}
-```
-
-See the [Nested Composition example](/examples#nested-composition) and [Format specification](/spec#visual-primitives) for `cut`, `lang`, audio mixing, and nesting rules.
+Copy your self-hosted bundle folder (including `player.js` and `index.html`) into your published repository (for example under `videos/demo/`) and embed `./videos/demo/index.html?embed=1` or link directly to `https://<user>.github.io/<repo>/videos/demo/`. Add a `.nojekyll` file at the repository root so underscore or dot paths are served untouched.

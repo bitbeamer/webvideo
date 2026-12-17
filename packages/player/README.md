@@ -14,7 +14,9 @@
 
 ## Embedding with `<webvideo-player>`
 
-Import the package once in your application bundle, or load `embed.js` directly as an ES module:
+If `npm view @webvideo/player version` returns a version, use `npm install @webvideo/player`. Otherwise install from the checkout or load the hosted module.
+
+From an app beside the WebVideo checkout, run `npm install ../webvideo/packages/player`. Import the package once in your application bundle. You can also load `embed.js` directly as an ES module.
 
 ```js
 import '@webvideo/player';
@@ -47,13 +49,15 @@ import '@webvideo/player';
 | `autoplay`, `muted`, `loop` | Boolean playback flags (`autoplay` typically requires `muted` under browser policies). |
 | `rate`, `volume` | Initial playback speed multiplier (`0.25..4`) and master volume (`0..1`). |
 | `captions` | `on` (`1`) or `off` (`0`). Defaults to `off`. |
-| `panel`, `tab` | `open` or `closed`, and initial Companion tab (`all`, `chapters`, `code`, `links`). |
+| `panel`, `tab`, `transcript` | `open` or `closed`, and initial Companion tab (`all`, `chapters`, `code`, `links`). `transcript="open"` is a shorthand that opens the Companion panel. |
 | `theme`, `accent` | `dark` or `light` theme and hex accent color (updates live via `postMessage` without reloading). |
 | `background`, `controls` | `transparent` frame background, or `controls="hidden"` to hide the transport footer. |
 
+Style `<webvideo-player>`'s corner radius from host CSS with `--wv-radius` (default `12px`).
+
 ### Methods & State
 
-Wait for `webvideo:ready` before issuing imperative commands. Note that `seek(ms)` takes **milliseconds**:
+Commands called before `webvideo:ready` are queued automatically and flushed once the player reaches `ready` (unless changing a frame-reloading attribute resets the frame); listen for `webvideo:ready` when you want to read initial `player.state` first. Note that `seek(ms)` takes **milliseconds**:
 
 ```js
 const player = document.querySelector('webvideo-player');
@@ -91,18 +95,36 @@ Place `player.js` and `index.html` beside `webvideo.json` and serve the folder o
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>My WebVideo</title>
+<link rel="icon" href="data:,">
 <div id="webvideo-root" data-aspect="16 / 9"></div>
 <script type="module" src="./player.js"></script>
 </html>
 ```
 
-When hosting a single shared player page separately from your video directories (`player-src="/player/index.html"`), enable CORS (`Access-Control-Allow-Origin`) on the manifest and all referenced media/SVG/font files.
+When a shared player page reads manifests from a different origin (`player-src="/player/index.html"`), enable CORS (`Access-Control-Allow-Origin`) on the manifest and all referenced media/SVG/font files. You can also generate a complete standalone HTML shell programmatically (including `description`, `canonicalUrl`, and `posterUrl` Open Graph tags) with `buildWebVideoPlayerHtml(title, viewport, options)` from `@webvideo/player/html`.
+
+## Playback URL Parameters
+
+Append query parameters to any reference player page (for example `index.html?chapter=link&panel=1&tab=code`):
+
+| Parameter | Meaning |
+| --- | --- |
+| `url` | Manifest URL to load when using a standalone launcher page (`/play/?url=...`). |
+| `chapter` | Jump to a chapter by ID (or a visual layer ID when chapters are absent). |
+| `t` | Start timestamp in **seconds**. Takes precedence over `chapter`; if `t` falls in the same whole second as the selected chapter start, playback begins at `Math.max(chapter.start_ms, t * 1000)`. |
+| `lang`, `cut` | Select a localized manifest (`locales[].lang`) or named cut (`cuts[].id`). |
+| `panel`, `tab` | Open (`1`) or close (`0`) the Companion panel, and pick `all`, `chapters`, `code`, or `links`. |
+| `captions` | Show (`1`) or hide (`0`) captions. |
+| `autoplay`, `muted`, `loop` | Set to `1` to request autoplay, start muted, or loop. |
+| `rate`, `volume` | Initial playback speed (`0.25..4`) and volume (`0..1`). |
+| `theme`, `accent` | `dark` or `light` theme and 6-digit hex accent color. |
+| `background`, `controls`, `embed` | `transparent` stage backdrop, `controls=hidden`, or `embed=1` for embedded frame chrome. |
 
 ## Reference Player UI & Controls
 
 The reference player (`player.js`) implements a complete interactive viewing interface around the WebVideo 1.0 timeline:
 
-- **Stage & Hero Overlay** — Preserves the manifest `viewport` aspect ratio, displays the video title and capability summary before playback, toggles play/pause on click (while passing pointer interaction into `interactive_on_pause` HTML views when paused), and holds the final visual frame when playback finishes.
+- **Stage, Poster & Hero Overlay** — Preserves the manifest `viewport` aspect ratio, renders `manifest.poster` (when present and not deep-linked via `?t=`, `?chapter=`, or `?autoplay=1`) plus the video title and capability summary before first playback, toggles play/pause on click (while passing pointer interaction into `interactive_on_pause` HTML views when paused), and holds the final visual frame when playback finishes.
 - **Segmented Chapter Scrubber** — Proportional chapter segments with hover/drag timestamp tooltips and static chapter thumbnail previews (`chapters[].thumbnail` or automatic `image`/`svg` fallback).
 - **Resizable Companion Panel** — Draggable and keyboard-resizable side panel (responsive portrait drawer on narrow screens) with four tabs:
   - **Transcript** — Word-timed follow-along highlighting with auto-scroll, manual-scroll pause + `↓ Follow narrator` button, click-any-word seeking, and cross-resource search (`/`).

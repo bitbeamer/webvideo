@@ -1,0 +1,125 @@
+---
+title: Bundle & webvideo.json
+description: Understand the folder anatomy of a WebVideo bundle, every top-level field in webvideo.json, the deterministic master clock, and normalized stage vs. frame coordinate spaces.
+---
+
+# Bundle & `webvideo.json`
+
+A WebVideo bundle is a folder with a JSON timeline and its assets. You can write the manifest by hand or generate it with any tool that follows the [specification](/spec). The reference player and CLI are optional. Start with the [quick start](/start) for a working bundle.
+
+## Directory anatomy
+
+```text
+my-video/
+  webvideo.json             # Primary timeline manifest (required)
+  webvideo.de.json          # Optional localized manifest sharing assets/
+  poster.jpg                # Optional 1280×720 preview frame
+  assets/
+    backdrop.mp4
+    diagram.svg
+    bed.m4a
+    narration-01.m4a
+    captions.vtt
+  views/
+    console/index.html      # Optional isolated HTML view subfolder
+```
+
+### Path resolution & containment
+
+- Every relative path in `webvideo.json` resolves against the directory containing the active manifest.
+- Asset paths (`visuals[].src` for ordinary media, `frames[].src`, `mask.src`, `audio[].src`, `soundtrack.src`, `captions[].vtt`, `poster`, `chapters[].thumbnail`, `fonts`, `locales[].src`, `files[].path`) stay inside the bundle directory.
+- Give each `kind: "html"` application its own subfolder under `views/` (for example `views/console/index.html`) so its relative scripts, stylesheets, and fonts remain isolated.
+- External URLs are used only for reference `links[]`, stage `interactions[]`, and sibling or cross-origin `kind: "webvideo"` sub-compositions.
+
+## Master clock & determinism
+
+Every `start_ms`, `end_ms`, and `at_ms` timestamp across visuals, audio, camera moves, effects, chapters, and interactions shares **one master clock** measured in milliseconds from `0`:
+
+- **Half-open intervals `[start_ms, end_ms)`** — A layer, clip, or effect is active when `start_ms <= t < end_ms`. At `t === duration_ms`, players hold the final visual frame so the video never flashes blank when playback finishes.
+- **Deterministic seeking** — Scrubbing or jumping to any millisecond `t` must reconstruct the exact visual, camera, effect, and audio state at `t` without depending on prior playback history. Animated [HTML views](/html-views) compute motion purely from `elapsedMs` rather than wall-clock timers.
+
+## Normalized coordinates & spaces
+
+The visible viewport runs from `(0, 0)` at the top left to `(1, 1)` at the bottom right. A box can extend off screen. Its `x` and `y` can range from `-1` to `2`, and its width and height must be positive and at most `2`.
+
+- **`space: "stage"`** *(default)* — Moves and scales with scheduled `camera[]` pans and zooms.
+- **`space: "frame"`** — Stays pinned to the player frame (for HUD overlays, titles, corner watermarks, and picture-in-picture insets).
+
+## Top-level `webvideo.json` map
+
+Only `version`, `viewport`, `duration_ms` and `visuals` are required. This field map shows where optional features belong. Replace the empty `visuals` array with [timed layers](/layers) to display content.
+
+```json
+{
+  "version": 1,
+  "title": "Architecture Tour",
+  "description": "Interactive 30-second system walkthrough.",
+  "lang": "en",
+  "poster": "poster.jpg",
+  "background": "#0b0f19",
+  "accent": "#60a5fa",
+  "viewport": { "width": 1280, "height": 720 },
+  "duration_ms": 30000,
+  "visuals": [],
+  "audio": [],
+  "soundtrack": { "src": "assets/bed.m4a", "duration_ms": 30000 },
+  "captions": [],
+  "camera": [],
+  "effects": [],
+  "chapters": [],
+  "cuts": [],
+  "interactions": [],
+  "companion": { "cues": [] },
+  "locales": [],
+  "files": []
+}
+```
+
+| Field | Required | Purpose |
+| --- | --- | --- |
+| `version` | **Yes** | Always `1` for WebVideo 1.0 manifests. |
+| `viewport` | **Yes** | Logical stage dimensions in CSS pixels (`width`: even integer `640..3840`, `height`: even integer `360..2160`). Preserves aspect ratio at any display size. |
+| `duration_ms` | **Yes** | Total timeline length in milliseconds (`> 0`). |
+| `visuals[]` | **Yes** | Visual layers (`html`, `svg`, `image`, `video`, `webvideo`) ordered by `start_ms`, then ascending `z`. See [Visual layers & compositing](/layers). |
+| `title`, `description` | No | Human-readable title and summary shown on the hero screen and used for social card generators. |
+| `lang` | No | BCP-47 language tag of this manifest (such as `"en"` or `"de"`). |
+| `poster` | No | Relative path to a preview image displayed before first playback and used for [social link previews](/publishing#poster-social-link-previews). |
+| `background`, `accent` | No | Stage backdrop hex color (default `#0b0f19`) and UI accent hex color. |
+| `audio[]` | No | Discrete `"speech"` and `"sfx"` clips with fades, keyframed `gain[]`, and stereo `pan`. See [Audio, ducking & captions](/audio). |
+| `soundtrack` | No | Background music bed with automatic speech-triggered `ducking`. |
+| `captions[]` | No | [Subtitle tracks](/audio#multi-track-captions-captions) with inline `cues[]` for the reference player. |
+| `camera[]` | No | Smooth stage pans and zooms across `space: "stage"` layers. See [Camera, effects & interactions](/effects). |
+| `effects[]` | No | Seven vector attention overlays (`highlight`, `underline`, `spotlight`, `laser`, `arrow`, `stamp`, `cursor`). |
+| `chapters[]` | No | [Navigable timeline segments](/navigation) with `thumbnail`, word-timed `transcript[]`, copyable `snippets[]`, and `links[]`. |
+| `cuts[]` | No | Named subsets of `chapters[]` (such as a 30-second highlights cut) sharing the same manifest. |
+| `interactions[]` | No | Timed clickable `cta`, `hotspot`, and branching `choice` overlays with optional auto-pause. |
+| `companion` | No | Default Companion panel `open`/`tab` state and timed `cues[]` (`{ at_ms, open?, tab? }`). |
+| `locales[]` | No | Sibling localized manifests (`webvideo.<lang>.json`) sharing neutral `assets/`. |
+| `generated_at`, `fonts`, `files[]` | No | ISO-8601 build timestamp, relative font manifest path, and `{ path, bytes?, sha256? }` integrity inventory. |
+
+## Validating your package
+
+Validate `webvideo.json` against the canonical [WebVideo 1.0 JSON Schema](/schemas/webvideo.v1.json) (also bundled as `@webvideo/player/schema.json`) before publishing. From the parent of `my-video`, run a Draft-07 validator. Repeat for each localized manifest.
+
+```sh
+curl -fL https://webvideo.dev/schemas/webvideo.v1.json -o webvideo.v1.json
+npx ajv-cli validate --spec=draft7 -s webvideo.v1.json -d ./my-video/webvideo.json
+```
+
+For a build script, keep the downloaded schema, install `ajv` and use this code in a Node.js `.mjs` file.
+
+```js
+import fs from 'node:fs'
+import Ajv from 'ajv'
+
+const schema = JSON.parse(fs.readFileSync('webvideo.v1.json', 'utf8'))
+const manifest = JSON.parse(fs.readFileSync('./my-video/webvideo.json', 'utf8'))
+const validate = new Ajv({ allErrors: true, strict: false }).compile(schema)
+if (!validate(manifest)) throw new Error(JSON.stringify(validate.errors, null, 2))
+```
+
+The `isWebVideoManifest` helper performs a basic runtime check. Use the full schema to catch unknown fields and malformed effect payloads. Check that IDs are unique within each collection, references resolve and each interval starts before it ends.
+
+Schema validation checks structure. It cannot detect missing assets, broken chapter references or unavailable servers. Check the [published files](/publishing#verify-the-upload) separately. For an example of checking local paths in a build, see [validateManifestAndAssets](https://github.com/bitbeamer/webvideo/blob/main/site/generate.mjs).
+
+An optional `files[]` inventory lists each relative `path` with optional `bytes` and `sha256`. Your own build or offline cache can use these values to check downloads. Regenerate them after optimizing files.

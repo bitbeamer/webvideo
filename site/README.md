@@ -11,7 +11,7 @@ Running `npm run site:build` from the repository root executes [`build.mjs`](bui
    - `/schemas/webvideo.v1.json` from [`../schemas/`](../schemas/)
    - `site/spec.md` (gitignored) from [`../SPEC.md`](../SPEC.md) with rewritten `/schemas/` and `/examples/` links
    - `/play/` standalone web launcher shell (`launch.js`, `shell.css`)
-   - `/examples/*` — copies every bundle from [`../examples/`](../examples/) (`basic`, `dive`, `totality`, `after-hours`, `above-the-ridge`, `interactive-tour`), writes its hosted `index.html` player shell, and validates **every** `webvideo*.json` manifest and referenced asset file against `schemas/webvideo.v1.json` using Ajv.
+   - `/examples/*` — copies every bundle from [`../examples/`](../examples/) (`drones`, `dive`, `totality`, `after-hours`, `above-the-ridge`, `interactive-tour`, `nested`, `basic`), writes its hosted `index.html` player shell with Open Graph/Twitter meta tags, and validates **every** `webvideo*.json` manifest and referenced asset file against `schemas/webvideo.v1.json` using Ajv.
 2. **Builds the VitePress site** into `site/.vitepress/dist/`.
 3. **Verifies content hygiene** across all emitted `.html` files so `webvideo.dev` remains cleanly categorized under standard `Information Technology` enterprise web filters.
 
@@ -34,8 +34,9 @@ npm --prefix site run preview -- --host 0.0.0.0 --port 4173
 
 ## Key Source Files
 
-- [`index.md`](index.md) — Landing page featuring *Beneath the Surface* (`examples/dive`).
+- [`index.md`](index.md) — Landing page featuring *2,400 Drone Show* (`examples/drones`).
+- [`start.md`](start.md) — **Quick start** for creating, previewing, validating and publishing an interactive video.
 - [`examples.md`](examples.md) — Curated live reference examples embedded with `<webvideo-player>` alongside live manifest JSON inspection ([`.vitepress/theme/Example.vue`](.vitepress/theme/Example.vue)).
-- [`player.md`](player.md) — `<webvideo-player>` Custom Element API reference.
-- [`embed.md`](embed.md) — Self-hosting, CSP, and framework integration guides (VitePress, Mintlify, Docusaurus, Fumadocs, Astro/Starlight, GitHub Pages).
-- [`cli.md`](cli.md) — `@webvideo/play` command-line launcher guide.
+- [`format.md`](format.md), [`layers.md`](layers.md), [`audio.md`](audio.md), [`navigation.md`](navigation.md), [`effects.md`](effects.md), [`html-views.md`](html-views.md) — **Author** guides covering bundle structure, `webvideo.json`, layers, audio, chapters, cuts, localization, effects, interactions, Companion cues, and the HTML `postMessage` bridge.
+- [`publishing.md`](publishing.md), [`embed.md`](embed.md) — **Publish** guides covering static hosting, CORS, `poster` & social preview cards, CSP, and docs framework integrations.
+- [`player.md`](player.md), [`player-api.md`](player-api.md), [`cli.md`](cli.md) — **Play** guides covering all playback options, the reference player UI & keyboard shortcuts, playback URL parameters, `<webvideo-player>` API, and `@webvideo/play` CLI launcher.

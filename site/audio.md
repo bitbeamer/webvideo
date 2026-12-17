@@ -54,11 +54,11 @@ Configure a looping background bed with optional speech-triggered ducking:
 }
 ```
 
-Whenever any `kind: "speech"` clip (including unmuted speech inside nested `kind: "webvideo"` layers) is active, the soundtrack smoothly attenuates to `ducking.gain` over `attack_ms` and recovers over `release_ms`. Viewers also get an independent music mixer (`♫`) in the player bar.
+The music begins to fade `attack_ms` before speech starts and returns to its regular level over `release_ms` after speech ends. The reference player includes local speech even at zero volume. It excludes muted child segments and zero-volume child speech. Viewers also get an independent music mixer (`♫`) in the player bar.
 
 ## Multi-track captions (`captions[]`)
 
-Provide one or more subtitle tracks in `captions[]` with inline `cues[]` and/or a `.vtt` file:
+Use inline `cues[]` for each language in the reference player. The format also accepts a `vtt` file path, but the reference player reads only the inline cues. A [chapter transcript](/navigation) supplies searchable text in the Companion independently of captions.
 
 ```json
 "captions": [
@@ -66,7 +66,6 @@ Provide one or more subtitle tracks in `captions[]` with inline `cues[]` and/or 
     "lang": "en",
     "label": "English",
     "default": true,
-    "vtt": "assets/captions.vtt",
     "cues": [
       { "index": 1, "start_ms": 470, "end_ms": 3200, "text": "This is WebVideo." }
     ]

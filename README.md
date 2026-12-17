@@ -48,7 +48,7 @@ This repository houses four distinct parts: the **format specification**, **self
 
 WebVideo 1.0 is tool-agnostic: any authoring tool, compiler, or hand-written script can produce a conforming bundle, and any conforming player can play it.
 
-- **[`SPEC.md`](SPEC.md)** — Canonical WebVideo 1.0 specification: directory layout, master clock (`[start_ms, end_ms)`), normalized geometry (`stage` vs. `frame` space), visual primitives (`html`, `svg`, `image`, `video`, and nested `webvideo` compositions), the framework-neutral `postMessage` HTML view bridge, Web Audio + soundtrack ducking, vector camera & seven attention effects, chapters, cuts, stage interactions, localization, and playback URL parameters.
+- **[`SPEC.md`](SPEC.md)** — Canonical, player-agnostic WebVideo 1.0 specification: directory layout, master clock (`[start_ms, end_ms)`), normalized geometry (`stage` vs. `frame` space), visual primitives (`html`, `svg`, `image`, `video`, and nested `webvideo` compositions), the framework-neutral `postMessage` HTML view bridge, Web Audio + soundtrack ducking, vector camera & seven attention effects, chapters, cuts, stage interactions, Companion cues, and localization.
 - **[`schemas/webvideo.v1.json`](schemas/webvideo.v1.json)** — Strict JSON Schema (`https://webvideo.dev/schemas/webvideo.v1.json`) for validating `webvideo.json` and `webvideo.<lang>.json` manifests.
 
 A WebVideo bundle directory and minimal `webvideo.json`:
@@ -100,10 +100,10 @@ TypeScript reference implementation of the WebVideo 1.0 runtime (`src/`), packag
 - **[`@webvideo/player`](packages/player/README.md)** (`packages/player/`) — Standalone browser player runtime (`player.js`), `<webvideo-player>` Custom Element (`embed.js`), embeddable HTML shell, bundled JSON Schema, and TypeScript contract/URL helpers. Covers the reference UI (segmented scrubber, Companion panel, soundtrack mixer, Cinema mode, keyboard shortcuts), embedding API, and self-hosting.
 - **[`@webvideo/play`](packages/play/README.md)** (`packages/play/`) — Zero-config Node.js CLI launcher that serves a local WebVideo folder or proxies a remote `webvideo.json` URL in the reference player.
 
-Play locally or embed in a page:
+The [CLI guide](https://webvideo.dev/cli.html) and [player guide](https://webvideo.dev/player-api.html) cover npm and local installation. Run the checked-in launcher from the repository root with Node.js 22 or later, or embed a hosted example in a page. See the [quick start](https://webvideo.dev/start.html) to author your own video.
 
 ```sh
-npx @webvideo/play ./examples/totality
+node packages/play/play.js ./examples/totality
 ```
 
 ```html
@@ -126,7 +126,8 @@ See **[`site/README.md`](site/README.md)** for building, validating, and preview
 Requires Node.js 22+:
 
 ```sh
-npm ci
+npm ci --ignore-scripts
+npm --prefix site ci --ignore-scripts
 npm run build        # Compile TypeScript (src/) and pack packages/player & packages/play
 npm test             # Run spec, schema, URL, motion, and boundary unit tests
 npm run site:build   # Generate showcase examples, validate manifests, and build site/

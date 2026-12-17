@@ -1,6 +1,6 @@
 ---
 title: Camera, Effects & Interactions
-description: Direct viewer focus with smooth camera-to-camera handoffs, seven vector attention effects, chapters, named cuts, stage interactions, and localized manifests.
+description: Direct viewer focus with smooth camera-to-camera handoffs, seven vector attention effects, stage interactions and Companion cues.
 ---
 
 # Camera, effects & interactions
@@ -9,7 +9,7 @@ WebVideo separates vector camera moves, vector attention overlays, and interacti
 
 ## Stage camera (`camera[]`)
 
-Camera moves pan and zoom all `space: "stage"` layers (leaving `space: "frame"` layers pinned):
+Camera moves pan and zoom all `space: "stage"` layers. Frame layers stay pinned. Use `target.box` for the reference player. A selector alone leaves the camera at full stage.
 
 ```json
 "camera": [
@@ -38,26 +38,55 @@ Each move eases in over `transition_ms` and holds until `end_ms`. When a camera 
 
 Seven built-in vector effects render on a DPR-scaled canvas without baking overlays into media:
 
-- **`highlight`** — Rounded translucent highlight box with optional `words[]` reveal schedule and `bottom_border`.
-- **`underline`** — Solid or dashed animated underline wipe with optional `words[]` schedule.
-- **`spotlight`** — Dimmed stage backdrop with one or more feathered `rounded-rect` or `ellipse` cutouts.
-- **`laser`** — Glowing pointer with comet trail along linear or Catmull-Rom `smooth` waypoints.
+- **`highlight`** — Use `bottom_border.height` for the border and `words[]` entries with `index`, `start_ms` and `end_ms` for word timing.
+- **`underline`** — Set `width` and choose `solid` or `dashed`. The same indexed word schedule controls the wipe.
+- **`spotlight`** — Supply `targets[]` even for a single cutout. Choose `rounded-rect` or `ellipse`.
+- **`laser`** — Set `points[]`, `radius`, `color` and `opacity`. The reference player divides travel time evenly between points and ignores `dwell_ms`.
 - **`arrow`** — Curved or straight directional arrow between normalized points or measured target anchors.
 - **`stamp`** — Animated callout badge (`fade` or `pop`) with optional icon (`check`, `cross`, `warning`, `star`, `info`, `arrow-right`) and label.
-- **`cursor`** — Timed pointer path (`samples[]`) with click ripple rings (`clicks[]`).
+- **`cursor`** — Each sample and click requires `at_ms`, `x` and `y`. Set `color` on the effect and optional `duration_ms` on each click.
+
+See the [complete seven-effect example](/spec#effect-conformance-example).
 
 Set `visual` on an effect to bind it to a specific layer's local `0..1` coordinates, `z`, `space`, and motion transform; omit `visual` for stage-wide coordinates.
 
-## Chapters, cuts & localization
-
-- **`chapters[]`**: Define navigable segments with optional `thumbnail`, word-timed `transcript[]`, copyable `snippets[]` (`code` or `terminal`), and reference `links[]` rendered in the Companion panel.
-- **`cuts[]`**: Define named subsets of `chapters[]` (e.g. a 30-second highlights cut) on the same manifest without duplicating assets.
-- **`locales[]`**: Link sibling localized manifests (`webvideo.de.json`, etc.) sharing neutral `assets/` while preserving active chapter position when switching languages.
-
 ## Stage interactions (`interactions[]`)
 
-Add clickable overlays timed to `[start_ms, end_ms]` with optional auto-pause (`pause: "start" | "end"`):
+Schedule a clickable overlay with `start_ms` and `end_ms`. Set `pause` to `"start"` or `"end"` to wait for input. See the [quick start](/start) for a working button.
 
 - **`cta`** — Action button (`resume`, `seek` to chapter or `at_ms`, or external `link`).
 - **`hotspot`** — Pulsing target marker positioned on stage or bound to a `visual`.
-- **`choice`** — Multi-branch prompt card letting viewers jump to different chapters, timestamps, or URLs.
+- **`choice`** — Multi-branch prompt card (`choices: [{ label, chapter?, at_ms?, url? }]`) letting viewers jump to different chapters, timestamps, or URLs.
+
+For the [two-chapter example](/examples#explore-webvideo), add this property to the manifest. Each choice targets a [chapter ID](/navigation). A hotspot or button uses `action` instead, for example `{ "type": "seek", "chapter": "link" }`.
+
+```json
+"interactions": [
+  {
+    "id": "next", "kind": "choice", "label": "Where next?",
+    "start_ms": 3000, "end_ms": 4500, "pause": "start",
+    "choices": [
+      { "label": "Replay", "chapter": "intro" },
+      { "label": "Show code", "chapter": "link" }
+    ]
+  }
+]
+```
+
+The format uses half-open intervals. The reference player also displays interactions at exactly `end_ms`, so avoid sharing an endpoint between two controls. For a required choice, prefer `pause: "start"` because an end pause can occur after the overlay disappears.
+
+## Companion panel cues (`companion`)
+
+Set initial Companion defaults or open/switch tabs automatically at key moments on the master clock:
+
+```json
+"companion": {
+  "open": false,
+  "tab": "all",
+  "cues": [
+    { "at_ms": 24550, "open": true, "tab": "links" }
+  ]
+}
+```
+
+A cue can change `open`, `tab` or both. Tabs are `all`, `chapters`, `code` and `links`. The reference player checks for a frame within 300 ms after the cue time. Fast playback can skip that window. Seeking clears the fired cues, while automatic looping retains them.
