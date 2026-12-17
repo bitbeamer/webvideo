@@ -26,6 +26,22 @@ console.log(playUrl.href)
 
 Use a public HTTPS URL without private tokens. The browser requests the files directly, so the asset host must [allow access from the player origin](/publishing#cross-origin-playback-cors).
 
+## Trust model and browser permissions
+
+Opening a WebVideo gives its publisher no more access than visiting the publisher’s site directly. Normal browser and embedding restrictions still apply.
+
+- **Ordinary browser baseline.** HTML views (`kind: "html"`), JavaScript, interactive controls, and requests to publisher services run under standard browser policies—including the same-origin policy, CORS, Content Security Policy, iframe restrictions, native browser permission prompts, and user-gesture requirements (such as audio playback and fullscreen).
+- **No WebVideo-specific gate.** Ordinary playback does not require a WebVideo confirmation dialog, publisher allowlist, or signature. Tighter viewer or host restrictions are optional rather than the default.
+- **Clear resource boundaries.** A manifest cannot grant itself access to another origin’s data or to host capabilities beyond what the browser and embedding page allow:
+
+| Party | Owns |
+| --- | --- |
+| **Publisher** | `webvideo.json`, localized `webvideo.<lang>.json`, media/SVG/image/font assets, `kind: "html"` views, and any publisher services those views call. |
+| **Player** | The player page and runtime (`player.js`), transport and Companion UI, master clock, and local viewer preferences (theme, accent, volume). |
+| **Embedding application** | The host page, its DOM, cookies/storage, and any `<iframe>` or `<webvideo-player>` policies it applies. |
+
+- **Same baseline everywhere.** This model applies across **hosted** (`/play/`), **standalone** (`index.html` + `player.js`), **embedded** (`<iframe>` and `<webvideo-player>`), **CLI** (`@webvideo/play`), **nested** (`kind: "webvideo"`), and **localized** (`locales[]`) playback. Switching languages or loading a nested video does not transfer player or host privileges to another publisher. When `@webvideo/play` proxies a remote URL, proxied HTML views run on the local preview server’s origin alongside the player without upstream CSP headers, so only proxy remote HTML you trust for local preview.
+
 ## Reference player UI
 
 Press Play to start. Drag the timeline to seek or hover over a chapter to preview its thumbnail. Pause to select text in HTML layers that allow interaction.

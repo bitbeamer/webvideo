@@ -107,6 +107,15 @@ Place `player.js` and `index.html` beside `webvideo.json` and serve the folder o
 
 When a shared player page reads manifests from a different origin (`player-src="/player/index.html"`), enable CORS (`Access-Control-Allow-Origin`) on the manifest and all referenced media/SVG/font files. You can also generate a complete standalone HTML shell programmatically (including `description`, `canonicalUrl`, and `posterUrl` Open Graph tags) with `buildWebVideoPlayerHtml(title, viewport, options)` from `@webvideo/player/html`.
 
+## Playback Defaults & Trust Model
+
+`@webvideo/player` uses normal browser permissions as its default playback baseline—opening a WebVideo gives its publisher no more access than visiting the publisher’s site directly:
+
+- `kind: "html"` views, JavaScript, interactive controls, and requests to publisher services run under ordinary browser policies, preserving native permission prompts and user-gesture requirements.
+- Ordinary playback requires no WebVideo-specific confirmation dialog, publisher allowlist, or signature.
+- The publisher owns the manifest, assets, and HTML views; the player owns the runtime and local UI preferences; the embedding application owns the host page. A manifest cannot grant itself access to another origin’s data or host capabilities.
+- These defaults apply across hosted (`?url=`), standalone, embedded (`<webvideo-player>`), nested (`kind: "webvideo"`), and localized (`locales[]`) playback. See [`README.md`](../../README.md#security--trust-model) and [`SPEC.md`](../../SPEC.md#security-and-browser-permissions) for the full trust model.
+
 ## Playback URL Parameters
 
 Append query parameters to any reference player page (for example `index.html?chapter=link&panel=1&tab=code`):
