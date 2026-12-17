@@ -29,3 +29,11 @@ Open the address printed in the terminal (query parameters such as `?chapter=...
 - **Byte-range streaming & remote proxy** — Local media files support HTTP `Range` (`206 Partial Content`) requests for instant MP4/WebM and audio scrubbing; remote URLs proxy manifest and relative asset requests through the local server so CORS restrictions do not block terminal previews.
 
 The proxy and local server are scoped to one directory. Serve a shared tree for [compositions that reference siblings](../../examples/nested/README.md).
+
+## Playback Defaults & Trust Model
+
+`@webvideo/play` follows WebVideo’s normal browser-permissions baseline, with one proxy-specific caveat for remote URLs:
+
+- Local and remote bundles—including `kind: "html"` views, JavaScript, nested `kind: "webvideo"` layers, and localized manifests—play under ordinary browser policies with native permission prompts and user-gesture requirements preserved, and no WebVideo-specific confirmation dialog, publisher allowlist, or signature.
+- Local serving and remote proxying stay scoped to the target video directory or bundle and do not grant a manifest access to unrelated local files.
+- **Remote proxy caveat**: When launching a remote URL, `@webvideo/play` serves the player and proxied assets from the same local preview origin and forwards only content and byte-range headers (not upstream CSP or other security headers). As a result, proxied remote `kind: "html"` views share the local player origin rather than running on the publisher’s origin. Only proxy remote bundles whose HTML you trust for local preview, or open them directly on the publisher’s origin (or via a hosted player) to preserve upstream origin and policy headers. See [`README.md`](../../README.md#security--trust-model) for the full trust model.

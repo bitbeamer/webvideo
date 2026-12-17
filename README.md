@@ -121,6 +121,21 @@ See **[`site/README.md`](site/README.md)** for building, validating, and preview
 
 ---
 
+## Security & Trust Model
+
+Opening a WebVideo gives its publisher no more access than visiting the publisher’s site directly. Normal browser and embedding restrictions remain in force.
+
+- **Normal browser permissions as the baseline**: HTML views (`kind: "html"`), JavaScript, interactive controls, and requests to publisher services run under ordinary browser policies (same-origin policy, CORS, CSP, iframe restrictions, native permission prompts, and user-gesture requirements).
+- **No WebVideo-specific gate**: Ordinary playback requires no WebVideo confirmation dialog, publisher allowlist, or signature. Optional tighter viewer or host controls are separate from this default baseline.
+- **Resource ownership**:
+  - **Publisher** owns the manifest (`webvideo.json` and localized `webvideo.<lang>.json`), media, captions, fonts, `html` views, and any publisher services those views contact.
+  - **Player** owns the playback runtime (`player.js`), launcher page, UI controls, master clock, and local viewer preferences (such as theme or volume).
+  - **Embedding application** owns the host page, its DOM, storage, credentials, and any `<iframe>` or `<webvideo-player>` integration policies.
+  - A manifest is declarative timeline data: it cannot grant itself access to another origin’s data or to player or host capabilities beyond ordinary browser rules and documented `postMessage` bridges.
+- **Consistent across playback modes**: This baseline applies across hosted (`/play/`), standalone (`index.html` + `player.js`), embedded (`<iframe>` / `<webvideo-player>`), CLI (`@webvideo/play`), nested (`kind: "webvideo"`), and localized (`locales[]`) playback. Note that when `@webvideo/play` proxies a remote URL, proxied HTML views run on the local preview server’s origin alongside the player without upstream CSP headers—see [`packages/play/README.md`](packages/play/README.md#playback-defaults--trust-model).
+
+---
+
 ## Development
 
 Requires Node.js 22+:

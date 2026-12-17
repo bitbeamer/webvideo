@@ -247,3 +247,11 @@ Save [the basic example’s SVG](examples/basic/assets/intro.svg) as `assets/int
 An interaction is visible only during its half-open interval `[start_ms, end_ms)`. A choice prefers a URL, then a chapter, then a timestamp. A choice without a destination resumes playback. A seek with both a chapter and a timestamp prefers the chapter. Use `pause: "start"` to pause at `start_ms` or `pause: "end"` to pause at `max(start_ms, end_ms - 1)` so the overlay remains visible and actionable even when a frame steps past `end_ms`.
 
 List Companion cues in chronological order. Each cue changes only the fields it supplies and fires in timeline order when continuous playback crosses `at_ms` (seeks and skipped cut intervals do not fire crossed cues; automatic loops and replays reset fired cues). A viewer’s manual changes persist until another cue or explicit control changes them.
+
+## Security and browser permissions
+
+Opening a WebVideo must give its publisher no more access than visiting the publisher’s site directly. Normal browser security policies—including the same-origin policy, CORS, Content Security Policy, iframe embedding restrictions, native permission prompts, and user-gesture requirements—remain in force.
+
+- **Ordinary playback without extra gates**: Conforming players allow `kind: "html"` documents, JavaScript, interactive views, and requests to publisher services under ordinary browser policies. Ordinary playback must not require a WebVideo-specific confirmation dialog, publisher allowlist, or cryptographic signature. Optional integrity fields such as `files[].sha256` and optional tighter viewer or host restrictions do not change this baseline.
+- **Resource ownership and manifest authority**: A WebVideo manifest declares timeline structure and references to publisher resources. A manifest cannot grant itself or its views access to another origin’s data, credentials, storage, or embedding-host capabilities beyond what the browser and embedding context already permit.
+- **Consistent boundaries across compositions and locales**: Localized manifests (`locales[]`) and nested `kind: "webvideo"` compositions are subject to the same browser origin and permission boundaries as a root manifest. Loading a locale or nested video must not transfer player or embedding-host privileges to another publisher.
