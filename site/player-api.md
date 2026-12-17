@@ -24,20 +24,13 @@ Load [embed.js](/player/v1/embed.js) once on the host page. This example uses a 
 
 ### Install with npm
 
-For a bundled app, check the configured registry and install the player if it returns a version.
+Install the player from your application root.
 
 ```sh
-npm view @webvideo/player version && npm install @webvideo/player
+npm install @webvideo/player
 ```
 
-If your registry returns `404` or `ENOVERSIONS`, run these commands from your application root to install from a local checkout.
-
-```sh
-git clone https://github.com/bitbeamer/webvideo.git ../webvideo
-npm install ../webvideo/packages/player
-```
-
-Keep the checkout available to the build. Import the package once in your browser entry point in place of the script tag.
+Import the package once in your browser entry point in place of the script tag.
 
 ```js
 import '@webvideo/player'

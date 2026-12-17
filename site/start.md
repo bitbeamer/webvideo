@@ -61,8 +61,6 @@ With Node.js 22 or later and npm, run this command from the directory containing
 npx @webvideo/play ./my-video
 ```
 
-If npm reports `404` or `ENOVERSIONS`, [run the launcher from a repository checkout](/cli#run-from-the-repository) instead.
-
 Open the address printed in the terminal and press Play. The title fades in, playback pauses at 0:02 and **Continue** resumes it. Change `start_ms` on the button to `1000`, save and reload to see it appear earlier. Stop the server with `Ctrl+C`.
 
 ## 4. Check the bundle

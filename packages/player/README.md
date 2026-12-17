@@ -14,13 +14,17 @@
 
 ## Embedding with `<webvideo-player>`
 
-If `npm view @webvideo/player version` returns a version, use `npm install @webvideo/player`. Otherwise install from the checkout or load the hosted module.
+```sh
+npm install @webvideo/player
+```
 
-From an app beside the WebVideo checkout, run `npm install ../webvideo/packages/player`. Import the package once in your application bundle. You can also load `embed.js` directly as an ES module.
+Import the package once in your browser entry point.
 
 ```js
 import '@webvideo/player';
 ```
+
+For a static page, load `embed.js` directly as an ES module.
 
 ```html
 <script type="module" src="https://webvideo.dev/player/v1/embed.js"></script>

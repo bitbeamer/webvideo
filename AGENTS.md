@@ -54,5 +54,5 @@ Update only the documentation whose documented surface changed:
 
 ## Releases and deployment
 
-- **npm packages (`@webvideo/player`, `@webvideo/play`).** Trigger `.github/workflows/release.yml` on `bitbeamer/webvideo` (`main`) with `patch`, `minor`, `major`, or an explicit `version`; pushing the resulting `v*` tag triggers `.github/workflows/publish.yml` via npm Trusted Publishing.
+- **npm packages (`@webvideo/player`, `@webvideo/play`).** Trigger `.github/workflows/release.yml` on `bitbeamer/webvideo` (`main`) with `patch`, `minor`, `major`, or an explicit `version`; it bumps, builds, tests, commits, tags `v*`, and dispatches `.github/workflows/publish.yml` against that tag for npm Trusted Publishing (manual `v*` tag pushes also trigger `publish.yml`).
 - **`https://webvideo.dev/` deployment.** Trigger `.github/workflows/deploy-webvideo.yml` on `bitbeamer/slidevideo-dev` (`main`), which checks out `bitbeamer/webvideo`, runs `build` + `test` + `site:build`, syncs S3 + CloudFront, and verifies HTTPS, MIME types, and `Access-Control-Allow-Origin: *`.
