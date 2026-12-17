@@ -1,11 +1,131 @@
 #!/usr/bin/env node
-import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync, statSync, watch } from "node:fs";
 import { parseArgs } from "node:util";
+import { spawn } from "node:child_process";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+// dist/opener.js
+const CI_ENV_VARS = [
+	"CI",
+	"GITHUB_ACTIONS",
+	"BUILDKITE",
+	"CIRCLECI",
+	"GITLAB_CI",
+	"JENKINS_URL",
+	"TF_BUILD"
+];
+const SSH_ENV_VARS = [
+	"SSH_CONNECTION",
+	"SSH_CLIENT",
+	"SSH_TTY"
+];
+function isTruthyEnv(value) {
+	if (!value) return false;
+	const norm = value.trim().toLowerCase();
+	return norm !== "" && norm !== "0" && norm !== "false";
+}
+function shouldAutoOpen(options) {
+	if (options.open && options.noOpen) throw new Error("Cannot combine --open and --no-open");
+	if (options.noOpen) return false;
+	if (options.open) return true;
+	const env = options.env ?? process.env;
+	const isTTY = options.stdoutIsTTY ?? Boolean(process.stdout.isTTY);
+	const plat = options.platform ?? process.platform;
+	if (!isTTY) return false;
+	for (const key of CI_ENV_VARS) if (isTruthyEnv(env[key])) return false;
+	for (const key of SSH_ENV_VARS) if (env[key] && env[key].trim() !== "") return false;
+	if (plat === "linux") {
+		if (!Boolean(env.DISPLAY?.trim() || env.WAYLAND_DISPLAY?.trim())) return false;
+	}
+	return plat === "darwin" || plat === "win32" || plat === "linux";
+}
+function resolveBrowserOpenUrl(boundUrl) {
+	const parsed = new URL(boundUrl);
+	if (parsed.hostname === "0.0.0.0") {
+		parsed.hostname = "127.0.0.1";
+		return {
+			openUrl: parsed.href,
+			isWildcard: true
+		};
+	}
+	if (parsed.hostname === "::" || parsed.hostname === "[::]") {
+		parsed.hostname = "[::1]";
+		return {
+			openUrl: parsed.href,
+			isWildcard: true
+		};
+	}
+	return {
+		openUrl: parsed.href,
+		isWildcard: false
+	};
+}
+function buildBrowserOpenCommand(rawUrl, plat = process.platform) {
+	const parsed = new URL(rawUrl);
+	if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new Error(`Refusing to open non-HTTP(S) URL: ${rawUrl}`);
+	const url = parsed.href;
+	if (plat === "darwin") return {
+		command: "open",
+		args: [url]
+	};
+	if (plat === "win32") return {
+		command: "rundll32.exe",
+		args: ["url.dll,FileProtocolHandler", url]
+	};
+	return {
+		command: "xdg-open",
+		args: [url]
+	};
+}
+function openBrowserUrl(rawUrl, plat = process.platform) {
+	let cmd;
+	try {
+		cmd = buildBrowserOpenCommand(rawUrl, plat);
+	} catch (err) {
+		return Promise.resolve({
+			opened: false,
+			reason: err instanceof Error ? err.message : String(err)
+		});
+	}
+	return new Promise((resolveResult) => {
+		let settled = false;
+		const finish = (res) => {
+			if (settled) return;
+			settled = true;
+			resolveResult(res);
+		};
+		try {
+			const child = spawn(cmd.command, cmd.args, {
+				stdio: "ignore",
+				detached: true,
+				shell: false
+			});
+			child.once("error", (err) => {
+				finish({
+					opened: false,
+					reason: err.message
+				});
+			});
+			child.once("exit", (code) => {
+				if (code && code !== 0) finish({
+					opened: false,
+					reason: `${cmd.command} exited with code ${code}`
+				});
+				else finish({ opened: true });
+			});
+			child.unref();
+			setTimeout(() => finish({ opened: true }), 250).unref();
+		} catch (err) {
+			finish({
+				opened: false,
+				reason: err instanceof Error ? err.message : String(err)
+			});
+		}
+	});
+}
 // dist/contracts.js
 const defaultViewport = {
 	width: 1280,
@@ -287,7 +407,123 @@ function buildWebVideoPlayerHtml(title, viewport, options) {
 	const ratio = `${viewport.width} / ${viewport.height}`;
 	const bundleAttr = options?.bundleUrl?.trim() ? ` data-bundle="${escapeHtml(options.bundleUrl.trim())}"` : "";
 	const proxyOriginAttr = options?.proxyOrigin?.trim() ? ` data-proxy-origin="${escapeHtml(options.proxyOrigin.trim())}"` : "";
+	const watchUrl = options?.watchUrl?.trim() || void 0;
+	const initialWatchRev = typeof options?.watchRevision === "number" ? options.watchRevision : 1;
+	const manualMountAttr = watchUrl ? " data-manual-mount=\"true\"" : "";
 	const scriptSrc = escapeHtml(options?.playerScriptUrl?.trim() || "./player.js");
+	const scriptTag = watchUrl ? `<script type="module">
+import { mountWebVideoPlayer } from ${JSON.stringify(options?.playerScriptUrl?.trim() || "./player.js")};
+const root = document.getElementById('webvideo-root');
+let ctrl = root ? await mountWebVideoPlayer(root) : undefined;
+let banner;
+function showError(msg) {
+  if (!banner) {
+    banner = document.createElement('div');
+    banner.id = 'wv-watch-error';
+    banner.setAttribute('role', 'alert');
+    banner.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:9999;max-width:min(680px,calc(100vw - 24px));padding:10px 14px;border-radius:10px;background:#450a0a;color:#fecaca;border:1px solid #ef4444;box-shadow:0 12px 32px rgba(0,0,0,0.5);font:500 13px/1.45 system-ui,-apple-system,sans-serif;display:flex;align-items:flex-start;gap:10px';
+    const text = document.createElement('span');
+    text.className = 'wv-watch-error-text';
+    text.style.cssText = 'flex:1;word-break:break-word';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.textContent = '×';
+    close.setAttribute('aria-label', 'Dismiss reload error');
+    close.style.cssText = 'border:0;background:transparent;color:inherit;font-size:18px;line-height:1;cursor:pointer;padding:0 2px';
+    close.addEventListener('click', () => { banner.hidden = true; banner.style.display = 'none'; });
+    banner.append(text, close);
+    document.body.appendChild(banner);
+  }
+  banner.querySelector('.wv-watch-error-text').textContent = 'Watch reload failed (keeping last working preview): ' + msg;
+  banner.hidden = false;
+  banner.style.display = 'flex';
+}
+function clearError() {
+  if (banner) {
+    banner.hidden = true;
+    banner.style.display = 'none';
+  }
+}
+let appliedRev = ${initialWatchRev};
+let latestErrorRev = 0;
+let reloading = false;
+let queuedRev = null;
+async function applyReload(rev) {
+  if (reloading) { queuedRev = rev; return; }
+  reloading = true;
+  const revNum = Number(rev) || 0;
+  try {
+    if (!ctrl && root) {
+      ctrl = await mountWebVideoPlayer(root);
+    } else if (ctrl) {
+      await ctrl.reload({ cacheBust: String(rev), preserveTime: true });
+    }
+    appliedRev = Math.max(appliedRev, revNum);
+    if (revNum >= latestErrorRev) {
+      latestErrorRev = 0;
+      clearError();
+    }
+  } catch (err) {
+    latestErrorRev = Math.max(latestErrorRev, revNum);
+    showError(err instanceof Error ? err.message : String(err));
+  } finally {
+    reloading = false;
+    if (queuedRev !== null) {
+      const next = queuedRev;
+      queuedRev = null;
+      void applyReload(next);
+    }
+  }
+}
+let es = null;
+function connectWatch() {
+  if (es) { try { es.close(); } catch {} }
+  es = new EventSource(${JSON.stringify(watchUrl)});
+  es.addEventListener('state', ev => {
+    try {
+      const data = JSON.parse(ev.data);
+      const rev = typeof data.revision === 'number' ? data.revision : 0;
+      if (data.error) {
+        latestErrorRev = Math.max(latestErrorRev, rev + 1);
+        showError(data.error);
+      } else {
+        if (rev >= latestErrorRev) {
+          latestErrorRev = 0;
+          clearError();
+        }
+        if (rev > appliedRev) {
+          void applyReload(rev);
+        }
+      }
+    } catch { /* ignore */ }
+  });
+  es.addEventListener('reload', ev => {
+    try {
+      const data = JSON.parse(ev.data);
+      void applyReload(data.revision ?? Date.now());
+    } catch {
+      void applyReload(Date.now());
+    }
+  });
+  es.addEventListener('watch-error', ev => {
+    try {
+      const data = JSON.parse(ev.data);
+      latestErrorRev = Math.max(latestErrorRev, Number(data.revision) || Date.now());
+      showError(data.message || 'Invalid manifest');
+    } catch {
+      latestErrorRev = Date.now();
+      showError('Invalid manifest');
+    }
+  });
+}
+connectWatch();
+window.addEventListener('pagehide', () => {
+  if (es) { es.close(); es = null; }
+});
+window.addEventListener('pageshow', ev => {
+  if (ev.persisted || !es) connectWatch();
+});
+<\/script>` : `<script type="module" src="${scriptSrc}"><\/script>`;
 	const meta = [];
 	if (options?.description) {
 		const desc = escapeHtml(options.description);
@@ -320,11 +556,34 @@ html.wv-transparent,.wv-transparent body{background:transparent;color-scheme:nor
 </style>
 </head>
 <body>
-<div id="webvideo-root" data-aspect="${ratio}"${bundleAttr}${proxyOriginAttr}></div>
-<script type="module" src="${scriptSrc}"><\/script>
+<div id="webvideo-root" data-aspect="${ratio}"${bundleAttr}${proxyOriginAttr}${manualMountAttr}></div>
+${scriptTag}
 </body>
 </html>
 `;
+}
+// dist/motion.js
+const SPRING_ZETA = .65;
+const SPRING_OMEGA = 10;
+const SPRING_OMEGA_D = SPRING_OMEGA * Math.sqrt(1 - SPRING_ZETA * SPRING_ZETA);
+1 - Math.exp(-.65 * SPRING_OMEGA) * (Math.cos(SPRING_OMEGA_D) + SPRING_ZETA * SPRING_OMEGA / SPRING_OMEGA_D * Math.sin(SPRING_OMEGA_D));
+function validateVisualParentGraph(visuals) {
+	const byId = /* @__PURE__ */ new Map();
+	for (const v of visuals) byId.set(v.id, v);
+	for (const v of visuals) {
+		if (!v.parent) continue;
+		const childSpace = v.space ?? "stage";
+		const visited = /* @__PURE__ */ new Set([v.id]);
+		let curParentId = v.parent;
+		while (curParentId) {
+			if (visited.has(curParentId)) throw new Error(`Visual parent cycle detected involving "${v.id}"`);
+			visited.add(curParentId);
+			const parent = byId.get(curParentId);
+			if (!parent) break;
+			if ((parent.space ?? "stage") !== childSpace) throw new Error(`Visual "${v.id}" cannot parent to "${parent.id}" across different coordinate spaces`);
+			curParentId = parent.parent;
+		}
+	}
 }
 // dist/urls.js
 const MANIFEST_FILENAME_RE = /^webvideo(?:\.[A-Za-z0-9-]+)?\.json$/i;
@@ -432,7 +691,7 @@ function staticMime(filePath) {
 		default: return "application/octet-stream";
 	}
 }
-async function sendLocalFileWithRange(req, res, filePath) {
+async function sendLocalFileWithRange(req, res, filePath, cacheControl = "no-cache") {
 	const { size } = await stat(filePath);
 	const contentType = staticMime(filePath);
 	const range = req.headers.range;
@@ -478,7 +737,7 @@ async function sendLocalFileWithRange(req, res, filePath) {
 		"Content-Type": contentType,
 		"Content-Length": size,
 		"Accept-Ranges": "bytes",
-		"Cache-Control": "no-cache"
+		"Cache-Control": cacheControl
 	});
 	if (isHead || size === 0) {
 		res.end();
@@ -492,7 +751,11 @@ async function sendLocalFileWithRange(req, res, filePath) {
 		if (!res.destroyed) res.destroy();
 	}
 }
-async function serveWebVideo(source, port, bindHost, ready, scripts) {
+const WATCH_ENDPOINT = "/__webvideo_watch";
+const WATCH_DEBOUNCE_MS = 120;
+async function serveWebVideo(source, port, bindHost, ready, scripts, options) {
+	const watchMode = Boolean(options?.watch);
+	if (watchMode && source.kind === "remote") throw new Error("--watch only supports local WebVideo directories and manifests; remote HTTP(S) URLs cannot be watched for file changes");
 	let canonicalRoot;
 	let effectiveBaseUrl;
 	let cachedRemoteManifest;
@@ -511,29 +774,135 @@ async function serveWebVideo(source, port, bindHost, ready, scripts) {
 		manifestName = basename(finalUrl.pathname) || "webvideo.json";
 		effectiveBaseUrl = new URL("./", finalUrl);
 	}
-	let parsed;
-	try {
-		parsed = JSON.parse(text);
-	} catch {
-		throw new Error(`Invalid JSON in ${manifestName}`);
-	}
-	const validationError = validateWebVideoManifest(parsed);
-	if (validationError || !isWebVideoManifest(parsed)) throw new Error(`Invalid WebVideo 1.0 manifest: ${validationError ?? "failed validation"}`);
-	const viewport = {
-		width: Number(parsed.viewport.width) || defaultViewport.width,
-		height: Number(parsed.viewport.height) || defaultViewport.height
+	const validateLocalManifestTree = async (manifestPath, logicalRelPath, parsedManifest, rootDir, depth = 0, ancestors = /* @__PURE__ */ new Set(), visitedLocales = /* @__PURE__ */ new Set()) => {
+		const canonicalPath = await realpath(manifestPath);
+		const relFromRoot = relative(rootDir, canonicalPath);
+		if (relFromRoot.startsWith("..") || isAbsolute(relFromRoot)) throw new Error(`Nested manifest "${manifestPath}" escapes the served directory`);
+		if (ancestors.has(canonicalPath)) throw new Error(`Circular webvideo nesting detected: "${relFromRoot}"`);
+		if (depth > 2) throw new Error(`Maximum webvideo nesting depth (2) exceeded`);
+		const nextAncestors = new Set(ancestors);
+		nextAncestors.add(canonicalPath);
+		const parentUrl = new URL(logicalRelPath.split(/[/\\]/).map((seg) => encodeURIComponent(seg)).join("/"), "http://webvideo.local/");
+		const resolveLocalRef = (ref, baseUrl) => {
+			if (/^https?:\/\//i.test(ref)) return void 0;
+			let resolvedUrl;
+			try {
+				resolvedUrl = new URL(ref, baseUrl);
+			} catch {
+				throw new Error(`Invalid nested manifest URL "${ref}"`);
+			}
+			if (resolvedUrl.origin !== "http://webvideo.local") return void 0;
+			let decodedRel;
+			try {
+				decodedRel = resolvedUrl.pathname.replace(/^\/+/, "").split("/").map((seg) => decodeURIComponent(seg)).join("/");
+			} catch {
+				throw new Error(`Invalid percent-encoding in nested manifest URL "${ref}"`);
+			}
+			const filePath = resolve(rootDir, decodedRel);
+			const relPath = relative(rootDir, filePath);
+			if (relPath.startsWith("..") || isAbsolute(relPath)) return void 0;
+			return {
+				filePath,
+				relPath: decodedRel
+			};
+		};
+		const readAndValidateChild = async (filePath, relPath) => {
+			const realTarget = await realpath(filePath);
+			const relReal = relative(rootDir, realTarget);
+			if (relReal.startsWith("..") || isAbsolute(relReal)) throw new Error(`Nested manifest "${relPath}" escapes the served directory`);
+			const childText = await readFile(realTarget, "utf8");
+			let childParsed;
+			try {
+				childParsed = JSON.parse(childText);
+			} catch {
+				throw new Error(`Invalid JSON in nested manifest ${relPath}`);
+			}
+			const childErr = validateWebVideoManifest(childParsed);
+			if (childErr || !isWebVideoManifest(childParsed)) throw new Error(`Invalid nested manifest ${relPath}: ${childErr ?? "failed validation"}`);
+			validateVisualParentGraph(childParsed.visuals);
+			return childParsed;
+		};
+		for (const v of parsedManifest.visuals) {
+			if (v.kind !== "webvideo") continue;
+			const childRef = resolveLocalRef(v.src, parentUrl);
+			if (!childRef) continue;
+			let targetPath = childRef.filePath;
+			let targetRel = childRef.relPath;
+			let childManifest = await readAndValidateChild(targetPath, targetRel);
+			if (v.lang && childManifest.locales && v.lang.toLowerCase() !== (childManifest.lang ?? "").toLowerCase()) {
+				const loc = childManifest.locales.find((l) => l.lang.toLowerCase() === v.lang.toLowerCase());
+				if (loc) {
+					const childBaseUrl = new URL(targetRel.split(/[/\\]/).map((seg) => encodeURIComponent(seg)).join("/"), "http://webvideo.local/");
+					const locRef = resolveLocalRef(loc.src, childBaseUrl);
+					if (locRef) {
+						targetPath = locRef.filePath;
+						targetRel = locRef.relPath;
+						childManifest = await readAndValidateChild(targetPath, targetRel);
+					}
+				}
+			}
+			await validateLocalManifestTree(targetPath, targetRel, childManifest, rootDir, depth + 1, nextAncestors, null);
+		}
+		if (visitedLocales && parsedManifest.locales) {
+			visitedLocales.add(canonicalPath);
+			for (const loc of parsedManifest.locales) {
+				const locRef = resolveLocalRef(loc.src, parentUrl);
+				if (!locRef) continue;
+				const locCanonical = await realpath(locRef.filePath);
+				if (visitedLocales.has(locCanonical)) continue;
+				visitedLocales.add(locCanonical);
+				const locManifest = await readAndValidateChild(locRef.filePath, locRef.relPath);
+				await validateLocalManifestTree(locRef.filePath, locRef.relPath, locManifest, rootDir, 0, /* @__PURE__ */ new Set(), visitedLocales);
+			}
+		}
 	};
-	const playerHtml = buildWebVideoPlayerHtml(parsed.title?.trim() || "WebVideo", viewport, {
-		bundleUrl: `./${manifestName}`,
-		proxyOrigin: effectiveBaseUrl?.origin,
-		lang: parsed.lang,
-		offline: true
-	});
-	const { player: playerJs, embed: embedJs } = scripts(viewport);
+	let watchRevision = 1;
+	let lastWatchError;
+	const parseAndBuildHtml = (rawText, rev) => {
+		let parsed;
+		try {
+			parsed = JSON.parse(rawText);
+		} catch {
+			throw new Error(`Invalid JSON in ${manifestName}`);
+		}
+		const validationError = validateWebVideoManifest(parsed);
+		if (validationError || !isWebVideoManifest(parsed)) throw new Error(`Invalid WebVideo 1.0 manifest: ${validationError ?? "failed validation"}`);
+		validateVisualParentGraph(parsed.visuals);
+		const viewport = {
+			width: Number(parsed.viewport.width) || defaultViewport.width,
+			height: Number(parsed.viewport.height) || defaultViewport.height
+		};
+		return {
+			html: buildWebVideoPlayerHtml(parsed.title?.trim() || "WebVideo", viewport, {
+				bundleUrl: `./${manifestName}`,
+				proxyOrigin: effectiveBaseUrl?.origin,
+				watchUrl: watchMode ? WATCH_ENDPOINT : void 0,
+				watchRevision: watchMode ? rev : void 0,
+				lang: parsed.lang,
+				offline: true
+			}),
+			viewport,
+			manifest: parsed
+		};
+	};
+	const initial = parseAndBuildHtml(text, watchRevision);
+	let playerHtml = initial.html;
+	const { player: playerJs, embed: embedJs } = scripts(initial.viewport);
 	const controller = new AbortController();
 	const stop = () => controller.abort();
-	process.once("SIGINT", stop);
-	process.once("SIGTERM", stop);
+	const sseClients = /* @__PURE__ */ new Set();
+	let watcher;
+	let watchDebounceTimer;
+	let sseKeepaliveTimer;
+	const broadcastSse = (event, payload) => {
+		const frame = `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
+		for (const client of sseClients) if (!client.writableEnded && !client.destroyed) try {
+			client.write(frame);
+		} catch {
+			sseClients.delete(client);
+		}
+		else sseClients.delete(client);
+	};
 	const server = createServer(async (req, res) => {
 		try {
 			if (req.method !== "GET" && req.method !== "HEAD") {
@@ -573,6 +942,28 @@ async function serveWebVideo(source, port, bindHost, ready, scripts) {
 				encodedSegments.push(encodeURIComponent(decSeg));
 			}
 			const relPath = decodedSegments.join("/") || "index.html";
+			if (watchMode && wirePathname === WATCH_ENDPOINT) {
+				if (isHead) {
+					res.writeHead(200, {
+						"Content-Type": "text/event-stream; charset=utf-8",
+						"Cache-Control": "no-store"
+					});
+					res.end();
+					return;
+				}
+				res.writeHead(200, {
+					"Content-Type": "text/event-stream; charset=utf-8",
+					"Cache-Control": "no-store",
+					Connection: "keep-alive"
+				});
+				res.write(`event: state\ndata: ${JSON.stringify({
+					revision: watchRevision,
+					error: lastWatchError ?? null
+				})}\n\n`);
+				sseClients.add(res);
+				req.once("close", () => sseClients.delete(res));
+				return;
+			}
 			if (relPath === "index.html" || relPath === "404.html") {
 				const buf = Buffer.from(playerHtml, "utf8");
 				res.writeHead(200, {
@@ -625,7 +1016,7 @@ async function serveWebVideo(source, port, bindHost, ready, scripts) {
 					res.end("Forbidden");
 					return;
 				}
-				await sendLocalFileWithRange(req, res, canonicalTarget);
+				await sendLocalFileWithRange(req, res, canonicalTarget, watchMode ? "no-store" : "no-cache");
 				return;
 			}
 			if (source.kind === "remote" && effectiveBaseUrl) {
@@ -716,27 +1107,146 @@ async function serveWebVideo(source, port, bindHost, ready, scripts) {
 			} else res.destroy();
 		}
 	});
-	const rawBindHost = bindHost.startsWith("[") && bindHost.endsWith("]") ? bindHost.slice(1, -1) : bindHost;
-	await new Promise((resolveListen, rejectListen) => {
-		server.once("error", rejectListen);
-		server.listen(port, rawBindHost, () => {
-			server.off("error", rejectListen);
-			resolveListen();
+	const cleanupWatchResources = () => {
+		if (watchDebounceTimer !== void 0) {
+			clearTimeout(watchDebounceTimer);
+			watchDebounceTimer = void 0;
+		}
+		if (sseKeepaliveTimer !== void 0) {
+			clearInterval(sseKeepaliveTimer);
+			sseKeepaliveTimer = void 0;
+		}
+		if (watcher) {
+			try {
+				watcher.close();
+			} catch {}
+			watcher = void 0;
+		}
+		for (const client of sseClients) try {
+			client.end();
+		} catch {}
+		sseClients.clear();
+	};
+	process.once("SIGINT", stop);
+	process.once("SIGTERM", stop);
+	if (options?.signal) {
+		if (options.signal.aborted) controller.abort();
+		else options.signal.addEventListener("abort", stop, { once: true });
+	}
+	try {
+		const rawBindHost = bindHost.startsWith("[") && bindHost.endsWith("]") ? bindHost.slice(1, -1) : bindHost;
+		await new Promise((resolveListen, rejectListen) => {
+			server.once("error", rejectListen);
+			server.listen(port, rawBindHost, () => {
+				server.off("error", rejectListen);
+				resolveListen();
+			});
 		});
-	});
-	const address = server.address();
-	const actualPort = typeof address === "object" && address ? address.port : port;
-	ready(`http://${rawBindHost.includes(":") ? `[${rawBindHost}]` : rawBindHost}:${actualPort}/`);
-	await new Promise((resolveDone) => {
-		controller.signal.addEventListener("abort", () => server.close(() => resolveDone()), { once: true });
-	});
-	process.off("SIGINT", stop);
-	process.off("SIGTERM", stop);
+		if (watchMode && source.kind === "local" && canonicalRoot) {
+			let watchCheckSeq = 0;
+			const triggerReloadCheck = async () => {
+				if (controller.signal.aborted) return;
+				const mySeq = ++watchCheckSeq;
+				const nextRev = watchRevision + 1;
+				try {
+					const nextText = await readFile(source.bundlePath, "utf8");
+					if (controller.signal.aborted || mySeq !== watchCheckSeq) return;
+					const next = parseAndBuildHtml(nextText, nextRev);
+					await validateLocalManifestTree(source.bundlePath, manifestName, next.manifest, canonicalRoot);
+					if (controller.signal.aborted || mySeq !== watchCheckSeq) return;
+					watchRevision = nextRev;
+					lastWatchError = void 0;
+					playerHtml = next.html;
+					broadcastSse("reload", { revision: watchRevision });
+				} catch (err) {
+					if (controller.signal.aborted || mySeq !== watchCheckSeq) return;
+					const message = err instanceof Error ? err.message : String(err);
+					lastWatchError = message;
+					options?.onWatchError?.(message);
+					broadcastSse("watch-error", {
+						revision: nextRev,
+						message
+					});
+				}
+			};
+			const scheduleReload = (filename) => {
+				if (controller.signal.aborted) return;
+				if (filename) {
+					const relStr = typeof filename === "string" ? filename : filename.toString("utf8");
+					const candidate = resolve(canonicalRoot, relStr);
+					const rel = relative(canonicalRoot, candidate);
+					if (rel.startsWith("..") || isAbsolute(rel)) return;
+				}
+				watchCheckSeq++;
+				if (watchDebounceTimer !== void 0) clearTimeout(watchDebounceTimer);
+				watchDebounceTimer = setTimeout(() => {
+					watchDebounceTimer = void 0;
+					triggerReloadCheck();
+				}, WATCH_DEBOUNCE_MS);
+				watchDebounceTimer.unref();
+			};
+			watcher = watch(canonicalRoot, { recursive: true }, (_eventType, filename) => {
+				scheduleReload(filename);
+			});
+			watcher.on("error", (err) => {
+				options?.onWatchError?.(`File watcher error: ${err.message}`);
+			});
+			sseKeepaliveTimer = setInterval(() => {
+				for (const client of sseClients) if (!client.writableEnded && !client.destroyed) try {
+					client.write(": ping\n\n");
+				} catch {
+					sseClients.delete(client);
+				}
+				else sseClients.delete(client);
+			}, 25e3);
+			sseKeepaliveTimer.unref();
+		}
+		const address = server.address();
+		const actualPort = typeof address === "object" && address ? address.port : port;
+		ready(`http://${rawBindHost.includes(":") ? `[${rawBindHost}]` : rawBindHost}:${actualPort}/`);
+		await new Promise((resolveDone) => {
+			const shutdown = () => {
+				cleanupWatchResources();
+				server.closeAllConnections?.();
+				server.close(() => resolveDone());
+			};
+			if (controller.signal.aborted) shutdown();
+			else controller.signal.addEventListener("abort", shutdown, { once: true });
+		});
+	} finally {
+		cleanupWatchResources();
+		process.off("SIGINT", stop);
+		process.off("SIGTERM", stop);
+		options?.signal?.removeEventListener("abort", stop);
+		if (server.listening) {
+			server.closeAllConnections?.();
+			await new Promise((resolveClose) => server.close(() => resolveClose()));
+		}
+	}
 }
-// dist/cli.js
-const usage = "Usage: webvideo-play [directory | webvideo.json | https://host/video/webvideo.json] [--host address] [--port number]";
-async function main() {
+// dist/play.js
+const PLAY_CLI_USAGE = [
+	"Usage: webvideo-play [directory | webvideo.json | https://host/video/webvideo.json] [options]",
+	"",
+	"Options:",
+	"  --host <address>   Bind address (default: 127.0.0.1; use 0.0.0.0 for LAN)",
+	"  --port <number>    Port to listen on (0 for an available port, default: 0)",
+	"  --watch            Watch local files and hot-reload at the current playback position",
+	"  --open             Open the preview in the default browser",
+	"  --no-open          Print the preview URL without opening a browser",
+	"  -h, --help         Show this help message"
+].join("\n");
+async function runPlayCli(argv, deps = {}) {
+	const log = deps.log ?? ((line) => console.log(line));
+	const warn = deps.warn ?? ((line) => console.error(line));
+	const serve = deps.serve ?? serveWebVideo;
+	const openBrowser = deps.openBrowser ?? ((url) => openBrowserUrl(url, deps.platform ?? process.platform));
+	const loadScripts = deps.loadScripts ?? (() => ({
+		player: readFileSync(new URL("./player.js", import.meta.url), "utf8"),
+		embed: readFileSync(new URL("./embed.js", import.meta.url), "utf8")
+	}));
 	const { values, positionals } = parseArgs({
+		args: argv,
 		options: {
 			host: {
 				type: "string",
@@ -746,39 +1256,74 @@ async function main() {
 				type: "string",
 				default: "0"
 			},
+			watch: {
+				type: "boolean",
+				default: false
+			},
+			open: {
+				type: "boolean",
+				default: false
+			},
+			"no-open": {
+				type: "boolean",
+				default: false
+			},
 			help: {
 				type: "boolean",
-				short: "h"
+				short: "h",
+				default: false
 			}
 		},
 		allowPositionals: true
 	});
 	if (values.help) {
-		console.log(usage);
+		log(PLAY_CLI_USAGE);
 		return;
 	}
-	if (positionals.length > 1) throw new Error(usage);
+	if (positionals.length > 1) throw new Error(PLAY_CLI_USAGE);
+	const willOpen = shouldAutoOpen({
+		open: values.open,
+		noOpen: values["no-open"],
+		env: deps.env,
+		stdoutIsTTY: deps.stdoutIsTTY,
+		platform: deps.platform
+	});
 	const host = values.host.trim();
 	if (!host) throw new Error("--host requires an address");
 	const port = Number(values.port);
 	if (!/^\d+$/.test(values.port) || port > 65535) throw new Error("--port must be between 0 and 65535");
 	const [target = "."] = positionals;
 	const remote = /^https?:\/\//i.test(target);
+	if (values.watch && remote) throw new Error("--watch only supports local WebVideo directories and manifests; remote HTTP(S) URLs cannot be watched for file changes");
 	const source = remote ? normalizeRemoteWebVideoUrl(target) : localWebVideo(target);
 	if (!source) throw new Error(`No webvideo.json found at ${target}`);
 	const query = remote ? new URL(target).search : "";
-	await serveWebVideo(remote ? {
+	await serve(remote ? {
 		kind: "remote",
 		...source
 	} : {
 		kind: "local",
 		...source
-	}, port, host, (url) => console.log(`Open ${url}${query} to play. Press Ctrl+C to stop.`), () => ({
-		player: readFileSync(new URL("./player.js", import.meta.url), "utf8"),
-		embed: readFileSync(new URL("./embed.js", import.meta.url), "utf8")
-	}));
+	}, port, host, (boundUrl) => {
+		const fullBoundUrl = `${boundUrl}${query}`;
+		const { openUrl, isWildcard } = resolveBrowserOpenUrl(fullBoundUrl);
+		const watchNote = values.watch ? " Watching local files for changes." : "";
+		if (isWildcard) log(`Open ${openUrl} (bound to ${fullBoundUrl} for LAN access) to play.${watchNote} Press Ctrl+C to stop.`);
+		else log(`Open ${fullBoundUrl} to play.${watchNote} Press Ctrl+C to stop.`);
+		if (willOpen) openBrowser(openUrl).then((res) => {
+			if (!res.opened) {
+				const detail = res.reason ? ` (${res.reason})` : "";
+				warn(`Could not open browser automatically${detail}. Open ${openUrl} manually.`);
+			}
+		});
+	}, () => loadScripts(), {
+		watch: values.watch,
+		signal: deps.signal,
+		onWatchError: (message) => warn(`Watch reload error: ${message}`)
+	});
 }
-main().catch((error) => {
+// dist/cli.js
+runPlayCli(process.argv.slice(2)).catch((error) => {
 	console.error(error instanceof Error ? error.message : String(error));
 	process.exitCode = 1;
 });

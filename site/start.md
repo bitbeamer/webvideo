@@ -55,13 +55,13 @@ Save this as `my-video/webvideo.json`. The manifest uses milliseconds, so the bu
 
 ## 3. Preview locally
 
-With Node.js 22 or later and npm, run this command from the directory containing `my-video`. The [CLI launcher](/cli) supplies the player during preview.
+With Node.js 22 or later and npm, run this command from the directory containing `my-video`. The [CLI launcher](/cli) supplies the player and watches for edits:
 
 ```sh
-npx @webvideo/play ./my-video
+npx @webvideo/play ./my-video --watch
 ```
 
-Open the address printed in the terminal and press Play. The title fades in, playback pauses at 0:02 and **Continue** resumes it. Change `start_ms` on the button to `1000`, save and reload to see it appear earlier. Stop the server with `Ctrl+C`.
+On an interactive desktop, the preview opens automatically in your default browser (in SSH, CI, or headless sessions, open the URL printed in the terminal, or pass `--no-open` to print only). Press Play: the title fades in, playback pauses at 0:02 and **Continue** resumes it. Change `start_ms` on the button to `1000` and save—the preview reloads in place at the current playback position (keeping the last working frame with an error banner if a save is invalid, and recovering on the next valid save). Stop the server with `Ctrl+C`.
 
 ## 4. Check the bundle
 

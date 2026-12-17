@@ -104,7 +104,10 @@ The [CLI guide](https://webvideo.dev/cli.html) and [player guide](https://webvid
 
 ```sh
 node packages/play/play.js ./examples/totality
+node packages/play/play.js ./examples/totality --watch   # hot-reload local edits in place
 ```
+
+On interactive desktops, `@webvideo/play` opens the preview in your default browser automatically (pass `--no-open` to print the URL only; see [`packages/play/README.md`](packages/play/README.md) for `--watch`, `--open`, and headless workflows).
 
 ```html
 <script type="module" src="https://webvideo.dev/player/v1/embed.js"></script>

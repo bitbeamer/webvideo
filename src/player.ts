@@ -1851,7 +1851,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
 
 if (typeof document !== 'undefined') {
   const root = document.getElementById('webvideo-root');
-  if (root) {
+  if (root && !root.dataset.manualMount) {
     void mountWebVideoPlayer(root);
   }
 }

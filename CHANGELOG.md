@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `--watch` to `@webvideo/play` for local hot reload at the current playback position with safe invalid-save recovery.
+- Open the default browser automatically when `@webvideo/play` starts on interactive desktops, with `--open` and `--no-open` overrides.
 - Separate immutable timeline preparation from incremental frame rendering, reuse spotlight mask canvases, skip idle effect clears, index Companion transcripts and chapters, and eliminate redundant DOM writes and frozen-frame video seeks.
 - Preserve browser origin boundaries across CLI local serving, remote proxying, nested `kind: "webvideo"` compositions, and localized manifests.
 - Harden host, player, and HTML view `postMessage` bridges with strict source, origin, and payload validation.

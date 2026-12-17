@@ -3,6 +3,8 @@ export interface PlayerHtmlOptions {
     playerScriptUrl?: string;
     bundleUrl?: string;
     proxyOrigin?: string;
+    watchUrl?: string;
+    watchRevision?: number;
     description?: string;
     canonicalUrl?: string;
     posterUrl?: string;
