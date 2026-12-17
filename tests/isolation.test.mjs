@@ -23,28 +23,52 @@ function listen(server) {
 
 async function launchCdp(browserPath) {
   const userDataDir = mkdtempSync(join(tmpdir(), 'wv-isolation-'));
+  const env = { ...process.env };
+  delete env.DBUS_SESSION_BUS_ADDRESS;
   const proc = spawn(browserPath, [
     '--headless=new',
     '--no-sandbox',
     '--no-first-run',
     '--no-default-browser-check',
     '--disable-background-networking',
+    '--disable-component-update',
+    '--disable-default-apps',
+    '--disable-extensions',
+    '--disable-sync',
     '--disable-gpu',
     '--disable-dev-shm-usage',
+    '--mute-audio',
     '--remote-debugging-port=0',
     `--user-data-dir=${userDataDir}`,
     'about:blank',
-  ], { stdio: ['ignore', 'pipe', 'pipe'] });
+  ], { stdio: ['ignore', 'pipe', 'pipe'], env, detached: true });
+
+  function killBrowserGroup(signal) {
+    if (proc.pid) {
+      try { process.kill(-proc.pid, signal); return; } catch {}
+    }
+    try { proc.kill(signal); } catch {}
+  }
 
   let ws;
+  const pending = new Map();
+  function rejectAllPending(reason) {
+    for (const { timer, reject: rej } of pending.values()) {
+      clearTimeout(timer);
+      rej(reason);
+    }
+    pending.clear();
+  }
+
   async function cleanup() {
+    rejectAllPending(new Error('CDP session closed'));
     try { ws?.close(); } catch {}
     if (proc.exitCode === null && proc.signalCode === null) {
-      try { proc.kill('SIGTERM'); } catch {}
+      killBrowserGroup('SIGTERM');
       await new Promise(resolveExit => {
         const killTimer = setTimeout(() => {
           if (proc.exitCode === null && proc.signalCode === null) {
-            try { proc.kill('SIGKILL'); } catch {}
+            killBrowserGroup('SIGKILL');
           }
           resolveExit();
         }, 2000);
@@ -55,13 +79,21 @@ async function launchCdp(browserPath) {
         });
       });
     }
-    rmSync(userDataDir, { recursive: true, force: true });
+    killBrowserGroup('SIGKILL');
+    proc.stdout?.destroy();
+    proc.stderr?.destroy();
+    proc.unref();
+    try {
+      rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    } catch {
+      // Ignore transient ENOTEMPTY/EBUSY from exiting browser helper processes
+    }
   }
 
   try {
     const wsUrl = await new Promise((resolveUrl, rejectUrl) => {
       let stderr = '';
-      const timer = setTimeout(() => rejectUrl(new Error(`Timed out waiting for Chromium CDP: ${stderr}`)), 15000);
+      const timer = setTimeout(() => rejectUrl(new Error(`Timed out waiting for Chromium CDP: ${stderr}`)), 30000);
       timer.unref();
       proc.stderr.on('data', chunk => {
         stderr += chunk.toString('utf8');
@@ -83,8 +115,10 @@ async function launchCdp(browserPath) {
 
     ws = new WebSocket(wsUrl);
     await new Promise((res, rej) => {
-      ws.addEventListener('open', res, { once: true });
-      ws.addEventListener('error', rej, { once: true });
+      const timer = setTimeout(() => rej(new Error('Timed out opening Chromium CDP WebSocket')), 10000);
+      timer.unref();
+      ws.addEventListener('open', () => { clearTimeout(timer); res(); }, { once: true });
+      ws.addEventListener('error', err => { clearTimeout(timer); rej(err); }, { once: true });
     });
   } catch (err) {
     await cleanup();
@@ -92,22 +126,33 @@ async function launchCdp(browserPath) {
   }
 
   let nextId = 1;
-  const pending = new Map();
+  ws.addEventListener('close', () => rejectAllPending(new Error('Chromium CDP WebSocket closed')));
+  ws.addEventListener('error', () => rejectAllPending(new Error('Chromium CDP WebSocket error')));
+  proc.once('exit', code => rejectAllPending(new Error(`Chromium exited (${code})`)));
   ws.addEventListener('message', ev => {
     const msg = JSON.parse(String(ev.data));
     if (msg.id && pending.has(msg.id)) {
-      const { resolve: res, reject: rej } = pending.get(msg.id);
+      const { timer, resolve: res, reject: rej } = pending.get(msg.id);
+      clearTimeout(timer);
       pending.delete(msg.id);
       if (msg.error) rej(new Error(`CDP ${msg.error.code}: ${msg.error.message}`));
       else res(msg.result);
     }
   });
 
-  function send(method, params = {}, sessionId) {
+  function send(method, params = {}, sessionId, timeoutMs = 10000) {
+    if (ws.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new Error(`CDP WebSocket not open for ${method}`));
+    }
     const id = nextId++;
     const payload = sessionId ? { id, method, params, sessionId } : { id, method, params };
     return new Promise((res, rej) => {
-      pending.set(id, { resolve: res, reject: rej });
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        rej(new Error(`CDP ${method} timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+      timer.unref();
+      pending.set(id, { timer, resolve: res, reject: rej });
       ws.send(JSON.stringify(payload));
     });
   }
@@ -235,7 +280,7 @@ const pubManifest = {
   ],
 };
 
-test('#48: third-party HTML keeps publisher origin isolation and normal interactions across load, seek, reuse, navigation, and replay', async t => {
+test('#48: third-party HTML keeps publisher origin isolation and normal interactions across load, seek, reuse, navigation, and replay', { timeout: 60000 }, async t => {
   const browserPath = findBrowser();
   if (!browserPath) {
     t.skip('No local Chromium/Chrome binary available');
@@ -252,6 +297,11 @@ test('#48: third-party HTML keeps publisher origin isolation and normal interact
     if (url.pathname === '/webvideo.json') {
       res.writeHead(200, { 'Content-Type': 'application/json', ...cors });
       res.end(JSON.stringify(pubManifest));
+      return;
+    }
+    if (url.pathname === '/redirect-child/webvideo.json') {
+      res.writeHead(302, { Location: `http://pub-b.localhost:${pubBPort}/child/webvideo.json`, ...cors });
+      res.end();
       return;
     }
     if (url.pathname === '/views/app/index.html') {
@@ -475,15 +525,18 @@ test('#48: third-party HTML keeps publisher origin isolation and normal interact
       await cdp.send('Target.disposeBrowserContext', { browserContextId: tab.browserContextId });
     }
   } finally {
-    await cdp?.close();
-    for (const s of [pubServer, playerServer, hostServer]) {
-      s.closeAllConnections?.();
-      s.close();
+    try {
+      await cdp?.close();
+    } finally {
+      for (const s of [pubServer, playerServer, hostServer]) {
+        s.closeAllConnections?.();
+        s.close();
+      }
     }
   }
 });
 
-test('#50: host/player/view bridges allow controls, choices, and active geometry while rejecting spoofed or stale messages', async t => {
+test('#50: host/player/view bridges allow controls, choices, and active geometry while rejecting spoofed or stale messages', { timeout: 60000 }, async t => {
   const browserPath = findBrowser();
   if (!browserPath) {
     t.skip('No local Chromium/Chrome binary available');
@@ -687,10 +740,356 @@ test('#50: host/player/view bridges allow controls, choices, and active geometry
 
     await cdp.send('Target.disposeBrowserContext', { browserContextId });
   } finally {
-    await cdp?.close();
-    for (const s of [pubServer, playerServer, hostServer]) {
-      s.closeAllConnections?.();
-      s.close();
+    try {
+      await cdp?.close();
+    } finally {
+      for (const s of [pubServer, playerServer, hostServer]) {
+        s.closeAllConnections?.();
+        s.close();
+      }
+    }
+  }
+});
+
+test('#51: nested, localized, and mixed-origin fixtures preserve origin boundaries, external media, and broken-child resilience', { timeout: 60000 }, async t => {
+  const browserPath = findBrowser();
+  if (!browserPath) {
+    t.skip('No local Chromium/Chrome binary available');
+    return;
+  }
+
+  const playerJs = readFileSync(resolve('packages/player/player.js'), 'utf8');
+  const embedJs = readFileSync(resolve('packages/player/embed.js'), 'utf8');
+  const indexHtml = readFileSync(resolve('packages/player/index.html'), 'utf8');
+
+  let pubAPort, pubBPort, mediaPort, playerPort, hostPort;
+  let hostSecretViewHits = 0;
+
+  const mediaServer = createServer((req, res) => {
+    const url = new URL(req.url, 'http://media.localhost');
+    if (url.pathname === '/badge.svg') {
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Access-Control-Allow-Origin': '*' });
+      res.end('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><rect width="120" height="40" fill="#60a5fa"/></svg>');
+      return;
+    }
+    res.writeHead(404); res.end('not found');
+  });
+
+  const pubBServer = createServer((req, res) => {
+    const url = new URL(req.url, 'http://pub-b.localhost');
+    const cors = { 'Access-Control-Allow-Origin': '*' };
+    if (url.pathname === '/child/webvideo.json') {
+      res.writeHead(200, { 'Content-Type': 'application/json', ...cors });
+      res.end(JSON.stringify({
+        version: 1,
+        title: 'Nested Child on Publisher B',
+        lang: 'en',
+        viewport: { width: 640, height: 360 },
+        duration_ms: 4000,
+        visuals: [
+          // Absolute URL on pubB's own final origin (tests redirected manifest adoption of Response.url)
+          { id: 'child-html', kind: 'html', src: `http://pub-b.localhost:${pubBPort}/child/views/app/index.html`, view: 'child', start_ms: 0, end_ms: 4000 },
+        ],
+      }));
+      return;
+    }
+    if (url.pathname === '/de/webvideo.de.json') {
+      res.writeHead(200, { 'Content-Type': 'application/json', ...cors });
+      res.end(JSON.stringify({
+        version: 1,
+        title: 'Lokalisierte Version auf Publisher B',
+        lang: 'de',
+        viewport: { width: 1280, height: 720 },
+        duration_ms: 4000,
+        chapters: [
+          { id: 'intro', index: 1, title: 'Einleitung', start_ms: 0, end_ms: 2000, transcript: [], snippets: [], links: [] },
+          { id: 'part2', index: 2, title: 'Teil 2', start_ms: 2000, end_ms: 4000, transcript: [], snippets: [], links: [] },
+        ],
+        visuals: [
+          { id: 'de-html', kind: 'html', src: 'views/de-app/index.html', view: 'de', start_ms: 0, end_ms: 4000 },
+        ],
+      }));
+      return;
+    }
+    if (url.pathname === '/child/views/app/index.html' || url.pathname === '/de/views/de-app/index.html') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(pubViewHtml);
+      return;
+    }
+    if (url.pathname === '/api/ping') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, origin: 'pub-b' }));
+      return;
+    }
+    if (url.pathname === '/api/form-submit') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<!doctype html><div id="submitted">ok</div>');
+      return;
+    }
+    if (url.pathname === '/secret') {
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end('PUB_B_SECRET');
+      return;
+    }
+    res.writeHead(404); res.end('not found');
+  });
+
+  const pubAServer = createServer((req, res) => {
+    const url = new URL(req.url, 'http://pub-a.localhost');
+    const cors = { 'Access-Control-Allow-Origin': '*' };
+    if (url.pathname === '/webvideo.json') {
+      res.writeHead(200, { 'Content-Type': 'application/json', ...cors });
+      res.end(JSON.stringify({
+        version: 1,
+        title: 'Mixed-Origin Parent on Publisher A',
+        lang: 'en',
+        viewport: { width: 1280, height: 720 },
+        duration_ms: 4000,
+        chapters: [
+          { id: 'intro', index: 1, title: 'Intro', start_ms: 0, end_ms: 2000, transcript: [], snippets: [], links: [] },
+          { id: 'part2', index: 2, title: 'Part 2', start_ms: 2000, end_ms: 4000, transcript: [], snippets: [], links: [] },
+        ],
+        captions: [
+          {
+            lang: 'en',
+            label: 'English',
+            default: true,
+            cues: [
+              { index: 1, start_ms: 0, end_ms: 2000, text: 'Parent caption intro' },
+              { index: 2, start_ms: 2000, end_ms: 4000, text: 'Parent caption part two' },
+            ],
+          },
+        ],
+        locales: [
+          { lang: 'de', label: 'Deutsch', src: `http://pub-b.localhost:${pubBPort}/de/webvideo.de.json` },
+          { lang: 'fr', label: 'Français', src: `http://pub-b.localhost:${pubBPort}/missing/webvideo.fr.json` },
+        ],
+        visuals: [
+          { id: 'parent-html', kind: 'html', src: 'views/app/index.html', view: 'parent', start_ms: 0, end_ms: 4000, z: 1 },
+          // Passive cross-origin media under #45 must load normally
+          { id: 'ext-media', kind: 'svg', src: `http://media.localhost:${mediaPort}/badge.svg`, start_ms: 0, end_ms: 4000, z: 2, box: { x: 0.02, y: 0.02, width: 0.15, height: 0.08 } },
+          // Disallowed cross-origin & javascript: HTML execution must be rejected without crashing playback
+          { id: 'forbidden-cross-html', kind: 'html', src: `http://host.localhost:${hostPort}/secret-view.html`, start_ms: 0, end_ms: 4000, z: 3 },
+          { id: 'forbidden-js-html', kind: 'html', src: 'javascript:window.parent.document.title="pwned"', start_ms: 0, end_ms: 4000, z: 4 },
+          // Valid cross-origin nested webvideo via redirect (pubA -> 302 -> pubB)
+          { id: 'nested-ok', kind: 'webvideo', src: 'redirect-child/webvideo.json', muted: true, start_ms: 0, end_ms: 4000, z: 5, box: { x: 0.55, y: 0.1, width: 0.4, height: 0.4 } },
+          // Broken nested webvideo (404) must not disrupt parent captions or seeking
+          { id: 'nested-broken', kind: 'webvideo', src: `http://pub-b.localhost:${pubBPort}/missing/webvideo.json`, muted: true, start_ms: 0, end_ms: 4000, z: 6, box: { x: 0.55, y: 0.55, width: 0.4, height: 0.35 } },
+        ],
+      }));
+      return;
+    }
+    if (url.pathname === '/redirect-child/webvideo.json') {
+      res.writeHead(302, { Location: `http://pub-b.localhost:${pubBPort}/child/webvideo.json`, ...cors });
+      res.end();
+      return;
+    }
+    if (url.pathname === '/views/app/index.html') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(pubViewHtml);
+      return;
+    }
+    if (url.pathname === '/api/ping') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, origin: 'pub-a' }));
+      return;
+    }
+    if (url.pathname === '/api/form-submit') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<!doctype html><div id="submitted">ok</div>');
+      return;
+    }
+    if (url.pathname === '/secret') {
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end('PUB_A_SECRET');
+      return;
+    }
+    res.writeHead(404); res.end('not found');
+  });
+
+  const playerServer = createServer((req, res) => {
+    const url = new URL(req.url, 'http://player.localhost');
+    if (url.pathname === '/index.html' || url.pathname === '/') {
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Set-Cookie': 'host_secret=player_cookie_val; Path=/',
+      });
+      res.end(indexHtml);
+      return;
+    }
+    if (url.pathname === '/player.js') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
+      res.end(playerJs);
+      return;
+    }
+    if (url.pathname === '/embed.js') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Access-Control-Allow-Origin': '*' });
+      res.end(embedJs);
+      return;
+    }
+    if (url.pathname === '/secret') {
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end('PLAYER_SECRET');
+      return;
+    }
+    res.writeHead(404); res.end('not found');
+  });
+
+  const hostServer = createServer((req, res) => {
+    const url = new URL(req.url, 'http://host.localhost');
+    if (url.pathname === '/host.html') {
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Set-Cookie': 'host_secret=host_cookie_val; Path=/',
+      });
+      res.end(`<!doctype html>
+<title>Mixed-Origin Host</title>
+<script type="module" src="http://player.localhost:${playerPort}/embed.js"></script>
+<webvideo-player id="wv" captions="on" player-src="http://player.localhost:${playerPort}/index.html" src="http://pub-a.localhost:${pubAPort}/webvideo.json"></webvideo-player>
+<script>
+  window.__ready = false;
+  window.__errors = [];
+  const wv = document.getElementById('wv');
+  wv.addEventListener('webvideo:ready', () => { window.__ready = true; });
+  wv.addEventListener('webvideo:error', ev => { window.__errors.push(ev.detail?.message ?? 'error'); });
+</script>`);
+      return;
+    }
+    if (url.pathname === '/secret-view.html') {
+      hostSecretViewHits++;
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<!doctype html><title>Host Secret View</title><p>Must never be framed by pubA</p>');
+      return;
+    }
+    if (url.pathname === '/secret') {
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end('HOST_SECRET');
+      return;
+    }
+    res.writeHead(404); res.end('not found');
+  });
+
+  let cdp;
+  try {
+    mediaPort = await listen(mediaServer);
+    pubBPort = await listen(pubBServer);
+    pubAPort = await listen(pubAServer);
+    playerPort = await listen(playerServer);
+    hostPort = await listen(hostServer);
+
+    const mediaOrigin = `http://media.localhost:${mediaPort}`;
+    const pubAOrigin = `http://pub-a.localhost:${pubAPort}`;
+    const pubBOrigin = `http://pub-b.localhost:${pubBPort}`;
+    const playerOrigin = `http://player.localhost:${playerPort}`;
+    const hostOrigin = `http://host.localhost:${hostPort}`;
+
+    cdp = await launchCdp(browserPath);
+    const { browserContextId } = await cdp.send('Target.createBrowserContext');
+    const { targetId } = await cdp.send('Target.createTarget', { url: `${hostOrigin}/host.html`, browserContextId });
+    const { sessionId: hostSession } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+    await cdp.send('Page.enable', {}, hostSession);
+    await cdp.send('Runtime.enable', {}, hostSession);
+
+    const evalIn = async (sid, expr) => {
+      const r = await cdp.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }, sid);
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+      return r.result.value;
+    };
+
+    const attachFrame = async prefix => {
+      const target = await waitFor(async () => {
+        const { targetInfos } = await cdp.send('Target.getTargets');
+        return targetInfos.find(x => x.url.startsWith(prefix));
+      });
+      const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
+      await cdp.send('Runtime.enable', {}, sessionId);
+      return sessionId;
+    };
+
+    await waitFor(() => evalIn(hostSession, `window.__ready === true`));
+    await evalIn(hostSession, `localStorage.setItem('host_secret', 'h-secret')`);
+
+    const playerSession = await attachFrame(`${playerOrigin}/index.html`);
+    const pubASession = await attachFrame(`${pubAOrigin}/views/app/index.html`);
+    const pubBChildSession = await attachFrame(`${pubBOrigin}/child/views/app/index.html`);
+
+    await waitFor(() => evalIn(pubASession, `Boolean(window.__probe) && window.__probe.stepsReceived >= 1`));
+    await waitFor(() => evalIn(pubBChildSession, `Boolean(window.__probe) && window.__probe.stepsReceived >= 1`));
+
+    // 1. Cross-origin HTML view & javascript: HTML view were never framed or requested
+    assert.equal(hostSecretViewHits, 0, 'cross-origin kind: "html" targeting host must never be fetched');
+    const iframeAudit = await evalIn(playerSession, `(() => {
+      const frames = [...document.querySelectorAll('iframe')];
+      const extImg = document.querySelector('img[src="${mediaOrigin}/badge.svg"]');
+      return {
+        srcs: frames.map(f => f.src),
+        allCrossOriginSandboxed: frames.every(f => f.sandbox.contains('allow-scripts') && f.sandbox.contains('allow-same-origin') && f.sandbox.contains('allow-forms') && !f.getAttribute('allow')),
+        extMediaLoaded: Boolean(extImg && extImg.complete && extImg.naturalWidth > 0),
+        captionText: document.getElementById('wv-captions')?.textContent?.trim() ?? '',
+      };
+    })()`);
+    assert.equal(iframeAudit.srcs.length, 2, 'only pubA view and pubB nested view iframes exist');
+    assert.equal(iframeAudit.allCrossOriginSandboxed, true, 'cross-origin HTML iframes preserve sandbox and do not transfer host allow permissions');
+    assert.equal(iframeAudit.extMediaLoaded, true, 'external passive SVG media under #45 loads normally');
+    assert.equal(iframeAudit.captionText, 'Parent caption intro', 'parent captions render despite broken sibling child');
+
+    // 2. Parent view (pubA) and nested child view (pubB) are isolated in their own origins and support normal interactions
+    await evalIn(pubBChildSession, `document.getElementById('pub-btn').click(); document.getElementById('pub-submit').click();`);
+    await waitFor(() => evalIn(pubBChildSession, `window.__probe.formSinkLoaded`));
+
+    const pubAIso = await evalIn(pubASession, `window.__probe.checkIsolation([${JSON.stringify(hostOrigin)}, ${JSON.stringify(playerOrigin)}, ${JSON.stringify(pubBOrigin)}])`);
+    assert.equal(pubAIso.viewOrigin, pubAOrigin);
+    assert.equal(pubAIso.parentDocBlocked, true);
+    assert.equal(pubAIso.topDocBlocked, true);
+    assert.equal(pubAIso.allHostFetchesBlocked, true);
+    assert.equal(pubAIso.publisherApiOk, true);
+
+    const pubBIso = await evalIn(pubBChildSession, `window.__probe.checkIsolation([${JSON.stringify(hostOrigin)}, ${JSON.stringify(playerOrigin)}, ${JSON.stringify(pubAOrigin)}])`);
+    assert.equal(pubBIso.viewOrigin, pubBOrigin);
+    assert.equal(pubBIso.parentDocBlocked, true);
+    assert.equal(pubBIso.topDocBlocked, true);
+    assert.equal(pubBIso.cookieHasHostSecret, false);
+    assert.equal(pubBIso.localStorageHasHostSecret, false);
+    assert.equal(pubBIso.allHostFetchesBlocked, true);
+    assert.equal(pubBIso.publisherApiOk, true);
+    assert.equal(pubBIso.buttonClicks, 1);
+    assert.equal(pubBIso.formSinkLoaded, true);
+
+    // 3. Seeking across chapters works normally despite broken child manifest
+    await evalIn(hostSession, `document.getElementById('wv').seek(2500)`);
+    await waitFor(() => evalIn(playerSession, `document.getElementById('wv-captions')?.textContent?.trim() === 'Parent caption part two'`));
+
+    // 4. Switching to a broken locale emits an error without corrupting the active manifest
+    await evalIn(hostSession, `document.getElementById('wv').setLang('fr')`);
+    await waitFor(() => evalIn(hostSession, `window.__errors.length >= 1`));
+
+    // 5. Switching to a cross-origin locale (pubB/de) evaluates it in pubB's own origin context
+    await evalIn(hostSession, `document.getElementById('wv').setLang('de')`);
+    const pubBLocaleSession = await attachFrame(`${pubBOrigin}/de/views/de-app/index.html`);
+    await waitFor(() => evalIn(pubBLocaleSession, `Boolean(window.__probe) && window.__probe.stepsReceived >= 1`));
+    await evalIn(pubBLocaleSession, `document.getElementById('pub-btn').click(); document.getElementById('pub-submit').click();`);
+    await waitFor(() => evalIn(pubBLocaleSession, `window.__probe.formSinkLoaded`));
+
+    const localeIso = await evalIn(pubBLocaleSession, `window.__probe.checkIsolation([${JSON.stringify(hostOrigin)}, ${JSON.stringify(playerOrigin)}, ${JSON.stringify(pubAOrigin)}])`);
+    assert.equal(localeIso.viewOrigin, pubBOrigin);
+    assert.equal(localeIso.parentDocBlocked, true);
+    assert.equal(localeIso.topDocBlocked, true);
+    assert.equal(localeIso.cookieHasHostSecret, false);
+    assert.equal(localeIso.localStorageHasHostSecret, false);
+    assert.equal(localeIso.allHostFetchesBlocked, true);
+    assert.equal(localeIso.publisherApiOk, true);
+    assert.equal(localeIso.buttonClicks, 1);
+    assert.equal(localeIso.formSinkLoaded, true);
+
+    await cdp.send('Target.disposeBrowserContext', { browserContextId });
+  } finally {
+    try {
+      await cdp?.close();
+    } finally {
+      for (const s of [mediaServer, pubBServer, pubAServer, playerServer, hostServer]) {
+        s.closeAllConnections?.();
+        s.close();
+      }
     }
   }
 });

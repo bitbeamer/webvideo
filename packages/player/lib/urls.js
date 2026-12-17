@@ -115,3 +115,37 @@ export function normalizeHexColor(value) {
         return `#${trimmed}`;
     return undefined;
 }
+/**
+ * Resolves a manifest, locale, nested WebVideo, or media reference against `base`
+ * and allows only `http:` and `https:` URLs.
+ */
+export function resolveHttpUrl(raw, base) {
+    try {
+        const resolved = new URL(raw, base);
+        if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:')
+            return undefined;
+        return resolved;
+    }
+    catch {
+        return undefined;
+    }
+}
+/**
+ * Resolves a `kind: "html"` view URL against the declaring manifest URL and
+ * requires it to stay on that manifest's own HTTP(S) origin (or an optional
+ * proxy-declared upstream origin when previewing a remote bundle through a
+ * local CLI proxy).
+ */
+export function resolveSameOriginHtmlUrl(raw, manifestUrl, extraAllowedOrigin) {
+    if ((manifestUrl.protocol !== 'http:' && manifestUrl.protocol !== 'https:') || manifestUrl.origin === 'null') {
+        return undefined;
+    }
+    const resolved = resolveHttpUrl(raw, manifestUrl);
+    if (!resolved)
+        return undefined;
+    if (resolved.origin === manifestUrl.origin)
+        return resolved;
+    if (extraAllowedOrigin && resolved.origin === extraAllowedOrigin)
+        return resolved;
+    return undefined;
+}

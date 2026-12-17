@@ -70,8 +70,17 @@ For private or intranet bundles, restrict the header to the specific player orig
 
 ## Separating third-party content
 
-How you host a bundle determines which origin its `kind: "html"` views run in:
+How you host and play a bundle determines which origin its `kind: "html"` views run in and what browser boundaries apply:
 
+| Environment | Player origin | `kind: "html"` view origin | Origin boundary & notes |
+| --- | --- | --- | --- |
+| **Standalone** | Publisher origin | Publisher origin | Same origin as visiting the publisher’s site directly; normal browser permissions apply. |
+| **Hosted (`?url=`)** | Shared player origin | Declaring manifest’s origin | Cross-origin HTML views load directly from the publisher’s origin in a sandboxed iframe without transferring player permissions. |
+| **Embedded (`<webvideo-player>`)** | Publisher or shared player origin | Declaring manifest’s origin | Sandboxed outer iframe (`allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox`) isolates playback from the embedding host and is inherited by nested iframes. |
+| **CLI-local (`@webvideo/play ./dir`)** | `http://127.0.0.1:<port>` | `http://127.0.0.1:<port>` | Serves only the target directory (blocking path traversal and escaping symlinks); no access to unrelated local files. |
+| **CLI-remote (`@webvideo/play https://...`)** | `http://127.0.0.1:<port>` | `http://127.0.0.1:<port>` (for proxied views) | **Proxying changes the browser-visible origin** of proxied assets to the local preview origin and omits upstream CSP headers. Redirects outside the remote manifest’s origin or directory prefix are blocked. |
+
+- **Media loading vs. HTML execution**: Passive media and data (`video`, `image`, `svg`, `audio`, `soundtrack`, `captions`) may load over HTTP/HTTPS (including cross-origin media hosts with CORS where required) without executing scripts. Active `kind: "html"` views must stay on the declaring manifest’s own HTTP(S) origin and run with embedding restrictions whenever cross-origin to the player.
 - **Publisher-hosted bundles (recommended default)**: Serve your own `webvideo.json`, assets, and `views/` from your own static origin (optionally alongside `index.html` and `player.js`). First-party content keeps normal same-origin access on your domain, while any external player or embedding site remains separated by the browser’s same-origin policy.
 - **Third-party uploads hosted by your platform**: Never serve untrusted third-party WebVideo bundles from the same origin as a privileged web application (where users hold session cookies, auth tokens, or admin APIs). Serve user-uploaded bundles from a dedicated, unprivileged content origin (for example a separate static CDN domain with no application cookies) and enforce `Content-Security-Policy` headers appropriate to static content.
 - **Embedding policies**: Pair origin separation with `frame-ancestors`, `frame-src`, and [MDN’s `iframe` sandbox guidance](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe#sandbox) as described in [Origins, sandboxing & Content Security Policy](/embed#origins-sandboxing-content-security-policy-csp).

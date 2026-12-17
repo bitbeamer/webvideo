@@ -16,9 +16,9 @@ import {
 } from './motion.js';
 import { parseWebVtt } from './vtt.js';
 import { createWebVideoStage, type WebVideoStage } from './stage.js';
-import { isAllowedMessageOrigin, parseHostCommand } from './bridge.js';
+import { isAllowedMessageOrigin, parseExpectedOrigin, parseHostCommand } from './bridge.js';
 import { companionCss, copyText, formatTimeMs, mountCompanionPanel, mountScrubber, type CompanionController, type CompanionTab, type ScrubberController } from './companion.js';
-import { normalizeHexColor, parsePlaybackQuery } from './urls.js';
+import { normalizeHexColor, parsePlaybackQuery, resolveHttpUrl } from './urls.js';
 
 const ICONS = {
   play: 'M6 4l13 8-13 8z',
@@ -194,6 +194,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   if (query.background === 'transparent') document.documentElement.classList.add('wv-transparent');
 
   const initialBundleRaw = query.url || root.dataset.bundle || './webvideo.json';
+  const proxyOrigin = parseExpectedOrigin(root.dataset.proxyOrigin);
   let manifestUrl = new URL(initialBundleRaw, location.href);
   let manifest!: WebVideoManifest;
   let activeLang: string | undefined = query.lang;
@@ -207,26 +208,36 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     }
   }
 
-  async function fetchManifest(url: URL): Promise<WebVideoManifest> {
+  async function fetchManifest(url: URL): Promise<{ manifest: WebVideoManifest; finalUrl: URL }> {
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      throw new Error(`Unsupported manifest URL protocol: ${url.protocol}`);
+    }
     const res = await fetch(url.href);
     if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url.href}`);
+    const finalUrl = res.url ? resolveHttpUrl(res.url, url) : url;
+    if (!finalUrl) throw new Error(`Unsupported redirected manifest URL: ${res.url}`);
     const data: unknown = await res.json();
     const validationErr = validateWebVideoManifest(data);
     if (validationErr || !isWebVideoManifest(data)) {
       throw new Error(`Invalid WebVideo 1.0 manifest: ${validationErr ?? 'failed validation'}`);
     }
     validateVisualParentGraph(data.visuals);
-    return data;
+    return { manifest: data, finalUrl };
   }
 
   try {
-    manifest = await fetchManifest(manifestUrl);
+    const loaded = await fetchManifest(manifestUrl);
+    manifest = loaded.manifest;
+    manifestUrl = loaded.finalUrl;
     // If ?lang= was requested and matches a sibling locale, load that locale immediately
     if (activeLang && manifest.locales && activeLang.toLowerCase() !== (manifest.lang ?? '').toLowerCase()) {
       const targetLocale = manifest.locales.find(l => l.lang.toLowerCase() === activeLang!.toLowerCase());
       if (targetLocale) {
-        manifestUrl = new URL(targetLocale.src, manifestUrl);
-        manifest = await fetchManifest(manifestUrl);
+        const nextUrl = resolveHttpUrl(targetLocale.src, manifestUrl);
+        if (!nextUrl) throw new Error(`Unsupported locale manifest URL: ${targetLocale.src}`);
+        const nextLoaded = await fetchManifest(nextUrl);
+        manifestUrl = nextLoaded.finalUrl;
+        manifest = nextLoaded.manifest;
       }
     }
   } catch (err) {
@@ -758,6 +769,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     rootStage = createWebVideoStage({
       manifest,
       manifestUrl,
+      proxyOrigin,
       stageEl,
       stageGroup,
       frameGroup,
@@ -1202,12 +1214,18 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   async function switchLocale(lang: string): Promise<void> {
     const target = (manifest.locales ?? []).find(l => l.lang.toLowerCase() === lang.toLowerCase());
     if (!target) return;
+    const nextUrl = resolveHttpUrl(target.src, manifestUrl);
+    if (!nextUrl) {
+      emitParent('webvideo:error', { message: `Unsupported locale manifest URL: ${target.src}` });
+      return;
+    }
     const prevChapterId = lastChapterId;
     const wasPlaying = playing;
     pause();
     try {
-      manifestUrl = new URL(target.src, manifestUrl);
-      manifest = await fetchManifest(manifestUrl);
+      const nextLoaded = await fetchManifest(nextUrl);
+      manifestUrl = nextLoaded.finalUrl;
+      manifest = nextLoaded.manifest;
       activeLang = manifest.lang ?? target.lang;
       buildLayers();
       resizeStage();

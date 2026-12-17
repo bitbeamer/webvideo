@@ -3,6 +3,7 @@ import type { Viewport } from './contracts.js';
 export interface PlayerHtmlOptions {
   playerScriptUrl?: string;
   bundleUrl?: string;
+  proxyOrigin?: string;
   description?: string;
   canonicalUrl?: string;
   posterUrl?: string;
@@ -27,6 +28,7 @@ export function buildWebVideoPlayerHtml(
   const lang = escapeHtml(options?.lang || 'en');
   const ratio = `${viewport.width} / ${viewport.height}`;
   const bundleAttr = options?.bundleUrl?.trim() ? ` data-bundle="${escapeHtml(options.bundleUrl.trim())}"` : '';
+  const proxyOriginAttr = options?.proxyOrigin?.trim() ? ` data-proxy-origin="${escapeHtml(options.proxyOrigin.trim())}"` : '';
   const scriptSrc = escapeHtml(options?.playerScriptUrl?.trim() || './player.js');
   const meta: string[] = [];
   if (options?.description) {
@@ -61,7 +63,7 @@ html.wv-transparent,.wv-transparent body{background:transparent;color-scheme:nor
 </style>
 </head>
 <body>
-<div id="webvideo-root" data-aspect="${ratio}"${bundleAttr}></div>
+<div id="webvideo-root" data-aspect="${ratio}"${bundleAttr}${proxyOriginAttr}></div>
 <script type="module" src="${scriptSrc}"></script>
 </body>
 </html>

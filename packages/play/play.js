@@ -286,6 +286,7 @@ function buildWebVideoPlayerHtml(title, viewport, options) {
 	const lang = escapeHtml(options?.lang || "en");
 	const ratio = `${viewport.width} / ${viewport.height}`;
 	const bundleAttr = options?.bundleUrl?.trim() ? ` data-bundle="${escapeHtml(options.bundleUrl.trim())}"` : "";
+	const proxyOriginAttr = options?.proxyOrigin?.trim() ? ` data-proxy-origin="${escapeHtml(options.proxyOrigin.trim())}"` : "";
 	const scriptSrc = escapeHtml(options?.playerScriptUrl?.trim() || "./player.js");
 	const meta = [];
 	if (options?.description) {
@@ -319,7 +320,7 @@ html.wv-transparent,.wv-transparent body{background:transparent;color-scheme:nor
 </style>
 </head>
 <body>
-<div id="webvideo-root" data-aspect="${ratio}"${bundleAttr}></div>
+<div id="webvideo-root" data-aspect="${ratio}"${bundleAttr}${proxyOriginAttr}></div>
 <script type="module" src="${scriptSrc}"><\/script>
 </body>
 </html>
@@ -374,6 +375,29 @@ function localWebVideo(path) {
 		rootDir,
 		bundlePath
 	};
+}
+const REDIRECT_STATUSES = /* @__PURE__ */ new Set([
+	301,
+	302,
+	303,
+	307,
+	308
+]);
+const RESERVED_ROOT_ROUTES = /* @__PURE__ */ new Set([
+	"",
+	"index.html",
+	"404.html",
+	"player.js",
+	"embed.js"
+]);
+function isScopedRemoteUrl(url, baseUrl) {
+	return (url.protocol === "http:" || url.protocol === "https:") && url.origin === baseUrl.origin && url.pathname.startsWith(baseUrl.pathname);
+}
+function toLocalProxyPath(url, proxyRootUrl) {
+	if (!isScopedRemoteUrl(url, proxyRootUrl)) return void 0;
+	const relPath = url.pathname.slice(proxyRootUrl.pathname.length);
+	if (RESERVED_ROOT_ROUTES.has(relPath)) return url.href;
+	return `/${relPath}${url.search}${url.hash}`;
 }
 function normalizeRemoteWebVideoUrl(rawUrl) {
 	const { manifest } = webVideoUrls(new URL(rawUrl.trim()));
@@ -501,6 +525,7 @@ async function serveWebVideo(source, port, bindHost, ready, scripts) {
 	};
 	const playerHtml = buildWebVideoPlayerHtml(parsed.title?.trim() || "WebVideo", viewport, {
 		bundleUrl: `./${manifestName}`,
+		proxyOrigin: effectiveBaseUrl?.origin,
 		lang: parsed.lang,
 		offline: true
 	});
@@ -517,7 +542,11 @@ async function serveWebVideo(source, port, bindHost, ready, scripts) {
 				return;
 			}
 			const isHead = req.method === "HEAD";
-			const wirePathname = (req.url ?? "/").split(/[?#]/)[0] || "/";
+			const rawReqUrl = req.url ?? "/";
+			const qIdx = rawReqUrl.indexOf("?");
+			const hashIdx = rawReqUrl.indexOf("#");
+			const wirePathname = rawReqUrl.split(/[?#]/)[0] || "/";
+			const wireSearch = qIdx >= 0 && (hashIdx < 0 || qIdx < hashIdx) ? rawReqUrl.slice(qIdx, hashIdx >= 0 ? hashIdx : void 0) : "";
 			const rawRelPath = wirePathname === "/" ? "index.html" : wirePathname.replace(/^\/+/, "");
 			const decodedSegments = [];
 			const encodedSegments = [];
@@ -613,7 +642,8 @@ async function serveWebVideo(source, port, bindHost, ready, scripts) {
 				let upstreamTarget = encodedSegments.join("/");
 				if (upstreamTarget.endsWith("/")) upstreamTarget += "index.html";
 				const upstreamUrl = new URL(upstreamTarget, effectiveBaseUrl);
-				if (upstreamUrl.origin !== effectiveBaseUrl.origin || !upstreamUrl.pathname.startsWith(effectiveBaseUrl.pathname)) {
+				if (wireSearch) upstreamUrl.search = wireSearch;
+				if (!isScopedRemoteUrl(upstreamUrl, effectiveBaseUrl)) {
 					res.writeHead(403);
 					res.end("Forbidden");
 					return;
@@ -623,8 +653,32 @@ async function serveWebVideo(source, port, bindHost, ready, scripts) {
 				const upRes = await fetch(upstreamUrl, {
 					method: isHead ? "HEAD" : "GET",
 					headers,
-					redirect: "follow"
+					redirect: "manual"
 				});
+				if (REDIRECT_STATUSES.has(upRes.status)) {
+					const location = upRes.headers.get("location");
+					upRes.body?.cancel().catch(() => {});
+					if (location) {
+						let nextUrl;
+						try {
+							nextUrl = new URL(location, upstreamUrl);
+						} catch {
+							nextUrl = void 0;
+						}
+						const localLocation = nextUrl ? toLocalProxyPath(nextUrl, effectiveBaseUrl) : void 0;
+						if (!localLocation) {
+							res.writeHead(403);
+							res.end("Forbidden");
+							return;
+						}
+						res.writeHead(upRes.status, {
+							Location: localLocation,
+							"Cache-Control": "no-cache"
+						});
+						res.end();
+						return;
+					}
+				}
 				const upType = upRes.headers.get("content-type");
 				const inferredMime = staticMime(decodeURIComponent(upstreamUrl.pathname));
 				const outHeaders = {

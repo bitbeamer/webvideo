@@ -995,3 +995,281 @@ test('#50: bridge origin, command, state patch, and HTML view payload validation
   assert.deepEqual(Object.keys(parsedGeom.geometry), ['hl1']);
   assert.deepEqual(parsedGeom.geometry.hl1, { box: { x: 0.1, y: 0.2, width: 0.3, height: 0.1 } });
 });
+
+test('#51: URL helpers distinguish external HTTP(S) media from same-origin HTML execution', async () => {
+  const { resolveHttpUrl, resolveSameOriginHtmlUrl } = await import('../dist/urls.js');
+  const base = new URL('https://publisher.example/videos/demo/webvideo.json');
+
+  // Passive media / nested / locale references allow HTTP(S) including external origins
+  assert.equal(resolveHttpUrl('assets/clip.mp4', base)?.href, 'https://publisher.example/videos/demo/assets/clip.mp4');
+  assert.equal(resolveHttpUrl('https://cdn.example/media/clip.mp4', base)?.href, 'https://cdn.example/media/clip.mp4');
+  assert.equal(resolveHttpUrl('javascript:alert(1)', base), undefined);
+  assert.equal(resolveHttpUrl('data:text/html,hi', base), undefined);
+  assert.equal(resolveHttpUrl('file:///etc/passwd', base), undefined);
+
+  // Active kind: "html" views must stay on the declaring manifest's own HTTP(S) origin
+  assert.equal(resolveSameOriginHtmlUrl('views/app/index.html', base)?.href, 'https://publisher.example/videos/demo/views/app/index.html');
+  assert.equal(resolveSameOriginHtmlUrl('https://publisher.example/shared/view.html', base)?.href, 'https://publisher.example/shared/view.html');
+  assert.equal(resolveSameOriginHtmlUrl('https://host.example/internal.html', base), undefined);
+  assert.equal(resolveSameOriginHtmlUrl('https://other.example/view.html', base), undefined);
+  assert.equal(resolveSameOriginHtmlUrl('javascript:alert(1)', base), undefined);
+  assert.equal(resolveSameOriginHtmlUrl('data:text/html,<script>1</script>', base), undefined);
+  assert.equal(resolveSameOriginHtmlUrl('blob:https://publisher.example/123', base), undefined);
+
+  // Local CLI remote-proxy preview preserves the upstream publisher origin without relaxing other origins
+  const localProxyBase = new URL('http://127.0.0.1:4173/webvideo.json');
+  assert.equal(
+    resolveSameOriginHtmlUrl('https://publisher.example/video/views/app/index.html?variant=de', localProxyBase, 'https://publisher.example')?.href,
+    'https://publisher.example/video/views/app/index.html?variant=de',
+  );
+  assert.equal(resolveSameOriginHtmlUrl('https://other.example/view.html', localProxyBase, 'https://publisher.example'), undefined);
+  assert.equal(resolveSameOriginHtmlUrl('javascript:alert(1)', localProxyBase, 'https://publisher.example'), undefined);
+
+  // Schema rejects non-HTTP(S) schemes for html, webvideo, and locale src
+  const schema = JSON.parse(await readFile(join(process.cwd(), 'schemas/webvideo.v1.json'), 'utf8'));
+  const ajv = new Ajv({ allErrors: true });
+  const validate = ajv.compile(schema);
+  const baseDoc = { version: 1, viewport: { width: 1280, height: 720 }, duration_ms: 2000 };
+  assert.equal(validate({ ...baseDoc, visuals: [{ id: 'h', kind: 'html', src: 'views/app/index.html', start_ms: 0, end_ms: 2000 }] }), true);
+  assert.equal(validate({ ...baseDoc, visuals: [{ id: 'h', kind: 'html', src: 'javascript:alert(1)', start_ms: 0, end_ms: 2000 }] }), false);
+  assert.equal(validate({ ...baseDoc, visuals: [{ id: 'h', kind: 'html', src: 'data:text/html,hi', start_ms: 0, end_ms: 2000 }] }), false);
+  assert.equal(validate({ ...baseDoc, visuals: [{ id: 'w', kind: 'webvideo', src: 'https://partner.example/webvideo.json', start_ms: 0, end_ms: 2000 }] }), true);
+  assert.equal(validate({ ...baseDoc, visuals: [{ id: 'w', kind: 'webvideo', src: 'data:application/json,{}', start_ms: 0, end_ms: 2000 }] }), false);
+  assert.equal(validate({
+    ...baseDoc,
+    visuals: [{ id: 's', kind: 'svg', src: 'a.svg', start_ms: 0, end_ms: 2000 }],
+    locales: [{ lang: 'de', label: 'Deutsch', src: 'javascript:alert(1)' }],
+  }), false);
+});
+
+test('#51: CLI local serving and remote proxying prevent access to unrelated local or host resources', async () => {
+  const { createServer, request: httpRequest } = await import('node:http');
+  const rawGetStatus = (baseUrl, rawPath) => new Promise((resolveStatus, rejectStatus) => {
+    const u = new URL(baseUrl);
+    const req = httpRequest({ hostname: u.hostname, port: u.port, path: rawPath, method: 'GET' }, res => {
+      res.resume();
+      resolveStatus(res.statusCode);
+    });
+    req.on('error', rejectStatus);
+    req.end();
+  });
+  const { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { spawn } = await import('node:child_process');
+
+  const tmpRoot = mkdtempSync(join(tmpdir(), 'wv-cli-scope-'));
+  const bundleDir = join(tmpRoot, 'bundle');
+  const outsideFile = join(tmpRoot, 'secret.txt');
+  mkdirSync(join(bundleDir, 'assets'), { recursive: true });
+  writeFileSync(outsideFile, 'OUTSIDE_LOCAL_SECRET', 'utf8');
+  writeFileSync(join(bundleDir, 'assets', 'ok.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>', 'utf8');
+  symlinkSync(outsideFile, join(bundleDir, 'assets', 'escape-link.txt'));
+  const minimalManifest = {
+    version: 1,
+    title: 'Scope Test',
+    viewport: { width: 1280, height: 720 },
+    duration_ms: 2000,
+    visuals: [{ id: 'bg', kind: 'svg', src: 'assets/ok.svg', start_ms: 0, end_ms: 2000 }],
+  };
+  writeFileSync(join(bundleDir, 'webvideo.json'), JSON.stringify(minimalManifest), 'utf8');
+
+  async function startPlayCli(target) {
+    const child = spawn(process.execPath, ['packages/play/play.js', target, '--host', '127.0.0.1', '--port', '0'], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const url = await new Promise((resolveUrl, rejectUrl) => {
+      let stdout = '';
+      let stderr = '';
+      const timer = setTimeout(() => rejectUrl(new Error(`CLI start timeout: ${stderr}`)), 8000);
+      timer.unref();
+      child.stdout.on('data', chunk => {
+        stdout += chunk.toString('utf8');
+        const m = stdout.match(/Open (http:\/\/[^\s]+) to play/);
+        if (m) {
+          clearTimeout(timer);
+          resolveUrl(m[1]);
+        }
+      });
+      child.stderr.on('data', chunk => { stderr += chunk.toString('utf8'); });
+      child.once('exit', code => {
+        clearTimeout(timer);
+        rejectUrl(new Error(`CLI exited early (${code}): ${stderr}`));
+      });
+    });
+    return {
+      url,
+      stop: async () => {
+        if (child.exitCode === null) {
+          child.kill('SIGTERM');
+          await new Promise(r => child.once('exit', r));
+        }
+      },
+    };
+  }
+
+  let localCli;
+  let remoteCli;
+  let internalHits = 0;
+  const internalServer = createServer((req, res) => {
+    internalHits++;
+    res.writeHead(200, { 'Content-Type': 'text/plain' });
+    res.end('INTERNAL_HOST_SECRET');
+  });
+  let internalPort;
+  let remotePort;
+  const remoteServer = createServer((req, res) => {
+    const u = new URL(req.url, 'http://127.0.0.1');
+    if (u.pathname === '/video/webvideo.json') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        ...minimalManifest,
+        visuals: [
+          ...minimalManifest.visuals,
+          { id: 'in-bundle-abs-html', kind: 'html', src: `http://127.0.0.1:${remotePort}/video/views/app/index.html`, start_ms: 0, end_ms: 2000 },
+          { id: 'root-index-html', kind: 'html', src: `http://127.0.0.1:${remotePort}/video/index.html`, start_ms: 0, end_ms: 2000 },
+          { id: 'out-of-scope-html', kind: 'html', src: `http://127.0.0.1:${remotePort}/other/view.html`, start_ms: 0, end_ms: 2000 },
+        ],
+      }));
+      return;
+    }
+    if (u.pathname === '/video/index.html') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<!doctype html><p>publisher-root-view</p>');
+      return;
+    }
+    if (u.pathname === '/video/child.json') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        ...minimalManifest,
+        visuals: [
+          { id: 'child-abs-html', kind: 'html', src: `http://127.0.0.1:${remotePort}/video/views/app/index.html`, start_ms: 0, end_ms: 2000 },
+        ],
+      }));
+      return;
+    }
+    if (u.pathname === '/video/alias/webvideo.json') {
+      res.writeHead(302, { Location: '/video/actual/webvideo.json' });
+      res.end();
+      return;
+    }
+    if (u.pathname === '/video/actual/webvideo.json') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        ...minimalManifest,
+        visuals: [
+          { id: 'redir-html', kind: 'html', src: `http://127.0.0.1:${remotePort}/video/actual/views/index.html?variant=de`, start_ms: 0, end_ms: 2000 },
+        ],
+      }));
+      return;
+    }
+    if (u.pathname === '/video/actual/views/index.html') {
+      if (u.searchParams.get('variant') !== 'de') {
+        res.writeHead(404); res.end('missing variant');
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<!doctype html><p>actual-de</p>');
+      return;
+    }
+    if (u.pathname === '/video/views/alias-to-root.html') {
+      res.writeHead(302, { Location: '/video/index.html' });
+      res.end();
+      return;
+    }
+    if (u.pathname === '/video/views/alias.html') {
+      res.writeHead(302, { Location: '/video/views/actual/index.html' });
+      res.end();
+      return;
+    }
+    if (u.pathname === '/video/views/actual/index.html') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<!doctype html><link rel="stylesheet" href="style.css"><p>actual-view</p>');
+      return;
+    }
+    if (u.pathname === '/video/views/actual/style.css') {
+      res.writeHead(200, { 'Content-Type': 'text/css; charset=utf-8' });
+      res.end('body{color:#fff}');
+      return;
+    }
+    if (u.pathname === '/video/__wv_remote__/cover.svg') {
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml' });
+      res.end('<svg xmlns="http://www.w3.org/2000/svg"/>');
+      return;
+    }
+    if (u.pathname === '/video/assets/ok.svg') {
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml' });
+      res.end('<svg xmlns="http://www.w3.org/2000/svg"/>');
+      return;
+    }
+    if (u.pathname === '/video/assets/in-scope-redirect.svg') {
+      res.writeHead(302, { Location: '/video/assets/ok.svg' });
+      res.end();
+      return;
+    }
+    if (u.pathname === '/video/assets/escape-dir') {
+      res.writeHead(302, { Location: '/other/secret.txt' });
+      res.end();
+      return;
+    }
+    if (u.pathname === '/video/assets/escape-host') {
+      res.writeHead(302, { Location: `http://127.0.0.1:${internalPort}/secret` });
+      res.end();
+      return;
+    }
+    if (u.pathname === '/other/secret.txt') {
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end('OTHER_REMOTE_DIR_SECRET');
+      return;
+    }
+    res.writeHead(404); res.end('not found');
+  });
+
+  try {
+    // 1. CLI-local scoping
+    localCli = await startPlayCli(bundleDir);
+    assert.equal((await fetch(`${localCli.url}assets/ok.svg`)).status, 200);
+    assert.equal((await fetch(`${localCli.url}assets/escape-link.txt`)).status, 403);
+    assert.equal(await rawGetStatus(localCli.url, '/%2e%2e/secret.txt'), 403);
+
+    // 2. CLI-remote scoping & redirect containment
+    internalPort = await new Promise(r => internalServer.listen(0, '127.0.0.1', () => r(internalServer.address().port)));
+    remotePort = await new Promise(r => remoteServer.listen(0, '127.0.0.1', () => r(remoteServer.address().port)));
+    remoteCli = await startPlayCli(`http://127.0.0.1:${remotePort}/video/webvideo.json`);
+
+    const playerShellHtml = await (await fetch(remoteCli.url)).text();
+    assert.ok(
+      playerShellHtml.includes(`data-proxy-origin="http://127.0.0.1:${remotePort}"`),
+      'CLI-remote player shell records upstream publisher origin for absolute HTML views',
+    );
+    const proxiedManifest = await (await fetch(`${remoteCli.url}webvideo.json`)).json();
+    assert.equal(proxiedManifest.visuals.find(v => v.id === 'in-bundle-abs-html')?.src, `http://127.0.0.1:${remotePort}/video/views/app/index.html`);
+    assert.equal(proxiedManifest.visuals.find(v => v.id === 'root-index-html')?.src, `http://127.0.0.1:${remotePort}/video/index.html`);
+    assert.equal(proxiedManifest.visuals.find(v => v.id === 'out-of-scope-html')?.src, `http://127.0.0.1:${remotePort}/other/view.html`);
+    assert.equal((await fetch(`${remoteCli.url}__wv_remote__/cover.svg`)).status, 200, 'ordinary bundle path named __wv_remote__ is proxied without collision');
+    const redirectedManifestRes = await fetch(`${remoteCli.url}alias/webvideo.json`);
+    assert.equal(redirectedManifestRes.status, 200);
+    assert.equal(redirectedManifestRes.url, `${remoteCli.url}actual/webvideo.json`);
+    const redirectedViewRes = await fetch(`${remoteCli.url}views/alias.html`);
+    assert.equal(redirectedViewRes.status, 200);
+    assert.equal(redirectedViewRes.url, `${remoteCli.url}views/actual/index.html`);
+    assert.equal((await fetch(new URL('style.css', redirectedViewRes.url))).status, 200);
+    const redirectedRootViewRes = await fetch(`${remoteCli.url}views/alias-to-root.html`);
+    assert.equal(redirectedRootViewRes.status, 200);
+    assert.ok((await redirectedRootViewRes.text()).includes('publisher-root-view'), 'redirect to bundle index.html serves publisher document instead of player shell');
+    assert.equal((await fetch(`${remoteCli.url}actual/views/index.html?variant=de`)).status, 200);
+    assert.equal((await fetch(`${remoteCli.url}assets/ok.svg`)).status, 200);
+    assert.equal((await fetch(`${remoteCli.url}assets/in-scope-redirect.svg`)).status, 200);
+    assert.equal((await fetch(`${remoteCli.url}assets/escape-dir`)).status, 403);
+    assert.equal((await fetch(`${remoteCli.url}assets/escape-host`)).status, 403);
+    assert.equal(await rawGetStatus(remoteCli.url, '/%2e%2e/other/secret.txt'), 403);
+    assert.equal(internalHits, 0, 'remote proxy must never fetch redirected local/host service');
+  } finally {
+    await localCli?.stop();
+    await remoteCli?.stop();
+    internalServer.closeAllConnections?.();
+    internalServer.close();
+    remoteServer.closeAllConnections?.();
+    remoteServer.close();
+    rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});

@@ -30,3 +30,15 @@ export interface PlaybackQueryOptions {
 }
 export declare function parsePlaybackQuery(search: string): PlaybackQueryOptions;
 export declare function normalizeHexColor(value: string | undefined): string | undefined;
+/**
+ * Resolves a manifest, locale, nested WebVideo, or media reference against `base`
+ * and allows only `http:` and `https:` URLs.
+ */
+export declare function resolveHttpUrl(raw: string, base: URL): URL | undefined;
+/**
+ * Resolves a `kind: "html"` view URL against the declaring manifest URL and
+ * requires it to stay on that manifest's own HTTP(S) origin (or an optional
+ * proxy-declared upstream origin when previewing a remote bundle through a
+ * local CLI proxy).
+ */
+export declare function resolveSameOriginHtmlUrl(raw: string, manifestUrl: URL, extraAllowedOrigin?: string): URL | undefined;
