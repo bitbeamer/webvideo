@@ -159,7 +159,7 @@ try {
 
   const launcher = await bundle(join(root, 'dist/cli.js'), 'node');
   await writePackage('play', { ...scripts, 'play.js': launcher }, {
-    bin: { 'webvideo-play': './play.js' },
+    bin: { 'webvideo-play': 'play.js' },
     engines: { node: '>=22' },
   });
 
