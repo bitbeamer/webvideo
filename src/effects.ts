@@ -245,20 +245,256 @@ export function sampleLaserPosition(
   return { x: last.x, y: last.y };
 }
 
+export function computeStaticEffectsKey(
+  effects: readonly WebVideoEffect[],
+  elapsedMs: number,
+  width: number,
+  height: number,
+  geomVersion: number,
+): string | null {
+  let key = `${width}x${height}|g${geomVersion}`;
+  let activeCount = 0;
+  for (let i = 0; i < effects.length; i++) {
+    const effect = effects[i];
+    if (elapsedMs < effect.start_ms || elapsedMs >= effect.end_ms) continue;
+    const env = envelopeAlpha(effect, elapsedMs);
+    if (env <= 0) continue;
+    // Any fade-in/fade-out transition is dynamic
+    if (env < 1) return null;
+    activeCount++;
+    switch (effect.kind) {
+      case 'spotlight':
+        break;
+      case 'highlight':
+        if (effect.words && effect.words.length > 0) return null;
+        break;
+      case 'underline': {
+        if (effect.words && effect.words.length > 0) return null;
+        const totalDur = Math.max(1, effect.end_ms - effect.start_ms);
+        const inSpan = Math.max(1, Math.min(effect.in_ms ?? 350, totalDur));
+        const outSpan = Math.max(0, Math.min(effect.out_ms ?? 0, totalDur));
+        if (elapsedMs < effect.start_ms + inSpan) return null;
+        if (outSpan > 0 && elapsedMs > effect.end_ms - outSpan) return null;
+        break;
+      }
+      case 'arrow': {
+        const drawDur = Math.max(1, Math.min(effect.in_ms ?? 320, effect.end_ms - effect.start_ms));
+        if (elapsedMs < effect.start_ms + drawDur) return null;
+        break;
+      }
+      case 'stamp': {
+        if (effect.motion === 'pop') {
+          const inMs = Math.max(1, effect.in_ms ?? 220);
+          if (elapsedMs < effect.start_ms + inMs) return null;
+        }
+        break;
+      }
+      case 'laser':
+      case 'cursor':
+        return null;
+    }
+    key += `|${effect.id}`;
+  }
+  return activeCount > 0 ? key : null;
+}
+
+export interface EffectRenderer {
+  paint(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    effects: readonly WebVideoEffect[],
+    elapsedMs: number,
+    resolveGeometry: GeometryResolver,
+  ): boolean;
+  clearCaches(): void;
+  destroy(): void;
+}
+
+interface SpotlightMaskEntry {
+  key: string;
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D | null;
+  lastUsed: number;
+}
+
+const MAX_SPOTLIGHT_CACHE_ENTRIES = 4;
+
+class WebVideoEffectRenderer implements EffectRenderer {
+  #spotlightCache: SpotlightMaskEntry[] = [];
+  #useSeq = 0;
+
+  #acquireSpotlightMask(key: string, width: number, height: number): { entry: SpotlightMaskEntry; hit: boolean } | undefined {
+    for (const item of this.#spotlightCache) {
+      if (item.key === key && item.canvas.width === width && item.canvas.height === height) {
+        item.lastUsed = ++this.#useSeq;
+        return { entry: item, hit: true };
+      }
+    }
+    if (typeof document === 'undefined') return undefined;
+
+    let entry: SpotlightMaskEntry;
+    if (this.#spotlightCache.length < MAX_SPOTLIGHT_CACHE_ENTRIES) {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      entry = { key, canvas, ctx: canvas.getContext('2d'), lastUsed: ++this.#useSeq };
+      this.#spotlightCache.push(entry);
+    } else {
+      // Reuse least-recently-used canvas to avoid allocating a new element
+      let oldest = this.#spotlightCache[0];
+      for (let i = 1; i < this.#spotlightCache.length; i++) {
+        if (this.#spotlightCache[i].lastUsed < oldest.lastUsed) oldest = this.#spotlightCache[i];
+      }
+      entry = oldest;
+      entry.key = key;
+      entry.lastUsed = ++this.#useSeq;
+      if (entry.canvas.width !== width || entry.canvas.height !== height) {
+        entry.canvas.width = width;
+        entry.canvas.height = height;
+      }
+      if (!entry.ctx) entry.ctx = entry.canvas.getContext('2d');
+    }
+    return { entry, hit: false };
+  }
+
+  paintSpotlight(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    effect: Extract<WebVideoEffect, { kind: 'spotlight' }>,
+    env: number,
+    resolveGeometry: GeometryResolver,
+  ): void {
+    const allBoxes: NormalizedBox[] = [];
+    effect.targets.forEach((t, idx) => {
+      allBoxes.push(...resolveBoxes(`${effect.id}:${idx}`, t, effect.visual, resolveGeometry).boxes);
+    });
+    const padX = (effect.padding?.x ?? 0.012) * width;
+    const padY = (effect.padding?.y ?? 0.012) * height;
+    const r = effect.radius ?? 14;
+    const bg = effect.color ?? '#000000';
+    const shape = effect.shape ?? 'rounded-rect';
+    const rawSoft = effect.softness ?? 0;
+    const softPx = rawSoft > 1
+      ? rawSoft * (Math.min(width, height) / 720)
+      : rawSoft * Math.min(width, height) * 0.45;
+
+    let boxesKey = '';
+    for (let i = 0; i < allBoxes.length; i++) {
+      const b = allBoxes[i];
+      if (i > 0) boxesKey += ';';
+      boxesKey += `${b.x.toFixed(5)},${b.y.toFixed(5)},${b.width.toFixed(5)},${b.height.toFixed(5)}`;
+    }
+    const maskKey = `${width}x${height}|${bg}|${shape}|${r}|${padX.toFixed(2)}|${padY.toFixed(2)}|${softPx.toFixed(2)}|${boxesKey}`;
+    const acquired = this.#acquireSpotlightMask(maskKey, width, height);
+    if (!acquired || !acquired.entry.ctx) return;
+
+    const { entry, hit } = acquired;
+    if (!hit) {
+      const octx = entry.ctx!;
+      octx.save();
+      octx.globalCompositeOperation = 'source-over';
+      octx.clearRect(0, 0, width, height);
+      octx.fillStyle = hexToRgba(bg, 1);
+      octx.fillRect(0, 0, width, height);
+      octx.globalCompositeOperation = 'destination-out';
+
+      const drawCutout = (expand: number, alpha: number) => {
+        octx.fillStyle = `rgba(0,0,0,${clamp(alpha, 0, 1)})`;
+        for (const b of allBoxes) {
+          const x = b.x * width - padX - expand;
+          const y = b.y * height - padY - expand;
+          const w = Math.max(1, b.width * width + (padX + expand) * 2);
+          const h = Math.max(1, b.height * height + (padY + expand) * 2);
+          octx.beginPath();
+          if (shape === 'ellipse') {
+            octx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+          } else {
+            const rad = Math.min(r + Math.max(0, expand * 0.5), w / 2, h / 2);
+            roundedRectPath(octx, x, y, w, h, rad);
+          }
+          octx.fill();
+        }
+      };
+
+      if (softPx > 1) {
+        const steps = 16;
+        for (let i = steps; i >= 1; i--) {
+          const t = i / steps;
+          const smooth = t * t * (3 - 2 * t);
+          const expand = (1 - t) * softPx;
+          drawCutout(expand, smooth * (1 / (steps * 0.35)));
+        }
+      }
+      drawCutout(0, 1);
+      octx.restore();
+    }
+
+    ctx.globalAlpha = clamp(effect.opacity * env, 0, 1);
+    ctx.drawImage(entry.canvas, 0, 0);
+  }
+
+  paint(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    effects: readonly WebVideoEffect[],
+    elapsedMs: number,
+    resolveGeometry: GeometryResolver,
+  ): boolean {
+    return paintWebVideoEffectsInternal(ctx, width, height, effects, elapsedMs, resolveGeometry, this);
+  }
+
+  clearCaches(): void {
+    for (const item of this.#spotlightCache) {
+      item.key = '';
+    }
+  }
+
+  destroy(): void {
+    for (const item of this.#spotlightCache) {
+      item.canvas.width = 0;
+      item.canvas.height = 0;
+      item.ctx = null;
+      item.key = '';
+    }
+    this.#spotlightCache.length = 0;
+  }
+}
+
+export function createEffectRenderer(): EffectRenderer {
+  return new WebVideoEffectRenderer();
+}
+
 export function paintWebVideoEffects(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
-  effects: WebVideoEffect[],
+  effects: readonly WebVideoEffect[],
   elapsedMs: number,
   resolveGeometry: GeometryResolver,
-): void {
+): boolean {
+  return paintWebVideoEffectsInternal(ctx, width, height, effects, elapsedMs, resolveGeometry);
+}
+
+function paintWebVideoEffectsInternal(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  effects: readonly WebVideoEffect[],
+  elapsedMs: number,
+  resolveGeometry: GeometryResolver,
+  renderer?: WebVideoEffectRenderer,
+): boolean {
+  if (effects.length === 0 || width <= 0 || height <= 0) return false;
   ctx.clearRect(0, 0, width, height);
-  if (effects.length === 0 || width <= 0 || height <= 0) return;
+  let painted = false;
 
   for (const effect of effects) {
     const env = envelopeAlpha(effect, elapsedMs);
     if (env <= 0) continue;
+    painted = true;
 
     ctx.save();
     switch (effect.kind) {
@@ -372,6 +608,10 @@ export function paintWebVideoEffects(
       }
 
       case 'spotlight': {
+        if (renderer) {
+          renderer.paintSpotlight(ctx, width, height, effect, env, resolveGeometry);
+          break;
+        }
         const allBoxes: NormalizedBox[] = [];
         effect.targets.forEach((t, idx) => {
           allBoxes.push(...resolveBoxes(`${effect.id}:${idx}`, t, effect.visual, resolveGeometry).boxes);
@@ -656,4 +896,5 @@ export function paintWebVideoEffects(
     }
     ctx.restore();
   }
+  return painted;
 }

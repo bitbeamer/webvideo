@@ -1,5 +1,4 @@
 import type {
-  EffectTarget,
   HtmlVisual,
   ImageVisual,
   NormalizedBox,
@@ -12,22 +11,15 @@ import type {
   WebVideoMeasuredGeometry,
   WebVideoStepMediaSync,
   WebVideoSubVisual,
-  WebVideoVisual,
 } from './contracts.js';
 import { isWebVideoManifest, validateWebVideoManifest } from './contracts.js';
 import { resolveHttpUrl, resolveSameOriginHtmlUrl } from './urls.js';
 import {
   assertValidSubVideoNesting,
   clamp,
-  computeLayerStackOrder,
   DEFAULT_MAX_NESTING_DEPTH,
-  evaluateAudioClipGain,
-  evaluateAudioClipPan,
-  evaluateCamera,
-  evaluateSoundtrackGain,
-  evaluateSubVideoClock,
-  evaluateVideoSegmentTime,
-  evaluateVisualState,
+  evaluateAudioClipGainSorted,
+  evaluateVideoSegmentTimeSorted,
   findTriggeredInteractionPause,
   formatMaskCss,
   FULL_STAGE_BOX,
@@ -38,7 +30,19 @@ import {
   type CutInterval,
   type SpeechWindow,
 } from './motion.js';
-import { paintWebVideoEffects, type GeometryResolver } from './effects.js';
+import {
+  evaluatePreparedCamera,
+  evaluatePreparedHtmlStep,
+  evaluatePreparedImageFrameUrl,
+  evaluatePreparedSoundtrackGain,
+  evaluatePreparedSubVideoClock,
+  evaluatePreparedVideoSegment,
+  evaluatePreparedVisualState,
+  prepareTimeline,
+  type PreparedTimeline,
+  type PreparedVisual,
+} from './timeline.js';
+import { computeStaticEffectsKey, createEffectRenderer, type GeometryResolver } from './effects.js';
 import {
   isAllowedMessageOrigin,
   parseExpectedOrigin,
@@ -48,12 +52,90 @@ import {
   parseViewNavigate,
 } from './bridge.js';
 
+interface LayerDomCache {
+  display: string;
+  zIndex: string;
+  left: string;
+  top: string;
+  width: string;
+  height: string;
+  opacity: string;
+  borderRadius: string;
+  background: string;
+  shadow: boolean;
+  mixBlendMode: string;
+  filter: string;
+  backdropFilter: string;
+  clipPath: string;
+  maskImage: string;
+  transform: string;
+  innerTransformOrigin: string;
+  innerTransform: string;
+  effZIndex: string;
+  effLeft: string;
+  effTop: string;
+  effWidth: string;
+  effHeight: string;
+  effOpacity: string;
+  effTransform: string;
+  effClipPath: string;
+  interactive: boolean;
+  subLeft: string;
+  subTop: string;
+  appliedStaticVisualId?: string;
+  appliedLayoutGen: number;
+  lastWidthPx: number;
+  lastHeightPx: number;
+}
+
+function createLayerDomCache(zIndex: number, effectZ: number): LayerDomCache {
+  return {
+    display: 'none',
+    zIndex: String(zIndex),
+    left: '',
+    top: '',
+    width: '',
+    height: '',
+    opacity: '',
+    borderRadius: '',
+    background: '',
+    shadow: false,
+    mixBlendMode: '',
+    filter: '',
+    backdropFilter: '',
+    clipPath: '',
+    maskImage: '',
+    transform: '',
+    innerTransformOrigin: '',
+    innerTransform: '',
+    effZIndex: String(effectZ),
+    effLeft: '',
+    effTop: '',
+    effWidth: '',
+    effHeight: '',
+    effOpacity: '',
+    effTransform: '',
+    effClipPath: '',
+    interactive: false,
+    subLeft: '',
+    subTop: '',
+    appliedStaticVisualId: undefined,
+    appliedLayoutGen: -1,
+    lastWidthPx: 0,
+    lastHeightPx: 0,
+  };
+}
+
 interface HtmlPoolEntry {
   src: string;
   expectedOrigin?: string;
   iframe: HTMLIFrameElement;
   wrapper: HTMLDivElement;
   effectCanvas: HTMLCanvasElement;
+  dom: LayerDomCache;
+  effectCanvasDirty: boolean;
+  effectCanvasVisible: boolean;
+  effectStaticKey: string;
   loaded: boolean;
   ready: boolean;
   assignedVisualId?: string;
@@ -63,20 +145,34 @@ interface HtmlPoolEntry {
 }
 
 interface MediaLayerEntry {
+  prepared: PreparedVisual;
   visual: SvgVisual | ImageVisual | VideoVisual;
   wrapper: HTMLDivElement;
   inner: HTMLDivElement;
   el: HTMLImageElement | HTMLVideoElement;
   effectCanvas: HTMLCanvasElement;
+  dom: LayerDomCache;
+  effectCanvasDirty: boolean;
+  effectCanvasVisible: boolean;
+  effectStaticKey: string;
   lastFrameSrc?: string;
+  lastHoldTargetSec?: number;
+  lastMediaMuted?: boolean;
+  lastMediaVolume?: number;
+  lastMediaRate?: number;
 }
 
 interface SubVideoEntry {
+  prepared: PreparedVisual;
   visual: WebVideoSubVisual;
   wrapper: HTMLDivElement;
   inner: HTMLDivElement;
   subStageEl: HTMLDivElement;
   effectCanvas: HTMLCanvasElement;
+  dom: LayerDomCache;
+  effectCanvasDirty: boolean;
+  effectCanvasVisible: boolean;
+  effectStaticKey: string;
   stage?: WebVideoStage;
   cutIntervals?: CutInterval[];
   gainNode?: GainNode;
@@ -121,6 +217,8 @@ export interface WebVideoStageHost {
 export interface WebVideoStageOptions {
   manifest: WebVideoManifest;
   manifestUrl: URL;
+  prepared?: PreparedTimeline;
+  cacheBust?: string;
   proxyOrigin?: string;
   stageEl: HTMLElement;
   stageGroup?: HTMLElement;
@@ -167,10 +265,6 @@ export interface WebVideoStage {
   destroy: () => void;
 }
 
-function setIfChanged(rec: Record<string, string>, prop: string, val: string): void {
-  if (rec[prop] !== val) rec[prop] = val;
-}
-
 export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStage {
   const {
     manifest,
@@ -213,15 +307,25 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
   let stagePxH = manifest.viewport.height;
   let lastRenderedNowMs = 0;
   let lastInteractionPlayMs: number | undefined;
-  const stackOrder = computeLayerStackOrder(manifest.visuals);
+  const timeline = options.prepared ?? prepareTimeline(manifest, manifestUrl);
+  const stackOrder = timeline.stackOrder;
+  const effectRenderer = createEffectRenderer();
   stageEffectsCanvas.style.zIndex = String(stackOrder.stageEffectsZ);
+  stageGroup.style.transformOrigin = '50% 50%';
+  stageGroup.style.transform = '';
+  let lastStageTransform = '';
+  let stageEffectsDirty = false;
+  let stageEffectsVisible = false;
+  let stageEffectsStaticKey = '';
+  let geomVersion = 0;
+  stageEffectsCanvas.style.display = 'none';
 
   const htmlPool: HtmlPoolEntry[] = [];
   const mediaLayers = new Map<string, MediaLayerEntry>();
   const subVideos = new Map<string, SubVideoEntry>();
   const imageCache = new Map<string, HTMLImageElement>();
-  const visualsById = new Map<string, WebVideoVisual>();
-  const visualsWithEffects = new Set<string>();
+  const visualsById = timeline.rawVisualsById;
+  const visualsWithEffects = timeline.visualsWithEffects;
   const triggeredPauses = new Set<string>();
   const renderedInteractionIds = new Set<string>();
 
@@ -256,13 +360,27 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     }
   }
 
-  const assetUrl = (rel: string): string => new URL(rel, manifestUrl).href;
+  const cacheBust = options.cacheBust;
+  const withCacheBust = (href: string): string => {
+    if (!cacheBust) return href;
+    try {
+      const u = new URL(href);
+      u.searchParams.set('_wv_rev', cacheBust);
+      return u.href;
+    } catch {
+      return href;
+    }
+  };
+  const assetUrl = (rel: string): string => withCacheBust(new URL(rel, manifestUrl).href);
   const allowedProxyOrigin = (
     options.proxyOrigin
     && typeof window !== 'undefined'
     && manifestUrl.origin === window.location.origin
   ) ? options.proxyOrigin : undefined;
-  const htmlViewUrl = (rel: string): string | undefined => resolveSameOriginHtmlUrl(rel, manifestUrl, allowedProxyOrigin)?.href;
+  const htmlViewUrl = (rel: string): string | undefined => {
+    const resolved = resolveSameOriginHtmlUrl(rel, manifestUrl, allowedProxyOrigin);
+    return resolved ? withCacheBust(resolved.href) : undefined;
+  };
 
   function createLayerDom(space: 'stage' | 'frame', wrapperZ: number, effectZ: number): { wrapper: HTMLDivElement; effectCanvas: HTMLCanvasElement } {
     const wrapper = document.createElement('div');
@@ -281,33 +399,9 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     return { wrapper, effectCanvas };
   }
 
-  function needsDomMeasurement(target: EffectTarget | undefined): boolean {
-    return Boolean(target && (target.selector || target.text));
-  }
-
   function requestHtmlMeasurements(entry: HtmlPoolEntry, visualId: string): void {
-    const targets: Array<{ id: string; target: EffectTarget }> = [];
-    for (const eff of manifest.effects ?? []) {
-      if (eff.visual !== visualId) continue;
-      if ('target' in eff && needsDomMeasurement(eff.target)) targets.push({ id: eff.id, target: eff.target });
-      if ('targets' in eff) {
-        eff.targets.forEach((t, idx) => {
-          if (needsDomMeasurement(t)) targets.push({ id: `${eff.id}:${idx}`, target: t });
-        });
-      }
-      if ('from' in eff && 'target' in eff.from && needsDomMeasurement(eff.from.target)) {
-        targets.push({ id: `${eff.id}:from`, target: eff.from.target });
-      }
-      if ('to' in eff && 'target' in eff.to && needsDomMeasurement(eff.to.target)) {
-        targets.push({ id: `${eff.id}:to`, target: eff.to.target });
-      }
-      if ('points' in eff) {
-        eff.points.forEach((pt, idx) => {
-          if ('target' in pt && needsDomMeasurement(pt.target)) targets.push({ id: `${eff.id}:pt:${idx}`, target: pt.target });
-        });
-      }
-    }
-    if (targets.length === 0) return;
+    const targets = timeline.measureTargetsByVisual.get(visualId);
+    if (!targets || targets.length === 0) return;
     for (const [reqId, pending] of pendingMeasureVisual.entries()) {
       if (pending.entry !== entry) continue;
       if (
@@ -345,12 +439,18 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       let childUrl = resolveHttpUrl(v.src, manifestUrl);
       if (!childUrl) throw new Error(`Unsupported nested WebVideo URL: ${v.src}`);
       let canonical = assertValidSubVideoNesting(childUrl.href, ancestorUrls, depth + 1, maxDepth);
-      const res = await fetch(childUrl.href);
+      const stripCacheBust = (u: URL): URL => {
+        if (!cacheBust) return u;
+        const clean = new URL(u.href);
+        clean.searchParams.delete('_wv_rev');
+        return clean;
+      };
+      const res = await fetch(withCacheBust(childUrl.href), cacheBust ? { cache: 'no-store' } : undefined);
       if (!res.ok) throw new Error(`HTTP ${res.status} loading ${childUrl.href}`);
       if (res.url) {
         const resolvedFinal = resolveHttpUrl(res.url, childUrl);
         if (!resolvedFinal) throw new Error(`Unsupported redirected nested WebVideo URL: ${res.url}`);
-        childUrl = resolvedFinal;
+        childUrl = stripCacheBust(resolvedFinal);
         canonical = assertValidSubVideoNesting(childUrl.href, ancestorUrls, depth + 1, maxDepth);
       }
       const data: unknown = await res.json();
@@ -366,12 +466,12 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
           if (!nextChildUrl) throw new Error(`Unsupported nested locale URL: ${loc.src}`);
           childUrl = nextChildUrl;
           canonical = assertValidSubVideoNesting(childUrl.href, ancestorUrls, depth + 1, maxDepth);
-          const locRes = await fetch(childUrl.href);
+          const locRes = await fetch(withCacheBust(childUrl.href), cacheBust ? { cache: 'no-store' } : undefined);
           if (!locRes.ok) throw new Error(`HTTP ${locRes.status} loading ${childUrl.href}`);
           if (locRes.url) {
             const resolvedLocFinal = resolveHttpUrl(locRes.url, childUrl);
             if (!resolvedLocFinal) throw new Error(`Unsupported redirected nested locale URL: ${locRes.url}`);
-            childUrl = resolvedLocFinal;
+            childUrl = stripCacheBust(resolvedLocFinal);
             canonical = assertValidSubVideoNesting(childUrl.href, ancestorUrls, depth + 1, maxDepth);
           }
           const locData: unknown = await locRes.json();
@@ -394,6 +494,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       const childStage = createWebVideoStage({
         manifest: childManifest,
         manifestUrl: childUrl,
+        cacheBust,
         proxyOrigin: allowedProxyOrigin,
         stageEl: sub.subStageEl,
         ancestorUrls: nextAncestors,
@@ -475,13 +576,10 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
   }
 
   // Build layers once for this manifest
-  for (const v of manifest.visuals) visualsById.set(v.id, v);
-  for (const eff of manifest.effects ?? []) {
-    if (eff.visual) visualsWithEffects.add(eff.visual);
-  }
   stageEl.style.background = manifest.background ?? '#0b0f19';
 
-  for (const v of manifest.visuals) {
+  for (const pv of timeline.visualsOrdered) {
+    const v = pv.visual;
     if (v.kind === 'svg') {
       const u = assetUrl(v.src);
       if (!imageCache.has(u)) {
@@ -491,9 +589,8 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         imageCache.set(u, img);
       }
     } else if (v.kind === 'image') {
-      const srcs = v.frames ? v.frames.map(f => f.src) : v.src ? [v.src] : [];
-      for (const s of srcs) {
-        const u = assetUrl(s);
+      const urls = pv.imageFrames ? pv.imageFrames.map(f => f.url) : v.src ? [assetUrl(v.src)] : [];
+      for (const u of urls) {
         if (!imageCache.has(u)) {
           const img = new Image();
           img.src = u;
@@ -504,20 +601,10 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     }
   }
 
-  const sortedVisuals = [...manifest.visuals].sort((a, b) => {
-    const sa = (a.space ?? 'stage') === 'frame' ? 1 : 0;
-    const sb = (b.space ?? 'stage') === 'frame' ? 1 : 0;
-    if (sa !== sb) return sa - sb;
-    const za = a.z ?? 0;
-    const zb = b.z ?? 0;
-    if (za !== zb) return za - zb;
-    return a.start_ms - b.start_ms;
-  });
-
   // Pooled HTML iframes (restricted to the declaring manifest's own HTTP(S) origin)
-  const htmlVisuals = sortedVisuals.filter((v): v is HtmlVisual => v.kind === 'html');
   const htmlBySrc = new Map<string, HtmlVisual[]>();
-  for (const hv of htmlVisuals) {
+  for (const pv of timeline.htmlVisuals) {
+    const hv = pv.visual as HtmlVisual;
     const u = htmlViewUrl(hv.src);
     if (!u) continue;
     const list = htmlBySrc.get(u) ?? [];
@@ -555,6 +642,10 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         iframe,
         wrapper,
         effectCanvas,
+        dom: createLayerDomCache(sampleStack.wrapperZ, sampleStack.effectZ),
+        effectCanvasDirty: false,
+        effectCanvasVisible: false,
+        effectStaticKey: '',
         loaded: false,
         ready: false,
         measured: new Map(),
@@ -592,9 +683,10 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
 
   // Media layers (svg, image, video) & nested webvideo layers
   const initialMuted = host.getAudioState().muted;
-  for (const v of sortedVisuals) {
+  for (const pv of timeline.visualsOrdered) {
+    const v = pv.visual;
     if (v.kind === 'html') continue;
-    const vStack = stackOrder.byId.get(v.id) ?? { wrapperZ: 2, effectZ: 3 };
+    const vStack = pv.stack;
     const { wrapper, effectCanvas } = createLayerDom(v.space ?? 'stage', vStack.wrapperZ, vStack.effectZ);
     const inner = document.createElement('div');
     inner.className = 'wv-layer-crop';
@@ -604,7 +696,18 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       const subStageEl = document.createElement('div');
       subStageEl.className = 'wv-substage';
       inner.appendChild(subStageEl);
-      const sub: SubVideoEntry = { visual: v, wrapper, inner, subStageEl, effectCanvas };
+      const sub: SubVideoEntry = {
+        prepared: pv,
+        visual: v,
+        wrapper,
+        inner,
+        subStageEl,
+        effectCanvas,
+        dom: createLayerDomCache(vStack.wrapperZ, vStack.effectZ),
+        effectCanvasDirty: false,
+        effectCanvasVisible: false,
+        effectStaticKey: '',
+      };
       subVideos.set(v.id, sub);
       void loadSubVideo(sub);
       continue;
@@ -626,118 +729,207 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       img.style.objectFit = v.fit ?? 'contain';
       if (v.kind === 'svg') img.src = assetUrl(v.src);
       else if (v.src) img.src = assetUrl(v.src);
-      else if (v.frames && v.frames.length > 0) img.src = assetUrl(v.frames[0].src);
+      else if (pv.imageFrames && pv.imageFrames.length > 0) img.src = pv.imageFrames[0].url;
       el = img;
     }
     inner.appendChild(el);
-    mediaLayers.set(v.id, { visual: v, wrapper, inner, el, effectCanvas });
+    mediaLayers.set(v.id, {
+      prepared: pv,
+      visual: v,
+      wrapper,
+      inner,
+      el,
+      effectCanvas,
+      dom: createLayerDomCache(vStack.wrapperZ, vStack.effectZ),
+      effectCanvasDirty: false,
+      effectCanvasVisible: false,
+      effectStaticKey: '',
+    });
   }
 
   function applyLayerTransform(
     wrapper: HTMLDivElement,
     effectCanvas: HTMLCanvasElement,
-    visual: WebVideoVisual,
+    dom: LayerDomCache,
+    pv: PreparedVisual,
     nowMs: number,
     innerCrop?: HTMLDivElement,
   ): { widthPx: number; heightPx: number } {
-    const stageAspect = manifest.viewport.width / manifest.viewport.height;
-    const st = evaluateVisualState(visual, nowMs, visualsById, stageAspect);
+    const visual = pv.visual;
+    if (
+      pv.isStaticEffective
+      && dom.display === 'block'
+      && dom.appliedStaticVisualId === visual.id
+      && dom.appliedLayoutGen === layoutGen
+    ) {
+      return { widthPx: dom.lastWidthPx, heightPx: dom.lastHeightPx };
+    }
+    const st = evaluatePreparedVisualState(timeline, pv, nowMs);
     const leftPx = (st.box.x + st.offsetX) * stagePxW;
     const topPx = (st.box.y + st.offsetY) * stagePxH;
     const widthPx = st.box.width * stagePxW;
     const heightPx = st.box.height * stagePxH;
+    dom.lastWidthPx = widthPx;
+    dom.lastHeightPx = heightPx;
+    dom.appliedLayoutGen = layoutGen;
+    dom.appliedStaticVisualId = pv.isStaticEffective ? visual.id : undefined;
     const radiusPx = st.radius * Math.min(widthPx, heightPx);
     const parent = (visual.space ?? 'stage') === 'frame' ? frameGroup : stageGroup;
     if (wrapper.parentElement !== parent) {
       parent.appendChild(wrapper);
       parent.appendChild(effectCanvas);
     }
-    const layerStack = stackOrder.byId.get(visual.id) ?? { wrapperZ: 2, effectZ: 3 };
-
+    const layerStack = pv.stack;
     const styleRec = wrapper.style as unknown as Record<string, string>;
 
-    wrapper.style.display = 'block';
-    wrapper.style.zIndex = String(layerStack.wrapperZ);
-    wrapper.style.left = `${leftPx}px`;
-    wrapper.style.top = `${topPx}px`;
-    wrapper.style.width = `${widthPx}px`;
-    wrapper.style.height = `${heightPx}px`;
-    wrapper.style.opacity = String(st.opacity);
-    wrapper.style.borderRadius = `${radiusPx}px`;
-    wrapper.style.background = visual.background ?? 'transparent';
-    wrapper.classList.toggle('wv-shadow', Boolean(visual.shadow));
-    setIfChanged(styleRec, 'mixBlendMode', visual.blend && visual.blend !== 'normal' ? visual.blend : '');
+    if (dom.display !== 'block') {
+      dom.display = 'block';
+      wrapper.style.display = 'block';
+    }
+    const zStr = String(layerStack.wrapperZ);
+    if (dom.zIndex !== zStr) {
+      dom.zIndex = zStr;
+      wrapper.style.zIndex = zStr;
+    }
+    const leftStr = `${leftPx}px`;
+    if (dom.left !== leftStr) {
+      dom.left = leftStr;
+      wrapper.style.left = leftStr;
+    }
+    const topStr = `${topPx}px`;
+    if (dom.top !== topStr) {
+      dom.top = topStr;
+      wrapper.style.top = topStr;
+    }
+    const widthStr = `${widthPx}px`;
+    if (dom.width !== widthStr) {
+      dom.width = widthStr;
+      wrapper.style.width = widthStr;
+    }
+    const heightStr = `${heightPx}px`;
+    if (dom.height !== heightStr) {
+      dom.height = heightStr;
+      wrapper.style.height = heightStr;
+    }
+    const opacityStr = String(st.opacity);
+    if (dom.opacity !== opacityStr) {
+      dom.opacity = opacityStr;
+      wrapper.style.opacity = opacityStr;
+    }
+    const radiusStr = `${radiusPx}px`;
+    if (dom.borderRadius !== radiusStr) {
+      dom.borderRadius = radiusStr;
+      wrapper.style.borderRadius = radiusStr;
+    }
+    if (dom.background !== pv.backgroundCss) {
+      dom.background = pv.backgroundCss;
+      wrapper.style.background = pv.backgroundCss;
+    }
+    const hasShadow = Boolean(visual.shadow);
+    if (dom.shadow !== hasShadow) {
+      dom.shadow = hasShadow;
+      wrapper.classList.toggle('wv-shadow', hasShadow);
+    }
+    if (dom.mixBlendMode !== pv.blendCss) {
+      dom.mixBlendMode = pv.blendCss;
+      styleRec.mixBlendMode = pv.blendCss;
+    }
 
-    const filters: string[] = [];
-    if (st.blur > 0.001) filters.push(`blur(${st.blur.toFixed(2)}px)`);
-    if (visual.filter?.brightness !== undefined && visual.filter.brightness !== 1) {
-      filters.push(`brightness(${visual.filter.brightness})`);
+    let filterCss = '';
+    if (st.blur > 0.001) {
+      filterCss = pv.staticFilterParts.length > 0
+        ? `blur(${st.blur.toFixed(2)}px) ${pv.staticFilterParts.join(' ')}`
+        : `blur(${st.blur.toFixed(2)}px)`;
+    } else if (pv.staticFilterParts.length > 0) {
+      filterCss = pv.staticFilterParts.join(' ');
     }
-    if (visual.filter?.contrast !== undefined && visual.filter.contrast !== 1) {
-      filters.push(`contrast(${visual.filter.contrast})`);
+    if (dom.filter !== filterCss) {
+      dom.filter = filterCss;
+      styleRec.filter = filterCss;
     }
-    if (visual.filter?.saturate !== undefined && visual.filter.saturate !== 1) {
-      filters.push(`saturate(${visual.filter.saturate})`);
-    }
-    if (visual.filter?.grayscale !== undefined && visual.filter.grayscale > 0) {
-      filters.push(`grayscale(${visual.filter.grayscale})`);
-    }
-    setIfChanged(styleRec, 'filter', filters.length > 0 ? filters.join(' ') : '');
 
-    const bf = visual.backdrop_blur !== undefined && visual.backdrop_blur > 0 ? `blur(${visual.backdrop_blur}px)` : '';
-    setIfChanged(styleRec, 'backdropFilter', bf);
-    setIfChanged(styleRec, 'webkitBackdropFilter', bf);
+    if (dom.backdropFilter !== pv.backdropBlurCss) {
+      dom.backdropFilter = pv.backdropBlurCss;
+      styleRec.backdropFilter = pv.backdropBlurCss;
+      styleRec.webkitBackdropFilter = pv.backdropBlurCss;
+    }
 
     const clipCss = st.clipInset
       ? `inset(${(st.clipInset.top * 100).toFixed(3)}% ${(st.clipInset.right * 100).toFixed(3)}% ${(st.clipInset.bottom * 100).toFixed(3)}% ${(st.clipInset.left * 100).toFixed(3)}%)`
       : '';
-    setIfChanged(styleRec, 'clipPath', clipCss);
+    if (dom.clipPath !== clipCss) {
+      dom.clipPath = clipCss;
+      styleRec.clipPath = clipCss;
+    }
 
-    const maskCss = formatMaskCss(visual.mask, assetUrl);
-    setIfChanged(styleRec, 'maskImage', maskCss);
-    setIfChanged(styleRec, 'webkitMaskImage', maskCss);
-    const maskSize = maskCss ? '100% 100%' : '';
-    const maskRepeat = maskCss ? 'no-repeat' : '';
-    const maskPos = maskCss ? 'center' : '';
-    setIfChanged(styleRec, 'maskSize', maskSize);
-    setIfChanged(styleRec, 'webkitMaskSize', maskSize);
-    setIfChanged(styleRec, 'maskRepeat', maskRepeat);
-    setIfChanged(styleRec, 'webkitMaskRepeat', maskRepeat);
-    setIfChanged(styleRec, 'maskPosition', maskPos);
-    setIfChanged(styleRec, 'webkitMaskPosition', maskPos);
+    const maskCss = cacheBust && visual.mask?.kind === 'svg'
+      ? formatMaskCss(visual.mask, assetUrl)
+      : pv.maskCss;
+    if (dom.maskImage !== maskCss) {
+      dom.maskImage = maskCss;
+      styleRec.maskImage = maskCss;
+      styleRec.webkitMaskImage = maskCss;
+      const maskSize = maskCss ? '100% 100%' : '';
+      const maskRepeat = maskCss ? 'no-repeat' : '';
+      const maskPos = maskCss ? 'center' : '';
+      styleRec.maskSize = maskSize;
+      styleRec.webkitMaskSize = maskSize;
+      styleRec.maskRepeat = maskRepeat;
+      styleRec.webkitMaskRepeat = maskRepeat;
+      styleRec.maskPosition = maskPos;
+      styleRec.webkitMaskPosition = maskPos;
+    }
 
-    const transforms: string[] = [];
-    if (st.scale !== 1) transforms.push(`scale(${st.scale})`);
-    if (st.rotationDeg !== 0) transforms.push(`rotate(${st.rotationDeg}deg)`);
-    wrapper.style.transform = transforms.length > 0 ? transforms.join(' ') : '';
+    let transformStr = '';
+    if (st.scale !== 1 && st.rotationDeg !== 0) {
+      transformStr = `scale(${st.scale}) rotate(${st.rotationDeg}deg)`;
+    } else if (st.scale !== 1) {
+      transformStr = `scale(${st.scale})`;
+    } else if (st.rotationDeg !== 0) {
+      transformStr = `rotate(${st.rotationDeg}deg)`;
+    }
+    if (dom.transform !== transformStr) {
+      dom.transform = transformStr;
+      wrapper.style.transform = transformStr;
+    }
 
     if (innerCrop) {
       if (st.crop) {
         const sx = 1 / Math.max(0.01, st.crop.width);
         const sy = 1 / Math.max(0.01, st.crop.height);
-        innerCrop.style.transformOrigin = '0 0';
-        innerCrop.style.transform = `scale(${sx}, ${sy}) translate(${-st.crop.x * 100}%, ${-st.crop.y * 100}%)`;
-      } else {
+        if (dom.innerTransformOrigin !== '0 0') {
+          dom.innerTransformOrigin = '0 0';
+          innerCrop.style.transformOrigin = '0 0';
+        }
+        const innerT = `scale(${sx}, ${sy}) translate(${-st.crop.x * 100}%, ${-st.crop.y * 100}%)`;
+        if (dom.innerTransform !== innerT) {
+          dom.innerTransform = innerT;
+          innerCrop.style.transform = innerT;
+        }
+      } else if (dom.innerTransform !== '') {
+        dom.innerTransform = '';
         innerCrop.style.transform = '';
       }
     }
 
     if (visualsWithEffects.has(visual.id)) {
       const effStyleRec = effectCanvas.style as unknown as Record<string, string>;
-      effectCanvas.style.zIndex = String(layerStack.effectZ);
-      effectCanvas.style.left = `${leftPx}px`;
-      effectCanvas.style.top = `${topPx}px`;
-      effectCanvas.style.width = `${widthPx}px`;
-      effectCanvas.style.height = `${heightPx}px`;
-      effectCanvas.style.opacity = String(st.opacity);
-      effectCanvas.style.transform = wrapper.style.transform;
-      setIfChanged(effStyleRec, 'clipPath', clipCss);
+      const effZ = String(layerStack.effectZ);
+      if (dom.effZIndex !== effZ) { dom.effZIndex = effZ; effectCanvas.style.zIndex = effZ; }
+      if (dom.effLeft !== leftStr) { dom.effLeft = leftStr; effectCanvas.style.left = leftStr; }
+      if (dom.effTop !== topStr) { dom.effTop = topStr; effectCanvas.style.top = topStr; }
+      if (dom.effWidth !== widthStr) { dom.effWidth = widthStr; effectCanvas.style.width = widthStr; }
+      if (dom.effHeight !== heightStr) { dom.effHeight = heightStr; effectCanvas.style.height = heightStr; }
+      if (dom.effOpacity !== opacityStr) { dom.effOpacity = opacityStr; effectCanvas.style.opacity = opacityStr; }
+      if (dom.effTransform !== transformStr) { dom.effTransform = transformStr; effectCanvas.style.transform = transformStr; }
+      if (dom.effClipPath !== clipCss) { dom.effClipPath = clipCss; effStyleRec.clipPath = clipCss; }
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const cw = Math.max(1, Math.round(widthPx * dpr));
       const ch = Math.max(1, Math.round(heightPx * dpr));
       if (effectCanvas.width !== cw || effectCanvas.height !== ch) {
         effectCanvas.width = cw;
         effectCanvas.height = ch;
+        geomVersion++;
       }
     }
     return { widthPx, heightPx };
@@ -757,54 +949,138 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     return undefined;
   };
 
+  function clearCanvasOnce(canvas: HTMLCanvasElement): void {
+    if (canvas.width <= 0 || canvas.height <= 0) return;
+    const ctx = canvas.getContext('2d');
+    if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+
+  function hasActiveEffect(list: readonly WebVideoEffect[], nowMs: number): boolean {
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i];
+      if (nowMs >= e.start_ms && nowMs < e.end_ms) return true;
+    }
+    return false;
+  }
+
   function renderEffectsOnly(nowMs: number): void {
-    const allEffects = manifest.effects ?? [];
-    const stageEffects: WebVideoEffect[] = [];
-    const byVisual = new Map<string, WebVideoEffect[]>();
-    for (const eff of allEffects) {
-      if (eff.visual) {
-        const arr = byVisual.get(eff.visual) ?? [];
-        arr.push(eff);
-        byVisual.set(eff.visual, arr);
-      } else {
-        stageEffects.push(eff);
+    // 1. Stage-level effects (pre-grouped at timeline preparation)
+    const stageEffects = timeline.stageEffects;
+    const stageActive = stageEffects.length > 0 && hasActiveEffect(stageEffects, nowMs);
+    if (stageActive) {
+      if (!stageEffectsVisible) {
+        stageEffectsCanvas.style.display = 'block';
+        stageEffectsVisible = true;
+      }
+      const staticKey = computeStaticEffectsKey(stageEffects, nowMs, stageEffectsCanvas.width, stageEffectsCanvas.height, geomVersion);
+      if (!staticKey || staticKey !== stageEffectsStaticKey || !stageEffectsDirty) {
+        const sCtx = stageEffectsCanvas.getContext('2d');
+        if (sCtx) {
+          const painted = effectRenderer.paint(sCtx, stageEffectsCanvas.width, stageEffectsCanvas.height, stageEffects, nowMs, resolveGeometry);
+          stageEffectsDirty = painted;
+          stageEffectsStaticKey = painted && staticKey ? staticKey : '';
+        }
+      }
+    } else {
+      if (stageEffectsDirty) {
+        clearCanvasOnce(stageEffectsCanvas);
+        stageEffectsDirty = false;
+      }
+      stageEffectsStaticKey = '';
+      if (stageEffectsVisible) {
+        stageEffectsCanvas.style.display = 'none';
+        stageEffectsVisible = false;
       }
     }
 
-    const sCtx = stageEffectsCanvas.getContext('2d');
-    if (sCtx) {
-      paintWebVideoEffects(sCtx, stageEffectsCanvas.width, stageEffectsCanvas.height, stageEffects, nowMs, resolveGeometry);
-    }
-
+    // 2. Visual-bound effects (pre-grouped at timeline preparation)
+    const byVisual = timeline.effectsByVisual;
     for (const entry of htmlPool) {
       const vid = entry.assignedVisualId;
-      const list = vid ? (byVisual.get(vid) ?? []) : [];
-      const hasActive = list.some(e => nowMs >= e.start_ms && nowMs < e.end_ms);
-      entry.effectCanvas.style.display = hasActive ? 'block' : 'none';
-      if (!hasActive) continue;
-      const ctx = entry.effectCanvas.getContext('2d');
-      if (ctx) {
-        paintWebVideoEffects(ctx, entry.effectCanvas.width, entry.effectCanvas.height, list, nowMs, resolveGeometry);
+      const list = vid ? byVisual.get(vid) : undefined;
+      const active = Boolean(list && list.length > 0 && hasActiveEffect(list, nowMs));
+      if (active) {
+        if (!entry.effectCanvasVisible) {
+          entry.effectCanvas.style.display = 'block';
+          entry.effectCanvasVisible = true;
+        }
+        const staticKey = computeStaticEffectsKey(list!, nowMs, entry.effectCanvas.width, entry.effectCanvas.height, geomVersion);
+        if (!staticKey || staticKey !== entry.effectStaticKey || !entry.effectCanvasDirty) {
+          const ctx = entry.effectCanvas.getContext('2d');
+          if (ctx) {
+            const painted = effectRenderer.paint(ctx, entry.effectCanvas.width, entry.effectCanvas.height, list!, nowMs, resolveGeometry);
+            entry.effectCanvasDirty = painted;
+            entry.effectStaticKey = painted && staticKey ? staticKey : '';
+          }
+        }
+      } else {
+        if (entry.effectCanvasDirty) {
+          clearCanvasOnce(entry.effectCanvas);
+          entry.effectCanvasDirty = false;
+        }
+        entry.effectStaticKey = '';
+        if (entry.effectCanvasVisible) {
+          entry.effectCanvas.style.display = 'none';
+          entry.effectCanvasVisible = false;
+        }
       }
     }
     for (const [vid, item] of mediaLayers.entries()) {
-      const list = byVisual.get(vid) ?? [];
-      const hasActive = list.some(e => nowMs >= e.start_ms && nowMs < e.end_ms) && item.wrapper.style.display !== 'none';
-      item.effectCanvas.style.display = hasActive ? 'block' : 'none';
-      if (!hasActive) continue;
-      const ctx = item.effectCanvas.getContext('2d');
-      if (ctx) {
-        paintWebVideoEffects(ctx, item.effectCanvas.width, item.effectCanvas.height, list, nowMs, resolveGeometry);
+      const list = byVisual.get(vid);
+      const active = Boolean(list && list.length > 0 && item.dom.display !== 'none' && hasActiveEffect(list, nowMs));
+      if (active) {
+        if (!item.effectCanvasVisible) {
+          item.effectCanvas.style.display = 'block';
+          item.effectCanvasVisible = true;
+        }
+        const staticKey = computeStaticEffectsKey(list!, nowMs, item.effectCanvas.width, item.effectCanvas.height, geomVersion);
+        if (!staticKey || staticKey !== item.effectStaticKey || !item.effectCanvasDirty) {
+          const ctx = item.effectCanvas.getContext('2d');
+          if (ctx) {
+            const painted = effectRenderer.paint(ctx, item.effectCanvas.width, item.effectCanvas.height, list!, nowMs, resolveGeometry);
+            item.effectCanvasDirty = painted;
+            item.effectStaticKey = painted && staticKey ? staticKey : '';
+          }
+        }
+      } else {
+        if (item.effectCanvasDirty) {
+          clearCanvasOnce(item.effectCanvas);
+          item.effectCanvasDirty = false;
+        }
+        item.effectStaticKey = '';
+        if (item.effectCanvasVisible) {
+          item.effectCanvas.style.display = 'none';
+          item.effectCanvasVisible = false;
+        }
       }
     }
     for (const [vid, sub] of subVideos.entries()) {
-      const list = byVisual.get(vid) ?? [];
-      const hasActive = list.some(e => nowMs >= e.start_ms && nowMs < e.end_ms) && sub.wrapper.style.display !== 'none';
-      sub.effectCanvas.style.display = hasActive ? 'block' : 'none';
-      if (!hasActive) continue;
-      const ctx = sub.effectCanvas.getContext('2d');
-      if (ctx) {
-        paintWebVideoEffects(ctx, sub.effectCanvas.width, sub.effectCanvas.height, list, nowMs, resolveGeometry);
+      const list = byVisual.get(vid);
+      const active = Boolean(list && list.length > 0 && sub.dom.display !== 'none' && hasActiveEffect(list, nowMs));
+      if (active) {
+        if (!sub.effectCanvasVisible) {
+          sub.effectCanvas.style.display = 'block';
+          sub.effectCanvasVisible = true;
+        }
+        const staticKey = computeStaticEffectsKey(list!, nowMs, sub.effectCanvas.width, sub.effectCanvas.height, geomVersion);
+        if (!staticKey || staticKey !== sub.effectStaticKey || !sub.effectCanvasDirty) {
+          const ctx = sub.effectCanvas.getContext('2d');
+          if (ctx) {
+            const painted = effectRenderer.paint(ctx, sub.effectCanvas.width, sub.effectCanvas.height, list!, nowMs, resolveGeometry);
+            sub.effectCanvasDirty = painted;
+            sub.effectStaticKey = painted && staticKey ? staticKey : '';
+          }
+        }
+      } else {
+        if (sub.effectCanvasDirty) {
+          clearCanvasOnce(sub.effectCanvas);
+          sub.effectCanvasDirty = false;
+        }
+        sub.effectStaticKey = '';
+        if (sub.effectCanvasVisible) {
+          sub.effectCanvas.style.display = 'none';
+          sub.effectCanvasVisible = false;
+        }
       }
     }
   }
@@ -860,9 +1136,9 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
 
       let box: NormalizedBox = inter.target?.box ?? { x: 0.5, y: 0.5, width: 0, height: 0 };
       if (inter.visual) {
-        const vis = visualsById.get(inter.visual);
-        if (vis) {
-          const vs = evaluateVisualState(vis, nowMs, visualsById, manifest.viewport.width / manifest.viewport.height);
+        const pv = timeline.visualsById.get(inter.visual);
+        if (pv) {
+          const vs = evaluatePreparedVisualState(timeline, pv, nowMs);
           box = {
             x: vs.box.x + vs.offsetX + box.x * vs.box.width,
             y: vs.box.y + vs.offsetY + box.y * vs.box.height,
@@ -936,7 +1212,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     const canvasChanged = stageEffectsCanvas.width !== nextCw || stageEffectsCanvas.height !== nextCh;
     if (initialized && !sizeChanged && !canvasChanged) return false;
 
-    if (sizeChanged) layoutGen++;
+    if (sizeChanged || canvasChanged) layoutGen++;
     stagePxW = nextW;
     stagePxH = nextH;
     stageEl.style.width = `${stagePxW}px`;
@@ -944,6 +1220,9 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     if (canvasChanged) {
       stageEffectsCanvas.width = nextCw;
       stageEffectsCanvas.height = nextCh;
+      stageEffectsDirty = false;
+      stageEffectsStaticKey = '';
+      geomVersion++;
     }
     if (sizeChanged) {
       for (const entry of htmlPool) {
@@ -967,13 +1246,12 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     const visualNowMs = nowMs >= manifest.duration_ms ? Math.max(0, manifest.duration_ms - 1) : Math.max(0, nowMs);
 
     // 1. Stage camera
-    const stageAspect = manifest.viewport.width / manifest.viewport.height;
-    const cam = evaluateCamera(manifest.camera, visualNowMs, (move, atMs) => {
+    const cam = evaluatePreparedCamera(timeline, visualNowMs, (move, atMs) => {
       if (move.target?.box) {
         if (move.visual) {
-          const vis = visualsById.get(move.visual);
-          if (vis) {
-            const vs = evaluateVisualState(vis, atMs, visualsById, stageAspect);
+          const pv = timeline.visualsById.get(move.visual);
+          if (pv) {
+            const vs = evaluatePreparedVisualState(timeline, pv, atMs);
             return {
               x: vs.box.x + vs.offsetX + move.target.box.x * vs.box.width,
               y: vs.box.y + vs.offsetY + move.target.box.y * vs.box.height,
@@ -986,17 +1264,19 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       }
       return FULL_STAGE_BOX;
     });
-    stageGroup.style.transformOrigin = '50% 50%';
-    stageGroup.style.transform = cam.scale !== 1
+    const nextStageTransform = cam.scale !== 1
       ? `scale(${cam.scale}) translate(${cam.tx * 100}%, ${cam.ty * 100}%)`
       : '';
+    if (nextStageTransform !== lastStageTransform) {
+      lastStageTransform = nextStageTransform;
+      stageGroup.style.transform = nextStageTransform;
+    }
 
     // 2. Active HTML visuals -> assign to pooled iframes
-    const activeHtml = manifest.visuals.filter(
-      (v): v is HtmlVisual => v.kind === 'html' && visualNowMs >= v.start_ms && visualNowMs < v.end_ms,
-    );
     const usedPool = new Set<HtmlPoolEntry>();
-    for (const hv of activeHtml) {
+    for (const pv of timeline.htmlVisuals) {
+      const hv = pv.visual as HtmlVisual;
+      if (visualNowMs < hv.start_ms || visualNowMs >= hv.end_ms) continue;
       const src = htmlViewUrl(hv.src);
       if (!src) continue;
       let entry = htmlPool.find(e => !usedPool.has(e) && e.src === src && e.assignedVisualId === hv.id)
@@ -1005,24 +1285,28 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       usedPool.add(entry);
       const visualChanged = entry.assignedVisualId !== hv.id;
       entry.assignedVisualId = hv.id;
-      applyLayerTransform(entry.wrapper, entry.effectCanvas, hv, visualNowMs);
+      applyLayerTransform(entry.wrapper, entry.effectCanvas, entry.dom, pv, visualNowMs);
       const allowInteractive = !playing && hv.interactive_on_pause !== false;
-      entry.wrapper.classList.toggle('wv-interactive', allowInteractive);
-
-      let stepVal: number | string | undefined = 0;
-      if (hv.steps && hv.steps.length > 0) {
-        const sortedSteps = [...hv.steps].sort((a, b) => a.at_ms - b.at_ms);
-        stepVal = undefined;
-        for (const st of sortedSteps) {
-          if (visualNowMs >= st.at_ms) stepVal = st.step;
-        }
+      if (entry.dom.interactive !== allowInteractive) {
+        entry.dom.interactive = allowInteractive;
+        entry.wrapper.classList.toggle('wv-interactive', allowInteractive);
       }
 
+      const stepVal = evaluatePreparedHtmlStep(pv, visualNowMs);
+
       let mediaSync: WebVideoStepMediaSync[] | undefined;
-      if (hv.media && hv.media.length > 0) {
-        mediaSync = hv.media.map(m => ({
+      if (pv.htmlMedia && pv.htmlMedia.length > 0) {
+        mediaSync = pv.htmlMedia.map(m => ({
           target: m.target,
-          ...evaluateVideoSegmentTime(m.segments, hv.start_ms, visualNowMs, playing, playbackRate, muted, volume),
+          ...evaluateVideoSegmentTimeSorted(
+            m.segments,
+            hv.start_ms,
+            visualNowMs,
+            playing,
+            playbackRate,
+            muted,
+            volume,
+          ),
         }));
       }
 
@@ -1030,6 +1314,8 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       if (viewChanged) {
         retirePendingMeasurements(entry);
         entry.measured.clear();
+        entry.effectStaticKey = '';
+        geomVersion++;
       }
       entry.lastView = hv.view;
       entry.lastStep = stepVal;
@@ -1057,9 +1343,22 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
           entry.lastView = undefined;
           entry.lastStep = undefined;
         }
-        entry.wrapper.style.display = 'none';
-        entry.effectCanvas.style.display = 'none';
-        entry.wrapper.classList.remove('wv-interactive');
+        if (entry.dom.display !== 'none') {
+          entry.dom.display = 'none';
+          entry.wrapper.style.display = 'none';
+        }
+        if (entry.effectCanvasDirty) {
+          clearCanvasOnce(entry.effectCanvas);
+          entry.effectCanvasDirty = false;
+        }
+        if (entry.effectCanvasVisible) {
+          entry.effectCanvas.style.display = 'none';
+          entry.effectCanvasVisible = false;
+        }
+        if (entry.dom.interactive) {
+          entry.dom.interactive = false;
+          entry.wrapper.classList.remove('wv-interactive');
+        }
       }
     }
 
@@ -1068,44 +1367,80 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       const v = item.visual;
       const active = visualNowMs >= v.start_ms && visualNowMs < v.end_ms;
       if (!active) {
-        item.wrapper.style.display = 'none';
-        item.effectCanvas.style.display = 'none';
+        if (item.dom.display !== 'none') {
+          item.dom.display = 'none';
+          item.wrapper.style.display = 'none';
+        }
+        if (item.effectCanvasDirty) {
+          clearCanvasOnce(item.effectCanvas);
+          item.effectCanvasDirty = false;
+        }
+        if (item.effectCanvasVisible) {
+          item.effectCanvas.style.display = 'none';
+          item.effectCanvasVisible = false;
+        }
         if (v.kind === 'video') {
           const vid = item.el as HTMLVideoElement;
           if (!vid.paused) vid.pause();
+          item.lastHoldTargetSec = undefined;
         }
         continue;
       }
 
-      applyLayerTransform(item.wrapper, item.effectCanvas, v, visualNowMs, item.inner);
+      applyLayerTransform(item.wrapper, item.effectCanvas, item.dom, item.prepared, visualNowMs, item.inner);
 
-      if (v.kind === 'image' && v.frames && v.frames.length > 0) {
-        let chosen = v.frames[0];
-        for (const f of v.frames) {
-          if (f.at_ms <= visualNowMs) chosen = f;
-        }
-        const resolved = assetUrl(chosen.src);
-        if (item.lastFrameSrc !== resolved) {
-          item.lastFrameSrc = resolved;
-          (item.el as HTMLImageElement).src = resolved;
+      if (v.kind === 'image' && item.prepared.imageFrames && item.prepared.imageFrames.length > 0) {
+        const resolved = evaluatePreparedImageFrameUrl(item.prepared, visualNowMs);
+        const busted = resolved ? withCacheBust(resolved) : undefined;
+        if (busted && item.lastFrameSrc !== busted) {
+          item.lastFrameSrc = busted;
+          (item.el as HTMLImageElement).src = busted;
         }
       } else if (v.kind === 'video') {
         const vid = item.el as HTMLVideoElement;
-        const segState = evaluateVideoSegmentTime(
-          v.segments,
-          v.start_ms,
+        const segState = evaluatePreparedVideoSegment(
+          item.prepared,
           visualNowMs,
           playing,
           playbackRate,
           v.muted ?? muted,
           v.volume ?? volume,
         );
-        vid.muted = muted || segState.muted;
-        vid.volume = clamp(segState.volume * volume, 0, 1);
-        vid.playbackRate = clamp(segState.rate, 0.1, 16);
-        const drift = Math.abs(vid.currentTime - segState.timeSec);
-        if ((isSeek || drift > 0.28 || !segState.playing) && vid.readyState >= 1) {
-          try { vid.currentTime = Math.min(segState.timeSec, Math.max(0, (vid.duration || segState.timeSec) - 0.01)); } catch { /* ignore */ }
+        const nextMuted = muted || segState.muted;
+        if (item.lastMediaMuted !== nextMuted) {
+          item.lastMediaMuted = nextMuted;
+          vid.muted = nextMuted;
+        }
+        const nextVolume = clamp(segState.volume * volume, 0, 1);
+        if (item.lastMediaVolume !== nextVolume) {
+          item.lastMediaVolume = nextVolume;
+          vid.volume = nextVolume;
+        }
+        const nextRate = clamp(segState.rate, 0.1, 16);
+        if (item.lastMediaRate !== nextRate) {
+          item.lastMediaRate = nextRate;
+          vid.playbackRate = nextRate;
+        }
+        if (vid.readyState >= 1) {
+          const clampedTarget = Math.min(segState.timeSec, Math.max(0, (vid.duration || segState.timeSec) - 0.01));
+          if (segState.playing) {
+            item.lastHoldTargetSec = undefined;
+            const drift = Math.abs(vid.currentTime - clampedTarget);
+            if (isSeek || (!vid.seeking && drift > 0.28)) {
+              try { vid.currentTime = clampedTarget; } catch { /* ignore */ }
+            }
+          } else {
+            const targetChanged = item.lastHoldTargetSec === undefined
+              || Math.abs(item.lastHoldTargetSec - clampedTarget) > 0.005;
+            if (isSeek || targetChanged) {
+              item.lastHoldTargetSec = clampedTarget;
+              if (Math.abs(vid.currentTime - clampedTarget) > 0.005 || isSeek) {
+                try { vid.currentTime = clampedTarget; } catch { /* ignore */ }
+              }
+            }
+          }
+        } else {
+          item.lastHoldTargetSec = undefined;
         }
         if (segState.playing && vid.paused) {
           vid.play().catch(() => {});
@@ -1120,8 +1455,18 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       const v = sub.visual;
       const active = visualNowMs >= v.start_ms && visualNowMs < v.end_ms;
       if (!active) {
-        sub.wrapper.style.display = 'none';
-        sub.effectCanvas.style.display = 'none';
+        if (sub.dom.display !== 'none') {
+          sub.dom.display = 'none';
+          sub.wrapper.style.display = 'none';
+        }
+        if (sub.effectCanvasDirty) {
+          clearCanvasOnce(sub.effectCanvas);
+          sub.effectCanvasDirty = false;
+        }
+        if (sub.effectCanvasVisible) {
+          sub.effectCanvas.style.display = 'none';
+          sub.effectCanvasVisible = false;
+        }
         if (sub.lastActive && sub.stage) {
           sub.stage.suspendMedia();
         }
@@ -1132,7 +1477,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         continue;
       }
       sub.lastActive = true;
-      const { widthPx, heightPx } = applyLayerTransform(sub.wrapper, sub.effectCanvas, v, visualNowMs, sub.inner);
+      const { widthPx, heightPx } = applyLayerTransform(sub.wrapper, sub.effectCanvas, sub.dom, sub.prepared, visualNowMs, sub.inner);
       if (!sub.stage) continue;
 
       const childVp = sub.stage.manifest.viewport;
@@ -1144,12 +1489,20 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         subH = heightPx;
         subW = subH * childAspect;
       }
-      sub.subStageEl.style.left = `${(widthPx - subW) / 2}px`;
-      sub.subStageEl.style.top = `${(heightPx - subH) / 2}px`;
+      const subLeftStr = `${(widthPx - subW) / 2}px`;
+      const subTopStr = `${(heightPx - subH) / 2}px`;
+      if (sub.dom.subLeft !== subLeftStr) {
+        sub.dom.subLeft = subLeftStr;
+        sub.subStageEl.style.left = subLeftStr;
+      }
+      if (sub.dom.subTop !== subTopStr) {
+        sub.dom.subTop = subTopStr;
+        sub.subStageEl.style.top = subTopStr;
+      }
       sub.stage.resize(subW, subH);
 
-      const subClock = evaluateSubVideoClock(
-        v,
+      const subClock = evaluatePreparedSubVideoClock(
+        sub.prepared,
         visualNowMs,
         playing,
         playbackRate,
@@ -1264,8 +1617,8 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
 
   function isAudioReady(): boolean {
     if (typeof AudioContext === 'undefined') return true;
-    for (const clip of manifest.audio ?? []) {
-      const url = assetUrl(clip.src);
+    for (const pc of timeline.audioClips) {
+      const url = withCacheBust(pc.url);
       if (!audioBufferCache.has(url) && !failedAudioUrls.has(url)) return false;
     }
     if (playSoundtrack && manifest.soundtrack) {
@@ -1280,7 +1633,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
 
   async function preloadAudio(decode = false): Promise<void> {
     const urls = new Set<string>();
-    for (const clip of manifest.audio ?? []) urls.add(assetUrl(clip.src));
+    for (const pc of timeline.audioClips) urls.add(withCacheBust(pc.url));
     if (playSoundtrack && manifest.soundtrack) urls.add(assetUrl(manifest.soundtrack.src));
     const ctx = decode ? host.ensureAudioContext() : host.getAudioContext?.();
     await Promise.all([...urls].map(async url => {
@@ -1353,7 +1706,8 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     const effectiveScale = mutedOverride ? 0 : clamp(volumeScale, 0, 2);
 
     // Discrete audio clips (speech & sfx)
-    for (const clip of manifest.audio ?? []) {
+    for (const pc of timeline.audioClips) {
+      const clip = pc.clip;
       const inWindow = nowMs >= clip.start_ms && nowMs < clip.end_ms;
       const existing = activeAudioSources.get(clip.id);
       if (!inWindow) {
@@ -1366,9 +1720,9 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         }
         continue;
       }
-      const targetClipGain = evaluateAudioClipGain(clip, nowMs) * effectiveScale;
+      const targetClipGain = evaluateAudioClipGainSorted(clip, pc.gainKeyframes, nowMs) * effectiveScale;
       if (!existing) {
-        const buf = audioBufferCache.get(assetUrl(clip.src));
+        const buf = audioBufferCache.get(withCacheBust(pc.url));
         if (!buf) continue;
         const offsetSec = ((clip.trim_start_ms ?? 0) + (nowMs - clip.start_ms)) / 1000;
         if (offsetSec >= buf.duration) continue;
@@ -1378,7 +1732,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         const gain = ctx.createGain();
         gain.gain.value = targetClipGain;
         src.connect(gain);
-        const panValue = evaluateAudioClipPan(clip);
+        const panValue = pc.pan;
         let panner: StereoPannerNode | undefined;
         if (panValue !== 0 && typeof ctx.createStereoPanner === 'function') {
           panner = ctx.createStereoPanner();
@@ -1406,11 +1760,9 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     if (playSoundtrack && manifest.soundtrack && soundtrackBuffer) {
       const audioState = host.getAudioState();
       const extraSpeech = getProjectedSpeechWindows();
-      const duckedGain = evaluateSoundtrackGain(
-        manifest.soundtrack,
-        manifest.audio,
+      const duckedGain = evaluatePreparedSoundtrackGain(
+        timeline,
         nowMs,
-        manifest.duration_ms,
         extraSpeech,
       );
       const targetGain = duckedGain * (audioState.musicMuted ? 0 : audioState.musicVolume) * effectiveScale;
@@ -1444,8 +1796,8 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         sub.lastAudioChildMs = undefined;
         continue;
       }
-      const subClock = evaluateSubVideoClock(
-        v,
+      const subClock = evaluatePreparedSubVideoClock(
+        sub.prepared,
         nowMs,
         playing,
         playbackRate,
@@ -1523,6 +1875,8 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
             for (const [key, geom] of Object.entries(parsedGeom.geometry)) {
               entry.measured.set(`${prefix}${key}`, geom);
             }
+            entry.effectStaticKey = '';
+            geomVersion++;
             renderEffectsOnly(lastRenderedNowMs);
           }
           break;
@@ -1579,10 +1933,14 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
 
   function destroy(): void {
     destroyed = true;
+    effectRenderer.destroy();
     retirePendingMeasurements();
     stopAllAudio();
     for (const item of htmlPool) {
       item.measured.clear();
+      try { item.iframe.src = 'about:blank'; } catch { /* ignore */ }
+      item.effectCanvas.width = 0;
+      item.effectCanvas.height = 0;
       item.wrapper.remove();
       item.effectCanvas.remove();
     }
@@ -1590,21 +1948,32 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     for (const item of mediaLayers.values()) {
       if (item.visual.kind === 'video') {
         const vid = item.el as HTMLVideoElement;
-        try { vid.pause(); } catch { /* ignore */ }
+        try {
+          vid.pause();
+          vid.removeAttribute('src');
+          vid.load();
+        } catch { /* ignore */ }
       }
+      item.effectCanvas.width = 0;
+      item.effectCanvas.height = 0;
       item.wrapper.remove();
       item.effectCanvas.remove();
     }
     mediaLayers.clear();
+    imageCache.clear();
     for (const sub of subVideos.values()) {
       sub.stage?.destroy();
       sub.gainNode?.disconnect();
+      sub.effectCanvas.width = 0;
+      sub.effectCanvas.height = 0;
       sub.wrapper.remove();
       sub.effectCanvas.remove();
     }
     subVideos.clear();
     triggeredPauses.clear();
     renderedInteractionIds.clear();
+    audioBufferCache.clear();
+    soundtrackBuffer = undefined;
     rawAudioCache.clear();
     failedAudioUrls.clear();
     pendingAudioFetches.clear();

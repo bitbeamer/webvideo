@@ -16,6 +16,7 @@ import {
 } from './motion.js';
 import { parseWebVtt } from './vtt.js';
 import { createWebVideoStage, type WebVideoStage } from './stage.js';
+import { prepareTimeline, type PreparedTimeline } from './timeline.js';
 import { isAllowedMessageOrigin, parseExpectedOrigin, parseHostCommand } from './bridge.js';
 import { companionCss, copyText, formatTimeMs, mountCompanionPanel, mountScrubber, type CompanionController, type CompanionTab, type ScrubberController } from './companion.js';
 import { normalizeHexColor, parsePlaybackQuery, resolveHttpUrl } from './urls.js';
@@ -181,7 +182,23 @@ html.wv-transparent, .wv-transparent body, .wv-transparent #wv-workspace, .wv-tr
 ${companionCss}
 `;
 
-export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
+export interface WebVideoPlayerController {
+  replaceManifest(
+    nextManifest: unknown,
+    nextUrl?: URL | string,
+    options?: { cacheBust?: string; preserveTime?: boolean },
+  ): void;
+  reload(options?: { cacheBust?: string; preserveTime?: boolean }): Promise<void>;
+  getRevisionId(): number;
+  getElapsedMs(): number;
+  isPlaying(): boolean;
+  seek(ms: number): void;
+  play(): void;
+  pause(): void;
+  destroy(): void;
+}
+
+export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPlayerController | undefined> {
   if (!document.getElementById('wv-player-style')) {
     const style = document.createElement('style');
     style.id = 'wv-player-style';
@@ -208,11 +225,11 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     }
   }
 
-  async function fetchManifest(url: URL): Promise<{ manifest: WebVideoManifest; finalUrl: URL }> {
+  async function fetchManifest(url: URL, cacheMode?: RequestCache): Promise<{ manifest: WebVideoManifest; finalUrl: URL }> {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
       throw new Error(`Unsupported manifest URL protocol: ${url.protocol}`);
     }
-    const res = await fetch(url.href);
+    const res = await fetch(url.href, cacheMode ? { cache: cacheMode } : undefined);
     if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url.href}`);
     const finalUrl = res.url ? resolveHttpUrl(res.url, url) : url;
     if (!finalUrl) throw new Error(`Unsupported redirected manifest URL: ${res.url}`);
@@ -276,10 +293,15 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     box.append(heading, msgEl, hint, cmdWrap, openLink);
     root.replaceChildren(box);
     emitParent('webvideo:error', { message });
-    return;
+    return undefined;
   }
 
-  const assetUrl = (rel: string): string => new URL(rel, manifestUrl).href;
+  let currentCacheBust: string | undefined;
+  const assetUrl = (rel: string): string => {
+    const u = new URL(rel, manifestUrl);
+    if (currentCacheBust) u.searchParams.set('_wv_rev', currentCacheBust);
+    return u.href;
+  };
 
   // Build Player DOM
   root.innerHTML = `<div id="wv-workspace">
@@ -421,6 +443,9 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   const guideDialog = root.querySelector('#wv-guide') as HTMLDialogElement;
   const guideCloseBtn = root.querySelector('#wv-guide-close') as HTMLButtonElement;
 
+  const lifecycleAbort = new AbortController();
+  const listenerSignal = lifecycleAbort.signal;
+
   if (query.controls === 'hidden') footer.hidden = true;
   if (query.theme) themeSelect.value = query.theme;
 
@@ -463,7 +488,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       }
     };
     syncCompactControls();
-    compactMq.addEventListener?.('change', syncCompactControls);
+    compactMq.addEventListener?.('change', syncCompactControls, { signal: listenerSignal });
   }
 
   // Saved user preferences (localStorage, ignored when embedded or restricted)
@@ -520,10 +545,20 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   const triggeredCompanionCues = new Set<number>();
   let lastCompanionPlayMs: number | undefined;
   let lastChapterId: string | undefined;
+  let lastTimeText = '';
+  let lastChapterPillText = '';
+  let lastPrevDisabled: boolean | undefined;
+  let lastNextDisabled: boolean | undefined;
+  let lastCaptionHidden = true;
+  let lastCaptionText = '';
   let readyEmitted = false;
   let rafId = 0;
   let lastTickTs = 0;
   let playSessionId = 0;
+  let revisionId = 1;
+  let reloadSeq = 0;
+  let destroyed = false;
+  let preparedTimeline: PreparedTimeline | undefined;
   let rootStage: WebVideoStage | undefined;
 
   rateSelect.value = String(playbackRate);
@@ -599,6 +634,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   function setPanelOpen(open: boolean): void {
     workspace.classList.toggle('panel-open', open);
     panelBtn.setAttribute('aria-pressed', open ? 'true' : 'false');
+    companion.setVisible?.(open);
     requestAnimationFrame(resizeStage);
   }
 
@@ -761,14 +797,28 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
 
     // 2. HTML layer iframe bridge messages (routed recursively through rootStage)
     rootStage?.handleWindowMessage(event);
-  });
+  }, { signal: listenerSignal });
 
-  function buildLayers(): void {
+  function resetControlCaches(): void {
+    lastTimeText = '';
+    lastChapterPillText = '';
+    lastPrevDisabled = undefined;
+    lastNextDisabled = undefined;
+    lastCaptionHidden = Boolean(captionsEl.hidden);
+    lastCaptionText = captionsEl.textContent ?? '';
+  }
+
+  function buildLayers(precomputed?: PreparedTimeline): void {
+    const buildRev = revisionId;
     rootStage?.destroy();
+    resetControlCaches();
     applyAccent();
+    preparedTimeline = precomputed ?? prepareTimeline(manifest, manifestUrl);
     rootStage = createWebVideoStage({
       manifest,
       manifestUrl,
+      prepared: preparedTimeline,
+      cacheBust: currentCacheBust,
       proxyOrigin,
       stageEl,
       stageGroup,
@@ -795,6 +845,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
           musicVolume,
         }),
         onInteractionAction: (inter, action, choice) => {
+          if (buildRev !== revisionId) return;
           emitParent('webvideo:interaction', { id: inter.id, kind: inter.kind, label: inter.label, action, choice });
           if (choice) {
             if (choice.url) window.open(choice.url, '_blank', 'noopener,noreferrer');
@@ -816,14 +867,24 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
           }
         },
         onPauseRequest: pauseAtMs => {
+          if (buildRev !== revisionId) return;
           if (typeof pauseAtMs === 'number') {
             elapsedMs = clamp(pauseAtMs, 0, manifest.duration_ms);
           }
           pause();
         },
-        onNavigate: targetMs => seek(targetMs),
-        onShortcutKey: key => handleShortcutKey(key),
-        onSubStageLoaded: () => renderFrame(elapsedMs, true),
+        onNavigate: targetMs => {
+          if (buildRev !== revisionId) return;
+          seek(targetMs);
+        },
+        onShortcutKey: key => {
+          if (buildRev !== revisionId) return;
+          handleShortcutKey(key);
+        },
+        onSubStageLoaded: () => {
+          if (buildRev !== revisionId) return;
+          renderFrame(elapsedMs, true);
+        },
       },
     });
 
@@ -928,16 +989,20 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       return loadedVttCues.get(vttUrl) ?? undefined;
     }
     if (!pendingVttLoads.has(vttUrl)) {
+      const fetchRev = revisionId;
       pendingVttLoads.add(vttUrl);
-      void fetch(vttUrl)
+      void fetch(vttUrl, currentCacheBust ? { cache: 'no-store' } : undefined)
         .then(res => (res.ok ? res.text() : Promise.reject(new Error(`HTTP ${res.status}`))))
         .then(text => {
+          if (fetchRev !== revisionId) return;
           loadedVttCues.set(vttUrl, parseWebVtt(text));
         })
         .catch(() => {
+          if (fetchRev !== revisionId) return;
           loadedVttCues.set(vttUrl, null);
         })
         .finally(() => {
+          if (fetchRev !== revisionId) return;
           pendingVttLoads.delete(vttUrl);
           renderCaptions(elapsedMs);
         });
@@ -948,18 +1013,31 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   function renderCaptions(nowMs: number): void {
     const tracks = manifest.captions ?? [];
     if (!captionsEnabled || tracks.length === 0) {
-      captionsEl.hidden = true;
+      if (!lastCaptionHidden) {
+        lastCaptionHidden = true;
+        captionsEl.hidden = true;
+      }
       return;
     }
     const track: WebVideoCaptionTrack = tracks.find(t => t.lang === selectedCaptionLang) ?? tracks[0];
     const cues = resolveTrackCues(track);
     const cue = (cues ?? []).find(c => nowMs >= c.start_ms && nowMs < c.end_ms);
     if (!cue) {
-      captionsEl.hidden = true;
+      if (!lastCaptionHidden) {
+        lastCaptionHidden = true;
+        captionsEl.hidden = true;
+      }
       return;
     }
-    captionsEl.hidden = false;
-    captionsEl.textContent = cue.speaker ? `${cue.speaker}: ${cue.text}` : cue.text;
+    const nextText = cue.speaker ? `${cue.speaker}: ${cue.text}` : cue.text;
+    if (lastCaptionHidden) {
+      lastCaptionHidden = false;
+      captionsEl.hidden = false;
+    }
+    if (lastCaptionText !== nextText) {
+      lastCaptionText = nextText;
+      captionsEl.textContent = nextText;
+    }
   }
 
   function syncCompanionCues(nowMs: number, isSeek: boolean, excludeEndBoundary = false): void {
@@ -999,17 +1077,33 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     scrubber.update(nowMs, manifest.duration_ms, manifest.chapters);
     companion.setActiveTime(nowMs, mediaPlaying);
     if (!waitingForAudio) syncCompanionCues(nowMs, isSeek);
-    timeLabel.textContent = `${formatTimeMs(nowMs)} / ${formatTimeMs(manifest.duration_ms)}`;
+    const nextTimeText = `${formatTimeMs(nowMs)} / ${formatTimeMs(manifest.duration_ms)}`;
+    if (lastTimeText !== nextTimeText) {
+      lastTimeText = nextTimeText;
+      timeLabel.textContent = nextTimeText;
+    }
 
     const chs = manifest.chapters ?? [];
     const ch = companion.getActiveChapter();
     if (ch) {
       const idxStr = String(ch.index).padStart(2, '0');
       const totalStr = String(chs.length).padStart(2, '0');
-      chapterPill.textContent = `${idxStr}/${totalStr} · ${ch.title} ▾`;
+      const nextPillText = `${idxStr}/${totalStr} · ${ch.title} ▾`;
+      if (lastChapterPillText !== nextPillText) {
+        lastChapterPillText = nextPillText;
+        chapterPill.textContent = nextPillText;
+      }
       const chPos = chs.findIndex(c => c.id === ch.id);
-      prevBtn.disabled = chPos <= 0;
-      nextBtn.disabled = chPos < 0 || chPos >= chs.length - 1;
+      const nextPrevDisabled = chPos <= 0;
+      const nextNextDisabled = chPos < 0 || chPos >= chs.length - 1;
+      if (lastPrevDisabled !== nextPrevDisabled) {
+        lastPrevDisabled = nextPrevDisabled;
+        prevBtn.disabled = nextPrevDisabled;
+      }
+      if (lastNextDisabled !== nextNextDisabled) {
+        lastNextDisabled = nextNextDisabled;
+        nextBtn.disabled = nextNextDisabled;
+      }
       if (ch.id !== lastChapterId) {
         lastChapterId = ch.id;
         if (readyEmitted) {
@@ -1017,8 +1111,14 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
         }
       }
     } else {
-      prevBtn.disabled = true;
-      nextBtn.disabled = true;
+      if (lastPrevDisabled !== true) {
+        lastPrevDisabled = true;
+        prevBtn.disabled = true;
+      }
+      if (lastNextDisabled !== true) {
+        lastNextDisabled = true;
+        nextBtn.disabled = true;
+      }
     }
   }
 
@@ -1211,7 +1311,91 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     emitState(playing ? 'playing' : 'paused');
   }
 
+  function replaceManifest(
+    nextManifestData: unknown,
+    nextUrl?: URL | string,
+    options?: { cacheBust?: string; preserveTime?: boolean },
+  ): void {
+    if (destroyed) return;
+    // 1. Validate and prepare the replacement revision before touching active playback
+    const validationErr = validateWebVideoManifest(nextManifestData);
+    if (validationErr || !isWebVideoManifest(nextManifestData)) {
+      throw new Error(`Invalid WebVideo 1.0 manifest: ${validationErr ?? 'failed validation'}`);
+    }
+    validateVisualParentGraph(nextManifestData.visuals);
+    const resolvedUrl = nextUrl
+      ? (nextUrl instanceof URL ? nextUrl : new URL(nextUrl, manifestUrl))
+      : manifestUrl;
+    const nextPrepared = prepareTimeline(nextManifestData, resolvedUrl);
+
+    // 2. Capture live playback state and advance revision guard to ignore late async results
+    const wasPlaying = playing;
+    const prevElapsedMs = elapsedMs;
+    const prevCutId = activeCut?.id;
+    const prevCaptionLang = selectedCaptionLang;
+
+    playSessionId++;
+    reloadSeq++;
+    waitingForAudio = false;
+    playing = false;
+    cancelAnimationFrame(rafId);
+    rafId = 0;
+    stopAllAudio();
+
+    revisionId++;
+    loadedVttCues.clear();
+    pendingVttLoads.clear();
+    lastChapterId = undefined;
+
+    // 3. Commit validated revision as a unit and release superseded stage resources
+    manifest = nextManifestData;
+    manifestUrl = resolvedUrl;
+    currentCacheBust = options?.cacheBust ?? String(revisionId);
+    activeLang = manifest.lang ?? activeLang;
+    preparedTimeline = nextPrepared;
+
+    buildLayers(nextPrepared);
+
+    // Restore cut (including explicit Full/undefined) and caption selections from before replacement
+    const restoredCut = prevCutId ? (manifest.cuts ?? []).find(c => c.id === prevCutId) : undefined;
+    activeCut = restoredCut;
+    activeCutIntervals = resolveCutIntervals(manifest.chapters, restoredCut);
+    companion.setCuts(manifest.cuts ?? [], restoredCut?.id);
+    shareCutSelect.value = restoredCut?.id ?? '';
+    populateShareChapters(restoredCut);
+    if (prevCaptionLang && (manifest.captions ?? []).some(t => t.lang === prevCaptionLang)) {
+      selectedCaptionLang = prevCaptionLang;
+      ccSelect.value = prevCaptionLang;
+    }
+
+    resizeStage();
+    const targetMs = options?.preserveTime === false
+      ? 0
+      : clamp(prevElapsedMs, 0, manifest.duration_ms);
+    seek(targetMs);
+    if (wasPlaying) play();
+  }
+
+  async function reload(options?: { cacheBust?: string; preserveTime?: boolean }): Promise<void> {
+    if (destroyed) return;
+    const expectedRev = revisionId;
+    const reqSeq = ++reloadSeq;
+    const bust = options?.cacheBust ?? String(revisionId + 1);
+    const fetchUrl = new URL(manifestUrl.href);
+    fetchUrl.searchParams.set('_wv_rev', bust);
+    const loaded = await fetchManifest(fetchUrl, 'no-store');
+    if (destroyed || expectedRev !== revisionId || reqSeq !== reloadSeq) return;
+    // Strip internal cache-bust param when keeping canonical manifestUrl
+    const cleanUrl = new URL(loaded.finalUrl.href);
+    cleanUrl.searchParams.delete('_wv_rev');
+    replaceManifest(loaded.manifest, cleanUrl, {
+      cacheBust: bust,
+      preserveTime: options?.preserveTime ?? true,
+    });
+  }
+
   async function switchLocale(lang: string): Promise<void> {
+    if (destroyed) return;
     const target = (manifest.locales ?? []).find(l => l.lang.toLowerCase() === lang.toLowerCase());
     if (!target) return;
     const nextUrl = resolveHttpUrl(target.src, manifestUrl);
@@ -1219,20 +1403,21 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       emitParent('webvideo:error', { message: `Unsupported locale manifest URL: ${target.src}` });
       return;
     }
+    const expectedRev = revisionId;
+    const reqSeq = ++reloadSeq;
     const prevChapterId = lastChapterId;
-    const wasPlaying = playing;
-    pause();
     try {
       const nextLoaded = await fetchManifest(nextUrl);
-      manifestUrl = nextLoaded.finalUrl;
-      manifest = nextLoaded.manifest;
+      if (destroyed || expectedRev !== revisionId || reqSeq !== reloadSeq) return;
+      const shouldResume = playing;
+      if (playing) pause();
+      replaceManifest(nextLoaded.manifest, nextLoaded.finalUrl, { preserveTime: false });
       activeLang = manifest.lang ?? target.lang;
-      buildLayers();
-      resizeStage();
       if (prevChapterId) jumpToChapter(prevChapterId);
       else seek(0);
-      if (wasPlaying) play();
+      if (shouldResume) play();
     } catch (err) {
+      if (destroyed || expectedRev !== revisionId || reqSeq !== reloadSeq) return;
       emitParent('webvideo:error', { message: err instanceof Error ? err.message : String(err) });
     }
   }
@@ -1360,10 +1545,10 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   };
   fsBtn.addEventListener('click', () => toggleFullscreenMode(false));
   fsStageBtn.addEventListener('click', () => toggleFullscreenMode(true));
-  document.addEventListener('fullscreenchange', syncFullscreenButtons);
-  document.addEventListener('webkitfullscreenchange', syncFullscreenButtons);
-  document.addEventListener('fullscreenerror', syncFullscreenButtons);
-  document.addEventListener('webkitfullscreenerror', syncFullscreenButtons);
+  document.addEventListener('fullscreenchange', syncFullscreenButtons, { signal: listenerSignal });
+  document.addEventListener('webkitfullscreenchange', syncFullscreenButtons, { signal: listenerSignal });
+  document.addEventListener('fullscreenerror', syncFullscreenButtons, { signal: listenerSignal });
+  document.addEventListener('webkitfullscreenerror', syncFullscreenButtons, { signal: listenerSignal });
 
   function populateShareChapters(cut: WebVideoCut | undefined): void {
     const allChapters = manifest.chapters ?? [];
@@ -1516,7 +1701,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       musicMenu.hidden = true;
       musicBtn.setAttribute('aria-expanded', 'false');
     }
-  });
+  }, { signal: listenerSignal });
 
   function handleShortcutKey(key: string): void {
     switch (key) {
@@ -1574,7 +1759,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     if (e.key === ' ' && el?.closest('button, a, summary, [role="button"], [role="tab"]')) return;
     if ([' ', 'ArrowLeft', 'ArrowRight', '[', ']', '/', '?'].includes(e.key)) e.preventDefault();
     handleShortcutKey(e.key);
-  });
+  }, { signal: listenerSignal });
 
   // Initialize layers, apply initial deep link (?chapter= / ?t=), and render
   buildLayers();
@@ -1625,6 +1810,43 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   if (query.autoplay) {
     play();
   }
+
+  function destroy(): void {
+    destroyed = true;
+    playSessionId++;
+    reloadSeq++;
+    revisionId++;
+    lifecycleAbort.abort();
+    playing = false;
+    waitingForAudio = false;
+    cancelAnimationFrame(rafId);
+    rafId = 0;
+    if (resizeRafId !== undefined) {
+      cancelAnimationFrame(resizeRafId);
+      resizeRafId = undefined;
+    }
+    if (idleTimer !== undefined) {
+      clearTimeout(idleTimer);
+      idleTimer = undefined;
+    }
+    ro.disconnect();
+    rootStage?.destroy();
+    rootStage = undefined;
+    loadedVttCues.clear();
+    pendingVttLoads.clear();
+  }
+
+  return {
+    replaceManifest,
+    reload,
+    getRevisionId: () => revisionId,
+    getElapsedMs: () => elapsedMs,
+    isPlaying: () => playing,
+    seek,
+    play,
+    pause,
+    destroy,
+  };
 }
 
 if (typeof document !== 'undefined') {
