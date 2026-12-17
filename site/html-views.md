@@ -40,7 +40,9 @@ When paused and `interactive_on_pause` is not `false`, the player enables pointe
 
 ## Measuring DOM targets (`webvideo:measure`)
 
-Vector effects (`highlight`, `underline`, `spotlight`, `arrow`, `stamp`) can target semantic CSS selectors inside an HTML view while keeping fallback `box` coordinates for static or cross-origin safety (`camera[]` moves use explicit `box` coordinates):
+Bind an effect to the HTML visual with `visual` and provide a CSS `selector`. The reference player requests measurements for selectors. Text alone does not trigger a request. Return geometry keyed by the exact target IDs you receive.
+
+Use explicit boxes for cameras and interactions. Include fallback boxes for arrow endpoints, spotlight targets and laser points because the reference player can miss their individual measurement IDs. This handler resolves a selector after fonts load.
 
 ```js
 if (msg.type === 'webvideo:measure') {

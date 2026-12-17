@@ -1,0 +1,119 @@
+---
+title: Player API
+description: Load embed.js or install the player with npm to control interactive WebVideo playback via the webvideo-player Custom Element attributes, methods, and events.
+---
+
+# Player API (`<webvideo-player>`)
+
+`@webvideo/player` packages the zero-dependency WebVideo reference runtime and the `<webvideo-player>` Custom Element for any browser framework or static page.
+
+## Installation & package exports
+
+Load [embed.js](/player/v1/embed.js) once on the host page. This example uses a video with its own `index.html`. For a manifest without a player page, [set `player-src`](/embed#use-a-shared-player).
+
+```html
+<script type="module" src="https://webvideo.dev/player/v1/embed.js"></script>
+
+<webvideo-player
+  src="https://webvideo.dev/examples/drones/webvideo.json"
+  title="2,400 Drone Show"
+  aspect-ratio="16 / 9"
+  panel="closed">
+</webvideo-player>
+```
+
+### Install with npm
+
+For a bundled app, check the configured registry and install the player if it returns a version.
+
+```sh
+npm view @webvideo/player version && npm install @webvideo/player
+```
+
+If your registry returns `404` or `ENOVERSIONS`, run these commands from your application root to install from a local checkout.
+
+```sh
+git clone https://github.com/bitbeamer/webvideo.git ../webvideo
+npm install ../webvideo/packages/player
+```
+
+Keep the checkout available to the build. Import the package once in your browser entry point in place of the script tag.
+
+```js
+import '@webvideo/player'
+```
+
+### Package contents (`@webvideo/player`)
+
+| Export / File | Purpose |
+| --- | --- |
+| `@webvideo/player` (`embed.js`) | Registers the `<webvideo-player>` Custom Element (`WebVideoPlayerElement`). |
+| `@webvideo/player/player.js` | Standalone full-document player runtime mounting `#webvideo-root`. |
+| `@webvideo/player/index.html` | Minimal dark/light/transparent-aware HTML shell loading `./player.js` against `./webvideo.json` (or `?url=`). |
+| `@webvideo/player/schema.json` | Bundled WebVideo 1.0 JSON Schema (`schemas/webvideo.v1.json`). |
+| `@webvideo/player/contracts` | TypeScript interfaces and `isWebVideoManifest` runtime guard. |
+| `@webvideo/player/urls` | Playback URL helpers (`webVideoUrls`, `parsePlaybackQuery`, `isWebVideoManifestFilename`, `normalizeHexColor`). |
+| `@webvideo/player/html` | `buildWebVideoPlayerHtml(title, viewport, options)` helper generating standalone `index.html` shells with `description`, `canonicalUrl`, and `posterUrl` Open Graph meta tags. |
+
+`<webvideo-player>` isolates playback inside a sandboxed `<iframe>` (`allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox`) and enforces strict `event.origin` checks on all bridge messages.
+
+## Attributes
+
+| Attribute | Purpose |
+| --- | --- |
+| `src` | Video directory, `index.html`, `webvideo.json`, or localized `webvideo.<lang>.json` (default `./webvideo.json`). |
+| `player-src` | Trusted player HTML page for manifests hosted without a sibling `index.html` (passes the manifest URL via `?url=`). |
+| `title`, `aspect-ratio` | Accessible frame title and initial width-to-height CSS ratio (default `16 / 9`). |
+| `chapter`, `start` | Initial chapter ID and start time in **seconds**. See [Playback URL parameters](/player#playback-url-parameters). |
+| `lang`, `cut` | Initial locale BCP-47 tag (`locales[].lang`) and named cut ID (`cuts[].id`). |
+| `autoplay`, `muted`, `loop` | Boolean attributes (pair `autoplay` with `muted` where browsers restrict unmuted autoplay). |
+| `rate`, `volume` | Playback speed multiplier (`0.25..4`) and volume (`0..1`). |
+| `captions` | `on` or `off`. |
+| `panel`, `tab`, `transcript` | `open` or `closed`, and initial Companion tab (`all`, `chapters`, `code`, `links`). `transcript="open"` is a shorthand that opens the Companion panel. |
+| `theme`, `accent` | `dark` or `light` UI theme and hex accent color (updates live via `postMessage` without reloading). |
+| `background`, `controls` | `transparent` frame background or `controls="hidden"` to hide the transport bar. |
+
+Customize the outer frame's corner radius from host CSS with `--wv-radius` (default `12px`).
+
+## Methods & live state
+
+Commands called before `webvideo:ready` are automatically queued and flushed once the player reaches `ready` (unless changing a frame-reloading attribute resets the iframe); listen for `webvideo:ready` when reading initial `player.state`. Note that unlike the `start` attribute (seconds), `seek(ms)` takes **milliseconds** on the master clock:
+
+```js
+const player = document.querySelector('webvideo-player')
+
+player.addEventListener('webvideo:ready', () => {
+  player.seek(7000)
+  player.setRate(1.25)
+})
+
+player.addEventListener('webvideo:interaction', event => {
+  console.log('Viewer activated:', event.detail.id, event.detail.choice)
+})
+```
+
+| Method / Property | Description |
+| --- | --- |
+| `play()`, `pause()`, `restart()` | Start, pause, or restart playback from the beginning of the active cut. |
+| `seek(ms)` | Seek deterministically to `ms` (milliseconds). |
+| `setRate(rate)` | Change playback speed multiplier (`0.25..4`). |
+| `setMuted(boolean)`, `setVolume(0..1)` | Mute/unmute or adjust master volume. |
+| `setChapter(id)` | Jump to a chapter by `chapters[].id`. |
+| `setCut(id)` | Switch to a named cut (`cuts[].id`, or `""` for full timeline). |
+| `setLang(lang)` | Switch to a localized manifest (`locales[].lang`) while preserving the active chapter. |
+| `player.state` | Latest state snapshot: `{ status, elapsedMs, durationMs, chapterId, cutId, lang, playbackRate, muted }`. |
+
+## Events
+
+`<webvideo-player>` dispatches bubbling, composed `CustomEvent` objects (read payloads from `event.detail`):
+
+| Event | When it fires & `event.detail` fields |
+| --- | --- |
+| `webvideo:ready` | First playable state and manifest metadata are ready. |
+| `webvideo:state` | Playback status, rate, mute, locale, or cut changed (`status`, `elapsedMs`, `durationMs`, `chapterId`, `cutId`, `lang`, `playbackRate`, `muted`). |
+| `webvideo:chapter` | Active chapter changed (`chapterId`, `index`, `title`, `startMs`). |
+| `webvideo:copy` | Viewer copied a Companion code or terminal snippet (`chapterId`, `kind`, `label`, `language`). |
+| `webvideo:link` | Viewer followed a Companion reference link (`chapterId`, `label`, `url`). |
+| `webvideo:interaction` | Viewer activated a stage `cta`, `hotspot`, or `choice` (`id`, `kind`, `label`, `action`, `choice`). |
+| `webvideo:ended` | Playback reached the end of the timeline or active cut (`elapsedMs`). |
+| `webvideo:error` | A reported load or language switch failed (`message`). Check browser requests separately for missing media. |

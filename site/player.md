@@ -1,73 +1,73 @@
 ---
-title: Player API
-description: Embed and control interactive WebVideo playback with the zero-dependency webvideo-player custom element, attributes, methods, and events.
+title: Overview & Reference Player
+description: Compare all five ways to play a WebVideo, explore the reference player UI controls, build deep-link playback URLs, and learn keyboard shortcuts.
 ---
 
-# Player API
+# Overview & reference player
 
-Use `embed.js` to register the `<webvideo-player>` custom element in a host page. The element displays a separate player page in an iframe.
+## Ways to play a WebVideo
 
-```html
-<script type="module" src="https://webvideo.dev/player/v1/embed.js"></script>
-<webvideo-player
-  src="https://webvideo.dev/examples/dive/webvideo.json"
-  title="Beneath the Surface"
-  aspect-ratio="16 / 9"
-  chapter="layers" panel="open" tab="code">
-</webvideo-player>
-```
+- **I have a player link.** Open it in your browser. Try [Explore WebVideo](/examples/basic/) and press Play.
+- **I have a public manifest URL.** Paste it into the [hosted web player](/play/) or [build a direct link](#hosted-web-player).
+- **I have a local folder.** Use the [CLI launcher](/cli) for a manifest and assets, or [serve a standalone page](/publishing#share-a-playable-page) if you have `index.html` and `player.js`.
+- **I want others to watch.** [Publish a player page](/publishing#share-a-playable-page) or [embed it in a site](/embed).
+- **I need my own controls.** Load the [Player API](/player-api) from a script or [install it with npm](/player-api#install-with-npm). For a custom renderer, follow the [format specification](/spec).
 
-For a browser bundle, install `@webvideo/player` and use `import '@webvideo/player'` once in the client entry point.
+## Hosted web player
 
-## Attributes
-
-| Attribute | Purpose |
-| --- | --- |
-| `src` | Video directory, `index.html`, `webvideo.json`, or a localized `webvideo.<lang>.json`. Defaults to `./webvideo.json`. |
-| `player-src` | Trusted player page for a manifest without a sibling page. The element passes the manifest URL as `url`. |
-| `title`, `aspect-ratio` | Accessible frame title and initial width-to-height ratio, such as `4 / 3`. |
-| `chapter`, `start` | Chapter ID and starting time in seconds. See [playback URLs](/spec#playback-urls). |
-| `lang`, `cut` | Initial locale BCP-47 tag (matching `locales[].lang`) and named cut ID (matching `cuts[].id`). |
-| `autoplay`, `muted`, `loop` | Boolean options. Use `muted` with `autoplay` where browsers restrict sound. |
-| `rate`, `volume` | Playback multiplier from 0.25 to 4 and volume from 0 to 1. |
-| `captions` | `on` or `off`. |
-| `panel`, `tab` | `open` or `closed` and the initial tab (`all`, `chapters`, `code`, `links`). `transcript="open"` opens the transcript. |
-| `theme`, `accent` | `light` or `dark` and a hexadecimal accent color. |
-| `background`, `controls` | Use `transparent` for the frame background or `hidden` to hide the controls. |
-
-## Methods and state
-
-Use methods for live changes. Changing `theme` or `accent` updates the player live via `postMessage` without reloading; changing other attributes can reload the frame. The embedded iframe is sandboxed (`allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox`) and enforces strict `event.origin` matching. Wait for `webvideo:ready` before sending commands. Unlike `start`, `seek` takes **milliseconds**.
+[Open the drone show through the launcher](/play/?url=https%3A%2F%2Fwebvideo.dev%2Fexamples%2Fdrones%2Fwebvideo.json&t=7) to start at seven seconds. To build a link in JavaScript, put playback parameters on the player URL.
 
 ```js
-const video = document.querySelector('webvideo-player')
-video.addEventListener('webvideo:ready', () => video.seek(3000))
-video.addEventListener('webvideo:chapter', event => {
-  console.log(event.detail.chapterId, event.detail.title)
-})
+const playUrl = new URL('https://webvideo.dev/play/')
+playUrl.searchParams.set('url', 'https://webvideo.dev/examples/drones/webvideo.json')
+playUrl.searchParams.set('t', '7')
+console.log(playUrl.href)
 ```
 
-Call `play()`, `pause()`, or `restart()` to control playback. Use `setRate(1.5)`, `setMuted(true)`, `setVolume(0.8)`, `setChapter('triangle')`, `setCut('overview')`, or `setLang('de')` for live adjustments. Read `state` for the latest playback state.
+Use a public HTTPS URL without private tokens. The browser requests the files directly, so the asset host must [allow access from the player origin](/publishing#cross-origin-playback-cors).
 
-## Events
+## Reference player UI
 
-The element dispatches bubbling, composed `CustomEvent` objects. Read the payload from `event.detail`.
+Press Play to start. Drag the timeline to seek or hover over a chapter to preview its thumbnail. Pause to select text in HTML layers that allow interaction.
 
-| Event | When it fires |
+- **Companion** opens with `T`. Search with `/`, select a transcript word to seek, or use **Follow narrator** to resume scrolling. The other tabs list chapters and cuts, copyable code and links. Following a reference link pauses playback.
+- **Audio and captions** include volume, mute, a separate music level for soundtracks and **CC** for captions. The language selector switches manifests while keeping the current chapter. In compact layouts, look in Settings for secondary controls.
+- **Share** creates a link to a chapter, time or cut. Changing chapters or cuts can clear the timestamp. Select whether the link should open the Companion or enable captions.
+- **Settings** includes Cinema mode, theme, accent color and shortcuts. The browser remembers preferences locally.
+
+## Playback URL parameters
+
+Append query parameters to any reference player page to deep-link into an exact state. For example, [`index.html?chapter=link&panel=1&tab=code`](/examples/basic/index.html?chapter=link&panel=1&tab=code) opens the chapter named `link` with the Companion panel open on its Code tab.
+
+| Parameter | Meaning |
 | --- | --- |
-| `webvideo:ready` | The first playable state is available. |
-| `webvideo:state` | Playback changes. Fields include `status`, `elapsedMs`, `durationMs`, `chapterId`, `cutId`, `lang`, `playbackRate`, and `muted`. |
-| `webvideo:chapter` | A chapter becomes active. Fields include `chapterId`, `index`, `title`, and `startMs`. |
-| `webvideo:copy` | A viewer copies a snippet. |
-| `webvideo:link` | A viewer follows a companion link. |
-| `webvideo:interaction` | A viewer activates a stage CTA, hotspot, or choice. |
-| `webvideo:ended` | Playback reaches the end. |
-| `webvideo:error` | Loading or playback fails. |
+| `url` | Manifest URL to load when using a standalone launcher page such as `/play/?url=...`. |
+| `chapter` | Jump to a chapter by ID (or a visual layer ID when chapters are absent). |
+| `t` | Seek in **seconds** (e.g. `?t=14.5`). Takes precedence over `chapter`; if `t` falls in the same whole second as the selected `chapter` start, playback begins at `Math.max(chapter.start_ms, t * 1000)`. |
+| `lang` | Select a localized manifest matching `locales[].lang`. |
+| `cut` | Select a named cut from `cuts[].id`. |
+| `panel` | Open (`1`) or close (`0`) the Companion panel. |
+| `tab` | Select the initial Companion tab: `all` (Transcript), `chapters`, `code`, or `links`. |
+| `captions` | Enable (`1`) or hide (`0`) captions. |
+| `autoplay`, `muted`, `loop` | Set to `1` to request autoplay (pair with `muted=1` for browser autoplay policies), start muted, or loop. |
+| `rate`, `volume` | Initial playback speed multiplier (`0.25..4`) and master volume (`0..1`). |
+| `theme`, `accent` | `dark` or `light` UI theme and hex accent color (without `#` or URL-encoded). |
+| `background`, `controls` | `transparent` stage backdrop or `controls=hidden` to hide the transport bar. |
+| `embed` | Set `embed=1` to optimize chrome layout inside embedded `<iframe>` elements. |
 
-## Standalone player
+## Keyboard shortcuts
 
-<a href="/play/" target="_blank">Open a public video</a> or construct a link with `new URL('/play/', 'https://webvideo.dev')` and set `url.searchParams.set('url', manifestUrl)`. The browser fetches the files from the video host. The address appears in access logs. Use a public URL without credentials or private tokens.
-
-The standalone module [player.js](/player/v1/player.js) mounts the full player in its own document. See [self-hosting](/embed#self-hosting) to run it beside the assets.
-
-The built-in **Share** popover builds playback URLs with an explicit **Chapter** selector, a **Start at** timestamp toggle (untoggled automatically when switching chapters or cuts so `t` does not override the chosen target), enable-only **Open companion** (`panel=1`) and **Enable captions** (`captions=1`) toggles initialized from the current player state, and a **Cut** selector that filters available chapters to the selected cut.
+| Key | Action |
+| --- | --- |
+| `Space` | Play / pause |
+| `←` / `→` | Seek ±5 seconds (when scrubber is focused: ±1s, or `Shift` + arrow for ±5s) |
+| `Home` / `End` | Jump to start / end (when scrubber is focused) |
+| `[` / `]` | Previous / next chapter |
+| `M` | Mute / unmute audio |
+| `C` | Toggle captions |
+| `T` | Toggle Companion panel |
+| `/` | Open Companion panel and focus search |
+| `F` | Toggle full-player fullscreen (stage + Companion) |
+| `S` | Toggle stage-only fullscreen |
+| `?` | Open keyboard shortcuts dialog |
+| `Escape` | Close open popovers or shortcuts dialog |

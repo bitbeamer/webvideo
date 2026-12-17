@@ -86,29 +86,42 @@ export default defineConfig({
     logo: { light: '/logo-light.svg', dark: '/logo-dark.svg' },
     search: { provider: 'local' },
     nav: [
-      { text: 'Specification', link: '/spec' },
-      { text: 'Guides', link: '/start', activeMatch: '^/(start|layers|audio|effects|html-views|player|embed|cli)' },
+      {
+        text: 'Guide',
+        link: '/start',
+        activeMatch: '^/(start|format|layers|audio|navigation|effects|html-views|publishing|embed|player|player-api|cli)(?:\\.html)?$',
+      },
       { text: 'Examples', link: '/examples' },
-      { text: 'Open a video', link: 'https://webvideo.dev/play/' },
+      { text: 'Reference', link: '/spec' },
+      { text: 'Open a video', link: '/play/', target: '_blank', rel: 'noopener' },
     ],
     sidebar: [
       group('Get started', {
         start: 'Quick start',
-        examples: 'Reference examples',
+        examples: 'Examples',
       }),
-      group('Author the format', {
+      group('Author', {
+        format: 'Bundle & webvideo.json',
         layers: 'Visual layers & compositing',
         audio: 'Audio, ducking & captions',
+        navigation: 'Chapters, cuts & languages',
         effects: 'Camera, effects & interactions',
         'html-views': 'HTML views & bridge',
       }),
-      group('Player & publishing', {
-        player: 'Player API',
-        embed: 'Embedding & self-hosting',
-        cli: 'CLI launcher',
+      group('Package & publish', {
+        publishing: 'Packaging & static hosting',
+        embed: 'Embedding & docs frameworks',
       }),
       {
-        text: 'Format reference',
+        text: 'Play',
+        items: [
+          { text: 'Overview & reference player', link: '/player' },
+          { text: 'CLI launcher', link: '/cli' },
+          { text: 'Player API', link: '/player-api' },
+        ],
+      },
+      {
+        text: 'Reference',
         items: [
           { text: 'WebVideo 1.0 specification', link: '/spec' },
           { text: 'JSON Schema (v1)', link: 'https://webvideo.dev/schemas/webvideo.v1.json' },

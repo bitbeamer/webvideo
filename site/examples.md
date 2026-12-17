@@ -1,14 +1,20 @@
 ---
-title: Reference Examples
+title: Reference examples
 description: Live, schema-validated WebVideo 1.0 bundles demonstrating multi-layer compositing, HTML views, SVG graphics, camera moves, spatial audio, and interactive chapters.
 ---
 <script setup>
 import Example from './.vitepress/theme/Example.vue'
 </script>
 
-# Reference Examples
+# Reference examples
 
 Every example below is a live, schema-validated WebVideo 1.0 bundle running directly in `<webvideo-player>` with its own `webvideo.json` manifest.
+
+## Explore WebVideo
+
+Start with two SVG files and two chapters. At 0:05 the title changes. [Open the second chapter with its code snippet](/examples/basic/?chapter=link&panel=1&tab=code), inspect [the manifest](/examples/basic/webvideo.json) or [copy the source files](https://github.com/bitbeamer/webvideo/tree/main/examples/basic). The [CLI guide](/cli) explains local playback.
+
+<Example src="/examples/basic/webvideo.json" title="Explore WebVideo" />
 
 ## 2,400 Drone Show
 
@@ -57,3 +63,5 @@ Demonstrates timed `image` `frames[]` sequences paired with a bound `cursor` eff
 Composes **Beneath the Surface** (`cut: "short"`), **Totality** (variable-rate `segments[]`), and **Above the Ridge** simultaneously as synchronized `kind: "webvideo"` layers driven by one master clock.
 
 <Example src="/examples/nested/webvideo.json" title="Nested Composition" />
+
+[Preview the shared examples tree](/cli#preview-nested-bundles) to keep all three child manifests reachable.

@@ -19,12 +19,14 @@ Every visual in `visuals[]` renders natively in the browser and shares one spati
 
 ## Geometry & coordinate spaces
 
-All placement uses normalized `0..1` coordinates relative to `viewport` (`{ x, y, width, height }`):
+Place layers in a [normalized box](/format#normalized-coordinates-spaces) relative to the viewport. The visible area spans `0..1`. A box can extend beyond its edges.
 
 - **`space: "stage"`** *(default)*: Pans and zooms with scheduled `camera[]` moves.
 - **`space: "frame"`**: Stays pinned to the viewport frame (titles, corner logos, HUD overlays, picture-in-picture).
 
-Use `z` to control stacking order within each space, `fit: "contain" | "cover"` to frame media, `crop` for normalized source cropping, `radius` (`0..0.5`, where `0.5` is a circle), and `shadow: true` for depth.
+Use `z` to control stacking order within each space, `fit: "contain" | "cover"` to frame media, `crop` for normalized source cropping, `radius` (`0..0.5`, where `0.5` rounds a square into a circle), and `shadow: true` for depth.
+
+In the reference player, choose distinct integer `z` values below 999 for stage layers so stage-wide effects remain visible. HTML views reflow inside their iframe. Handle fitting and cropping in the view’s CSS because the player does not apply `fit` or `crop` to HTML.
 
 ## Compositing: `blend`, `filter`, `backdrop_blur` & `mask`
 
@@ -71,4 +73,26 @@ Set `parent` to the `id` of another visual in the same `space` to inherit its ev
 
 ## Nested `kind: "webvideo"` compositions
 
-Compose one WebVideo inside another stage-only (no nested chrome) on the shared master clock. Use `segments[]` to trim, change playback `rate`, or create freeze-hold pause gaps while the outer video keeps playing, and `cut` to play a named cut of the child manifest. See the [Nested Composition example](/examples#nested-composition) and [Format specification](/spec#visual-primitives).
+Compose one WebVideo inside another stage-only (no nested transport chrome, Companion panel, or captions) clipped inside `box` on the shared master clock:
+
+```json
+{
+  "id": "totality-pip",
+  "kind": "webvideo",
+  "src": "../totality/webvideo.json",
+  "muted": true,
+  "soundtrack": false,
+  "start_ms": 1200,
+  "end_ms": 16000,
+  "box": { "x": 0.67, "y": 0.16, "width": 0.29, "height": 0.29 },
+  "enter": { "type": "scale", "duration_ms": 460, "easing": "spring" },
+  "segments": [
+    { "start_ms": 1200, "end_ms": 6500, "trim_start_ms": 12600, "rate": 1.25 },
+    { "start_ms": 9000, "end_ms": 16000, "trim_start_ms": 23600, "rate": 1 }
+  ]
+}
+```
+
+- Use `segments[]` to trim (`trim_start_ms`), vary playback `rate`, or leave gaps between segments. During a gap, the reference player holds the preceding segment’s end until the next segment starts.
+- Set `cut` or `lang` to select a named cut or localized variant of the child manifest.
+- Unmuted child `speech` clips route through the shared Web Audio bus and automatically duck the parent `soundtrack` (`soundtrack` on child layers defaults to `false`). Circular manifest graphs (`A -> B -> A`) and nesting deeper than `2` levels are rejected. When a child lives in a sibling folder, [preview the shared directory tree](/cli#preview-nested-bundles). See the [Nested Composition example](/examples#nested-composition) and [Format specification](/spec#visual-primitives).

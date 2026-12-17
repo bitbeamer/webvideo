@@ -29,12 +29,13 @@ async function compileWebVideoSchema() {
   return new Ajv({ allErrors: true, strict: false }).compile(schema);
 }
 
-test('SPEC.md shows the first basic visual and links to a chapter with code', async () => {
+test('SPEC.md shows the first basic visual and site/player.md links to a chapter with code', async () => {
   const spec = await readFile('SPEC.md', 'utf8');
+  const playerDoc = await readFile('site/player.md', 'utf8');
   const example = JSON.parse(await readFile('examples/basic/webvideo.json', 'utf8'));
   const [, visual] = spec.match(/```json\n([\s\S]+?)\n```/);
   assert.deepEqual(JSON.parse(visual), example.visuals[0]);
-  const [, id] = spec.match(/index\.html\?chapter=([^&]+)&panel=1&tab=code/);
+  const [, id] = playerDoc.match(/index\.html\?chapter=([^&]+)&panel=1&tab=code/);
   assert.ok(example.chapters.find(chapter => chapter.id === id)?.snippets.length);
 });
 

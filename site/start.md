@@ -1,23 +1,27 @@
 ---
-title: Quick Start
-description: Create your first browser-native WebVideo 1.0 bundle with a webvideo.json manifest, preview it locally with @webvideo/play, and publish anywhere over HTTP.
+title: Quick start
+description: Make an interactive WebVideo from two files, preview it locally, validate the manifest and share it with a hosted or standalone player.
 ---
 
 # Quick start
 
-A WebVideo is a plain folder containing a `webvideo.json` manifest and the browser-native assets it references—no proprietary binary container or build step is required.
+Create a six-second video that pauses for a **Continue** button. The complete bundle contains two files, `webvideo.json` and `title.svg`. Use a text editor to create them and a browser to watch the result. If you already have a video, [choose a way to play it](/player).
 
-## 1. Create a bundle folder
+## 1. Create the artwork
 
-```text
-my-video/
-  webvideo.json
-  assets/
-    title.svg
-    voice.wav
+Create a folder called `my-video` and save this as `my-video/title.svg`.
+
+```xml
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">
+  <rect width="1280" height="720" fill="#0b0f19"/>
+  <text x="640" y="270" text-anchor="middle" fill="#fff"
+        font-family="sans-serif" font-size="72">Hello WebVideo</text>
+</svg>
 ```
 
-Create `my-video/webvideo.json`:
+## 2. Write the timeline
+
+Save this as `my-video/webvideo.json`. The manifest uses milliseconds, so the button appears two seconds into playback. The player resolves `title.svg` relative to the manifest.
 
 ```json
 {
@@ -29,56 +33,60 @@ Create `my-video/webvideo.json`:
     {
       "id": "intro",
       "kind": "svg",
-      "src": "assets/title.svg",
+      "src": "title.svg",
       "start_ms": 0,
       "end_ms": 6000,
       "enter": { "type": "fade", "duration_ms": 400 }
     }
   ],
-  "audio": [
+  "interactions": [
     {
-      "id": "line-1",
-      "kind": "speech",
-      "src": "assets/voice.wav",
-      "start_ms": 400,
-      "end_ms": 5400,
-      "duration_ms": 5000
-    }
-  ],
-  "chapters": [
-    {
-      "id": "intro",
-      "index": 1,
-      "title": "Introduction",
-      "start_ms": 0,
-      "end_ms": 6000,
-      "transcript": [],
-      "snippets": [],
-      "links": []
+      "id": "continue",
+      "kind": "cta",
+      "label": "Continue",
+      "start_ms": 2000,
+      "end_ms": 3000,
+      "pause": "start",
+      "action": { "type": "resume" }
     }
   ]
 }
 ```
 
-Every timestamp (`start_ms`, `end_ms`, `at_ms`) shares one master clock in milliseconds starting at `0`, using half-open `[start_ms, end_ms)` intervals.
+## 3. Preview locally
 
-## 2. Preview locally
-
-With Node.js 22 or later, run the CLI launcher to start a lightweight local HTTP server with the reference player built in:
+With Node.js 22 or later and npm, run this command from the directory containing `my-video`. The [CLI launcher](/cli) supplies the player during preview.
 
 ```sh
 npx @webvideo/play ./my-video
 ```
 
-Open the printed URL in your browser to play, scrub, inspect chapters, and test playback URL parameters. Press `Ctrl+C` to stop the server. See [CLI launcher](/cli) for remote URLs and server flags.
+If npm reports `404` or `ENOVERSIONS`, [run the launcher from a repository checkout](/cli#run-from-the-repository) instead.
 
-## 3. Validate against the schema
+Open the address printed in the terminal and press Play. The title fades in, playback pauses at 0:02 and **Continue** resumes it. Change `start_ms` on the button to `1000`, save and reload to see it appear earlier. Stop the server with `Ctrl+C`.
 
-Validate any `webvideo.json` against the canonical [WebVideo 1.0 JSON Schema](/schemas/webvideo.v1.json) (also exported from `@webvideo/player/schema.json`) using any Draft-07 JSON Schema validator such as Ajv.
+## 4. Check the bundle
 
-## 4. Next steps
+From the same parent directory, download the schema, then check the manifest.
 
-- Learn how to stack, animate, mask, and nest layers in [Visual layers & compositing](/layers).
-- Mix narration, sound effects, stereo pan, and ducked music in [Audio, ducking & captions](/audio).
-- Add smooth camera pans, vector annotations, and clickable CTAs in [Camera, effects & interactions](/effects).
-- Embed on any webpage or docs site in [Embedding & self-hosting](/embed).
+```sh
+curl -fL https://webvideo.dev/schemas/webvideo.v1.json -o webvideo.v1.json
+npx ajv-cli validate --spec=draft7 -s webvideo.v1.json -d my-video/webvideo.json
+```
+
+Look for `my-video/webvideo.json valid`. This checks the JSON structure. Confirm the SVG loads during preview too. A missing file can pass schema validation.
+
+## 5. Share the video
+
+Upload `webvideo.json` and `title.svg` together to a static HTTPS host. To use the [hosted player](/play/), [allow cross-origin access](/publishing#cross-origin-playback-cors) to both files and paste the public manifest URL, such as `https://example.com/my-video/webvideo.json`, into the player.
+
+To embed the same two files on a webpage, [set `player-src` to a shared player](/embed#use-a-shared-player).
+
+### Optional standalone page
+
+If you want viewers to open `https://example.com/my-video/` directly, [add `index.html` and `player.js`](/publishing#share-a-playable-page) beside the two files. You can also [embed that page in an iframe](/embed#embed-a-player-page).
+
+## Next steps
+
+- [Author a timeline](/format) with [layers](/layers), [sound and captions](/audio), or [chapters and cuts](/navigation).
+- [Explore a two-chapter example](/examples#explore-webvideo) and inspect its source.

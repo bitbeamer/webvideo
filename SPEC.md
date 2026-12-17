@@ -2,46 +2,55 @@
 
 A WebVideo is a UTF-8 JSON document named `webvideo.json` (or `webvideo.<lang>.json` for localized variants) paired with the browser-native assets it references. A conforming manifest must satisfy the [WebVideo 1.0 JSON Schema](schemas/webvideo.v1.json) and the timing, compositing, and protocol rules below.
 
-WebVideo defines presentations strictly in terms of browser-native visual primitives—**`html`**, **`svg`**, **`image`**, **`video`**, and nested **`webvideo`** compositions—alongside Web Audio, multi-track captions, vector camera moves, vector attention effects, chapters, cuts, and stage interactions.
+WebVideo defines presentations strictly in terms of browser-native visual primitives—**`html`**, **`svg`**, **`image`**, **`video`**, and nested **`webvideo`** compositions—alongside Web Audio, multi-track captions, vector camera moves, vector attention effects, chapters, cuts, stage interactions, and Companion cues. The format is authoring-tool and player-runtime agnostic: any tool can emit a conforming directory, and any conforming player can render it.
+
+## Conformance checks
+
+The required top-level fields are `version`, `viewport`, `duration_ms` and `visuals`. The schema defines the permitted fields, types and bounds for each object. Unknown fields and unsupported versions fail schema validation. Colors use six hexadecimal digits after `#`.
+
+Schema validation alone cannot verify relationships between entries. Authors should also check the following before publishing.
+
+- Each visual, audio clip, camera move, effect, interaction, chapter and cut has an ID unique within its collection. A chapter and visual may share an ID.
+- Timed intervals satisfy `0 <= start_ms < end_ms <= duration_ms` on the containing manifest’s clock. This includes media segments, caption cues, transcript blocks and words. Source trim offsets use the source clock.
+- Every `parent` and `visual` reference resolves to a visual in the same manifest. A cut references existing chapters. An interaction destination resolves to a chapter or, as a fallback, a visual.
+- Validate localized and nested manifests independently when loading them. Report malformed input before rendering. Missing files and unsupported media codecs require separate playback checks.
 
 ## Directory layout and references
 
-Serve the video directory over HTTP or HTTPS. Resolve every relative path in `webvideo.json` (visual `src`, `frames[].src`, `mask.src` when `kind: "svg"`, `audio[].src`, `soundtrack.src`, `captions[].vtt`, `chapters[].thumbnail`, `poster`, `fonts`, `locales[].src`, and `files[].path`) against the directory containing the active manifest. Asset paths stay inside the video directory; companion links, interaction links, and `kind: "webvideo"` `src` URLs may reference sibling or cross-origin manifests (with CORS enabled).
+Serve the video directory over HTTP or HTTPS. Resolve every relative path in `webvideo.json` (visual `src`, `frames[].src`, `mask.src` when `kind: "svg"`, `audio[].src`, `soundtrack.src`, `captions[].vtt`, `chapters[].thumbnail`, `poster`, `fonts`, `locales[].src`, and `files[].path`) against the directory containing the active manifest. Asset paths must stay inside the video directory; companion links, interaction links, and `kind: "webvideo"` `src` URLs may reference sibling or cross-origin manifests (with CORS enabled on the asset host when the player runs on a different origin).
 
 ```text
 webvideo.json
-webvideo.de.json        # optional localized manifest
-index.html              # optional sibling player shell
+webvideo.de.json        # optional localized manifest sharing assets/
+poster.jpg              # optional preview frame
 assets/
   diagram.svg
-  narration-01.wav
+  narration-01.m4a
   clip.mp4
 views/
-  main/index.html       # isolated HTML view subfolder
+  main/index.html       # optional isolated HTML view subfolder
 ```
 
-The player page (`index.html`) is optional. A separate player page (such as `/play/?url=...`) or `@webvideo/play` can load the manifest directly. When the player and assets use different origins, the asset host must permit cross-origin reads (CORS).
-
-The [basic example](examples/basic/webvideo.json) demonstrates a minimal two-chapter manifest with SVG visuals and a deep-link snippet.
+The [basic example](examples/basic/webvideo.json) demonstrates a minimal two-chapter manifest with SVG visuals and a copyable code snippet.
 
 ## Document metadata and master clock
 
-Set `version` to `1`, define the logical stage in `viewport` (even integers: `width` 640–3840, `height` 360–2160), and specify total length in `duration_ms` (`> 0`). Optional top-level metadata includes `title`, `description`, `lang` (BCP-47), `poster`, `background` (CSS hex color, default `#0b0f19`), `accent` (CSS hex color), `generated_at` (ISO-8601), `fonts` (relative path to a font manifest), and `files[]` (complete relative file inventory with optional `bytes` and `sha256` for deterministic offline/PWA precaching).
+Set `version` to `1`, define the logical stage in `viewport` (even integers: `width` 640–3840, `height` 360–2160), and specify total length in `duration_ms` (`> 0`). Optional top-level metadata includes `title`, `description`, `lang` (BCP-47), `poster`, `background` (CSS hex color, default `#0b0f19`), `accent` (CSS hex color), `generated_at` (ISO-8601), `fonts` (relative path to a font manifest), and `files[]` (relative file inventory `{ path, bytes?, sha256? }` for deterministic integrity checks and offline precaching).
 
-All `start_ms`, `end_ms`, and `at_ms` values share one master clock measured in milliseconds from `0`. Intervals are half-open `[start_ms, end_ms)`: an item is active when `start_ms <= t < end_ms`. Seeking to any timestamp `t` must deterministically reconstruct the visible, audio, and effect state at `t`.
+All `start_ms`, `end_ms`, and `at_ms` values share one master clock measured in milliseconds from `0`. Intervals are half-open `[start_ms, end_ms)`: an item is active when `start_ms <= t < end_ms`, and players hold the final visual state at `t === duration_ms`. Seeking to any timestamp `t` must deterministically reconstruct the visible, camera, effect, and audio state at `t`.
 
 ## Geometry and coordinate spaces
 
-Normalized coordinates range from `0` to `1` along each axis, measured from the top-left corner (`x: 0, y: 0`) to the bottom-right corner (`x: 1, y: 1`). Multiply `x` and `width` by `viewport.width` and `y` and `height` by `viewport.height`. Preserve the viewport aspect ratio when scaling to display size.
+The visible area spans `0` to `1` along each axis, measured from the top-left corner (`x: 0, y: 0`) to the bottom-right corner (`x: 1, y: 1`). Multiply `x` and `width` by `viewport.width` and `y` and `height` by `viewport.height`. Preserve the viewport aspect ratio when scaling to display size. A normalized box may extend off screen. Its `x` and `y` range from `-1` to `2`, and its `width` and `height` must be positive and at most `2`. Motion keyframe positions share those limits. Cursor samples and clicks stay within `0..1`.
 
 Every visual layer belongs to one of two coordinate spaces:
 
 - **`space: "stage"`** *(default)*: Transforms with scheduled `camera[]` pans and zooms.
-- **`space: "frame"`**: Stays pinned to the player viewport frame (used for picture-in-picture video, corner logos, and HUD overlays).
+- **`space: "frame"`**: Stays pinned to the viewport frame (picture-in-picture video, corner logos, and HUD overlays).
 
 ## Visual layers (`visuals[]`)
 
-Order `visuals[]` by `start_ms`, then ascending `z`. Intervals **may overlap** across layers to compose crossfades, vector callouts over HTML views, watermarks, split screens, and circular picture-in-picture video.
+Authors should order `visuals[]` by `start_ms`, then ascending `z`. Draw stage layers first, then unbound stage effects, then frame layers. Within a space, higher `z` values appear above lower ones. Use distinct values when the order matters. Draw a bound effect immediately above its layer. Intervals **may overlap** across layers to compose crossfades, vector callouts over HTML views, watermarks, split screens, and circular picture-in-picture video.
 
 ```json
 {
@@ -56,18 +65,19 @@ Order `visuals[]` by `start_ms`, then ascending `z`. Intervals **may overlap** a
 
 ### Shared layer properties
 
-Every visual supports the same spatial, framing, and animation envelope:
+All visual kinds accept the following fields. Fitting and cropping apply to media with intrinsic dimensions.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `id`, `start_ms`, `end_ms` | *(required)* | Unique layer ID and active half-open interval `[start_ms, end_ms)`. |
+| `title` | — | Optional human-readable label. |
 | `box` | `{ x: 0, y: 0, width: 1, height: 1 }` | Normalized placement box inside the viewport. |
 | `z` | `0` | Stacking order within the layer's `space`. |
 | `space` | `"stage"` | `"stage"` (follows camera) or `"frame"` (pinned to frame). |
 | `opacity` | `1` | Layer opacity (`0..1`). |
-| `fit` | `"contain"` | Media fitting mode (`"contain"` or `"cover"`). |
-| `crop` | — | Normalized source crop `{ x, y, width, height }` applied before fitting. |
-| `radius` | `0` | Corner radius normalized to `min(boxPxWidth, boxPxHeight)`; `0.5` produces a circle. |
+| `fit` | `"contain"` | Media fitting mode (`"contain"` or `"cover"`). HTML reflows inside the box by default. For predictable HTML sizing, use responsive styles in the view. |
+| `crop` | — | Normalized source crop `{ x, y, width, height }` applied to the fitted layer. |
+| `radius` | `0` | Corner radius normalized to `min(boxPxWidth, boxPxHeight)`; `0.5` produces a circle on a square and a capsule on a rectangle. |
 | `shadow` | `false` | Drop shadow for inset or picture-in-picture boxes. |
 | `background` | — | CSS hex backdrop fill behind transparent content. |
 | `blend` | `"normal"` | CSS compositing blend mode (`"normal"`, `"multiply"`, `"screen"`, `"overlay"`, `"darken"`, `"lighten"`, `"plus-lighter"`). |
@@ -80,6 +90,21 @@ Every visual supports the same spatial, framing, and animation envelope:
 
 `easing` across `motion.keyframes[]`, `camera[]`, and `enter` / `exit` accepts `"linear"`, `"ease-in"`, `"ease-out"`, `"ease-in-out"`, `"spring"` (normalized under-damped spring curve), or a 4-number CSS cubic-bezier tuple `[x1, y1, x2, y2]` (`0 <= x1, x2 <= 1`).
 
+### Motion and transition evaluation
+
+Sort keyframes by `at_ms`. Initialize the box, crop, opacity, radius and blur from the layer, scale to `1` and rotation to `0`. Each keyframe inherits omitted values from the previous one. A complete `box` takes precedence over `x` and `y`. Hold the first and last states outside the keyframe span.
+
+Use the destination keyframe’s easing (default `linear`). Interpolate numeric values linearly after easing. With `smooth` and at least three keyframes, interpolate box position with uniform Catmull-Rom splines, repeating the endpoint at each boundary. Rotate and scale child centers around the parent’s original center in pixel coordinates, then translate to its current center.
+
+For progress `t` from 0 to 1, `ease-in` uses `t³`, `ease-out` uses `1 − (1 − t)³`, and `ease-in-out` uses `4t³` below 0.5 and `1 − 4(1 − t)³` otherwise. The spring uses damping ratio 0.65 and angular frequency 10, normalized to end at 1. Cubic Bézier curves solve for the parameter at horizontal position `t` and return the vertical position.
+
+For entry, ease elapsed time divided by transition duration. For exit, ease remaining time divided by duration. Zero duration skips the transition. Apply both when they overlap. Each transition except a wipe multiplies opacity by the eased fraction clamped to `0..1`.
+
+- `scale` multiplies size by `0.92 + 0.08 × fraction`.
+- Slides travel 6% of the viewport along the named axis, into position on entry and away on exit.
+- Wipes expose or conceal the layer along the named direction. Blur adds up to 16 CSS pixels at the transparent end.
+- Radial masks default to center `(0.5, 0.5)` and stops 0.4 and 0.7. Linear masks default to 180 degrees and stops 0 and 1. Both start opaque and end transparent unless inverted.
+
 ### Visual primitives
 
 | `kind` | Payload | Behavior |
@@ -87,8 +112,14 @@ Every visual supports the same spatial, framing, and animation envelope:
 | **`html`** | `src`, optional `view`, `steps: [{ at_ms, step }]`, `media: [{ target, segments }]`, `interactive_on_pause` (default `true`) | Renders an external HTML document in a pooled `<iframe>`. Give each distinct HTML app its own subfolder (e.g. `views/main/index.html`) so relative assets stay isolated. Consecutive non-overlapping layers sharing `src` reuse one kept-alive iframe; overlapping layers allocate separate pooled iframes. When paused and `interactive_on_pause` is not `false`, pointer events pass into the iframe for text selection and inspection. |
 | **`svg`** | `src` | Renders a vector `.svg` graphic at display resolution. |
 | **`image`** | `src` **or** `frames: [{ at_ms, src }]` | Renders a single raster image (`PNG`, `JPEG`, `WebP`, `AVIF`, `GIF`) or a timed frame sequence where seeking picks the latest frame with `at_ms <= t`. |
-| **`video`** | `src`, optional `segments[]`, `muted`, `volume` | Renders an `MP4` or `WebM` video layer. Conforming players support at least 3 simultaneously active video layers. If `segments[]` is provided, each segment specifies `{ start_ms, end_ms, trim_start_ms, rate, muted, volume }`; gaps before, between, or after segments freeze-hold on the nearest video frame. |
+| **`video`** | `src`, optional `segments[]`, `muted`, `volume` | Renders an `MP4` or `WebM` video layer. Conforming players support at least three simultaneously active video layers. If `segments[]` is provided, each segment specifies `{ start_ms, end_ms, trim_start_ms?, rate?, muted?, volume? }`; gaps before, between, or after segments freeze-hold on the nearest video frame. |
 | **`webvideo`** | `src`, optional `cut`, `lang`, `segments[]`, `muted`, `volume`, `soundtrack` (default `false`) | Composes another WebVideo manifest stage-only (no nested transport chrome, Companion panel, or captions) clipped inside the layer's `box` on the shared master clock. Relative paths in the child resolve against the child manifest URL, child `camera[]` transforms only the child's `space: "stage"` group, and child `space: "frame"` pins to `box`. Timing follows `segments[]` (or plays from `0` at `1x` when omitted) and maps across resolved `cut` intervals when `cut` is set. Child audio routes into the shared Web Audio bus scaled by `volume` (or `0` when `muted`), active unmuted child `speech` clips duck the parent `soundtrack`, and child `soundtrack` playback defaults to `false`. Players reject circular manifest graphs (`A -> B -> A`) and enforce a maximum nesting depth of `2`. |
+
+### Media clocks
+
+Without segments, playback starts at source time zero when the layer begins. Otherwise sort segments by start time and use the first active segment. Source time in milliseconds equals `trim_start_ms + (t − start_ms) × rate`, with defaults 0 and 1. Segment mute and volume override layer defaults. In a gap, pause and mute the media. Before the first segment use its start, and after the last use its end.
+
+For a nested cut, map source time across the selected chapter durations in chronological order, skipping excluded time. A child seek or navigation maps back through the cut and segments to the parent clock when reachable. Hold the last frame after child playback ends. The root has depth 0. Depth 2 permits a child and grandchild.
 
 ## HTML view bridge protocol (`postMessage`)
 
@@ -103,64 +134,116 @@ Players communicate with `kind: "html"` iframes using framework-neutral `postMes
 | HTML → Player | `webvideo:navigate` | `{ view, step }` | Aligns the player timeline when a viewer navigates a paused HTML view. |
 | HTML → Player | `webvideo:key` | `{ key, code }` | Forwards player keyboard shortcuts (`Space`, `[`, `]`, `T`, `F`, `/`). |
 
-Static HTML pages without JavaScript work automatically: the player reveals the iframe after `load` and a short fallback timeout if no `webvideo:applied` message arrives. Animated HTML views should drive motion deterministically from `elapsedMs` (rather than wall-clock CSS transitions) so pause, scrubbing, and playback-rate changes remain synchronized, and should await `document.fonts.ready` before replying to `webvideo:measure`. Players re-request measurements when the active view/step changes, when the stage resizes, or when same-origin iframe fonts finish loading.
+The following rules define the message payloads.
+
+- `view` and `step` may be strings or numbers and may be absent. Use the latest scheduled step at or before the current time, or step 0 when there is no schedule. `elapsedMs` is time on the containing manifest’s clock. `seek`, `playing` and `muted` are booleans. `rate` is the playback multiplier. The keyboard `code` is optional.
+- Optional `media[]` entries carry `{ target, active, timeSec, playing, rate, muted, volume }`. Match the target string to the media element. `timeSec` is source time in seconds. A gap sets `active` and `playing` to false.
+- Each measurement request carries a string `requestId` and `targets: [{ id, target }]`. Echo the request ID and key the `geometry` object by the supplied opaque target IDs. Each value may include `box`, `boxes[]` and `words[]` normalized to the view. Omit unresolved targets. Pair each reply with its request.
+- An HTML view can use `selector`, `text` and the optional nonnegative `occurrence` index to locate a target. For effects, use measured boxes when available, then explicit `boxes`, then `box`. Supply `target.box` for cameras and interactions. Without it, the camera frames the whole stage and an interaction defaults to the center.
+
+Static HTML pages without JavaScript work automatically: the player reveals the iframe after `load` and a short fallback timeout if no `webvideo:applied` message arrives. Animated HTML views must drive motion deterministically from `elapsedMs` (rather than wall-clock CSS transitions or timers) so pause, scrubbing, and playback-rate changes remain synchronized, and must await `document.fonts.ready` before replying to `webvideo:measure`. Players re-request measurements when the active view/step changes, when the stage resizes, or when same-origin iframe fonts finish loading.
 
 ## Audio, soundtrack ducking, and captions
 
 - **`audio[]`**: Discrete clips placed on the master clock (`id`, `kind: "speech" | "sfx"` defaulting to `"speech"`, `src`, `start_ms`, `end_ms`, `duration_ms`, optional `trim_start_ms`, `volume`, `fade_in_ms`, `fade_out_ms`, `pan` in `-1..1` for left-to-right stereo placement, `gain: [{ at_ms, value }]` keyframed automation envelope on the master clock, `speaker`, `text`).
-- **`soundtrack`**: Background music track (`src`, `duration_ms`, `volume`, `fade_in_ms`, `fade_out_ms`) with optional automatic **`ducking`** (`{ gain, attack_ms, release_ms }`) that attenuates the soundtrack during active `kind: "speech"` clips.
-- **`captions[]`**: Multi-language subtitle tracks (`lang`, `label`, optional `default`, `vtt`, `cues: [{ index, start_ms, end_ms, text, speaker }]`) sharing the master clock.
+- **`soundtrack`**: Background music track (`src`, `duration_ms`, optional `volume`, `fade_in_ms`, `fade_out_ms`) with optional automatic **`ducking`** (`{ gain, attack_ms?, release_ms? }`) that attenuates the soundtrack around scheduled speech.
+- **`captions[]`**: Multi-language subtitle tracks (`lang`, `label`, optional `default`, `vtt`, `cues: [{ index, start_ms, end_ms, text, speaker? }]`) sharing the master clock.
+
+The clip interval controls playback. `duration_ms` describes the source duration. Begin at `trim_start_ms` (default 0). Multiply volume (default 1) by the linearly interpolated gain envelope and linear fade factors, clamping the result to `0..2`. Hold endpoint gains outside the keyframes. Pan defaults to center.
+
+Loop the soundtrack at the decoded buffer duration. Apply its fades at the presentation boundaries. Ducking starts `attack_ms` before speech (default 180 ms), reaches `gain` at speech onset and recovers over `release_ms` (default 420 ms). Use the lowest factor for overlapping windows. Muted child segments contribute no speech windows.
+
+Use the first default caption track or the first track if none is marked. The `vtt` field references a relative WebVTT file. For playback across players, include `cues[]` with millisecond timestamps. Display the first active inline cue as text.
 
 ## Stage camera and vector effects
 
-- **`camera[]`**: Scheduled pans and zooms (`id`, `start_ms`, `end_ms`, optional `visual`, `target`, `padding`, `transition_ms`, `easing`) applied to all `space: "stage"` layers. Each move eases in over `transition_ms` from `start_ms` and holds its target framing until `end_ms` (without easing back out before a cut; add a full-stage camera move to explicitly ease back out). When a camera move starts immediately at or overlaps the preceding move's `end_ms`, it interpolates smoothly from the outgoing camera's resolved `{ scale, tx, ty }` over `transition_ms` instead of snapping back to full stage.
-- **`effects[]`**: Time-resolved vector attention overlays supporting seven kinds: `highlight` (with optional `words[]` timed to `[start_ms, end_ms)` and optional `bottom_border`), `underline` (with optional `words[]` + wipe), `spotlight`, `laser`, `arrow`, `stamp`, and `cursor` (`samples[]` + `clicks[]`).
-  - When `visual` is set, coordinates and selectors are local (`0..1`) to that visual's `box`, and the effect composites directly above that visual, inheriting its `z`, `space`, and motion transform.
-  - When `visual` is omitted, coordinates are stage-wide (`0..1`) in `space: "stage"`, above stage visuals and below `space: "frame"` layers.
-  - `EffectTarget` accepts semantic `selector` / `text` alongside fallback `box` / `boxes` so live HTML views can re-measure dynamically while static/cross-origin layers fall back cleanly.
+- **`camera[]`**: Scheduled pans and zooms (`id`, `start_ms`, `end_ms`, optional `visual`, `target: EffectTarget`, `padding`, `transition_ms`, `easing`) applied to all `space: "stage"` layers. Each move eases in over `transition_ms` from `start_ms` and holds its target framing until `end_ms` (add a full-stage `{ box: { x: 0, y: 0, width: 1, height: 1 } }` camera move to explicitly ease back out). When a camera move starts immediately at or overlaps the preceding move's `end_ms`, it interpolates smoothly from the outgoing camera's resolved `{ scale, tx, ty }` over `transition_ms` instead of snapping back to `1x`.
 
-## Chapters, cuts, interactions, and localization
+  The default transition lasts 350 ms with `ease-in-out` easing. Add `padding.x` and `padding.y` (each defaults to 0.04) to both sides of the target. Fit the padded box at 1× to 6× zoom and clamp the pan to the stage boundaries. The latest started active move wins, with later document order breaking ties.
+- **`EffectTarget`**: Targets a normalized `box`, multi-rect `boxes[]`, semantic CSS `selector`, or visible `text` with optional `occurrence` (combining `selector`/`text` with fallback `box`/`boxes` so live HTML views re-measure dynamically while static or cross-origin layers fall back cleanly). **`EffectEndpoint`** (for `arrow`) is either normalized coordinates `{ x, y }` or `{ target: EffectTarget, anchor? }`.
+- **`effects[]`**: Time-resolved vector attention overlays sharing `id`, `kind`, `start_ms`, `end_ms`, and optional `visual`, `in_ms`, `out_ms`:
+  - **`highlight`** requires `target`, `color` and `opacity`. Optional fields are `blend`, `padding`, `radius`, `bottom_border: { color, opacity?, height? }` and `words[]`. Border height is a fraction of canvas height, default 0.004. Border opacity defaults to 0.95.
+  - **`underline`** requires `target`, `color`, `opacity` and `width`. Optional fields are `blend`, `style` (`solid` or `dashed`), `offset` and `words[]`. Word timing drives the wipe.
+  - **`spotlight`** requires `targets[]` and `opacity`. Optional fields are `shape` (`rounded-rect` or `ellipse`), `padding`, `radius`, `softness` and `color`.
+  - **`laser`** requires `points[]`, `color`, `opacity` and `radius`. Each point has `{ x, y }` or `{ target, anchor? }` and optional `dwell_ms`. This value requests a hold at the point. Individual points have no `at_ms` field. Optional fields are `glow`, `trail_ms` and `interpolation` (`linear` or `smooth`).
+  - **`arrow`** requires `from` and `to` endpoints, `color`, `opacity` and `width`. Optional `curve` offsets the quadratic control point perpendicular to the line by a fraction of its length.
+  - **`stamp`** requires `target` and `color`. Optional fields are `anchor`, `icon: "check" | "cross" | "warning" | "star" | "info" | "arrow-right"`, `text`, `background`, `opacity`, `scale`, `rotation_deg`, `motion: "fade" | "pop"`.
+  - **`cursor`** requires `samples: [{ at_ms, x, y }]`. Optional `color` applies to the pointer and click rings. Each optional `clicks[]` entry requires `at_ms`, `x` and `y`, with optional `duration_ms` (default 450 ms).
 
-- **`chapters[]`**: Navigation entries (`id`, `index`, `title`, `start_ms`, `end_ms`, optional static `thumbnail`, `transcript[]` with timed `words[]`, copyable `snippets[]` of kind `"code"` or `"terminal"` with optional `copy_text`, and `links[]`).
-- **`cuts[]`**: Named chapter subsets (`id`, `label`, `chapters[]`) played on the same manifest by skipping excluded chapter intervals.
-- **`interactions[]`**: Timed stage overlays (`id`, `start_ms`, `end_ms`, `kind: "cta" | "hotspot" | "choice"`, optional `visual`, `pause: "start" | "end"`, `label`, `target`, `action`, `choices[]`).
-- **`companion`**: Optional Companion panel defaults and timeline cues (`open`, `tab: "all" | "chapters" | "code" | "links"`, `cues: [{ at_ms, open?, tab? }]`) that open/close the Companion or switch tabs when playback crosses `at_ms` while respecting manual viewer toggles afterward.
-- **`locales[]`**: Alternate localized manifests (`lang`, `label`, `src`, such as sibling `webvideo.de.json`) sharing neutral `assets/` while keeping each language's own word-locked timing. Switching languages preserves the active `chapterId`.
+When `visual` is set, coordinates and selectors are local (`0..1`) to that visual's `box`, and the effect composites directly above that visual, inheriting its `z`, `space`, and motion transform. When `visual` is omitted, coordinates are stage-wide (`0..1`) in `space: "stage"`, above stage visuals and below `space: "frame"` layers.
 
-## Playback URLs
+Effect fades default to 180 ms at each end. Highlight and underline accept `blend` (`source-over` or `darken`) and `words: [{ index, start_ms, end_ms }]`. Each zero-based index addresses a measured word box. Without measured words, reveal the fallback span in proportion to the number of words started.
 
-Append query parameters to the player page. For example, `index.html?chapter=link&panel=1&tab=code` opens the chapter named `link` with its code tab visible.
+Padding is `{ x, y }` in fractions of the target canvas. Highlight and spotlight default to 0.004 and 0.012 per axis, with radii of 6 and 14 canvas pixels respectively. Underline width and offset, arrow width, laser radius and glow use a 720-pixel reference height. Laser glow defaults to 14 and trail duration to 260 ms. Anchors are `center`, `top`, `bottom`, `left`, `right` or a corner such as `top-right`. Stamps default to `top-right` and other endpoints to `center`.
 
-| Parameter | Meaning |
-| --- | --- |
-| `chapter` | Jump to a chapter by ID (or a visual layer ID if chapters are absent). |
-| `t` | Seek in **seconds**. Time takes precedence; if it falls in the same whole second as the selected chapter start, playback begins at or after the chapter start. |
-| `lang` | Select a localized manifest matching `locales[].lang`. |
-| `cut` | Select a named cut from `cuts[].id`. |
-| `panel` | Open (`1`) or close (`0`) the companion panel. |
-| `tab` | Choose `all` (transcript), `chapters`, `code`, or `links`. |
-| `captions` | Show (`1`) or hide (`0`) captions. |
-| `autoplay`, `muted`, `loop` | Set to `1` to request autoplay, start muted, or loop. |
-| `rate`, `volume` | Initial playback multiplier and volume (`0..1`). |
-| `theme`, `accent`, `background`, `controls` | `dark` or `light` theme, hex accent, `transparent` background, or `controls=hidden`. |
+### Effect conformance example
 
-## Web Component (`<webvideo-player>`)
+Save [the basic example’s SVG](examples/basic/assets/intro.svg) as `assets/intro.svg` beside this `webvideo.json`. The five-second timeline exercises all seven effects.
 
-Import `@webvideo/player` or load `embed.js` as an ES module. Set `src` to a directory, `index.html`, `webvideo.json`, or a localized `webvideo.<lang>.json`. Use `player-src` for manifests hosted without a sibling player page.
-
-```html
-<webvideo-player src="./webvideo.json" panel="open" chapter="link"></webvideo-player>
+```json
+{
+  "version": 1,
+  "viewport": { "width": 1280, "height": 720 },
+  "duration_ms": 5000,
+  "visuals": [
+    { "id": "intro", "kind": "svg", "src": "assets/intro.svg", "start_ms": 0, "end_ms": 5000 }
+  ],
+  "effects": [
+    {
+      "id": "mark", "kind": "highlight", "start_ms": 0, "end_ms": 1000,
+      "target": { "box": { "x": 0.1, "y": 0.45, "width": 0.5, "height": 0.1 } },
+      "color": "#60a5fa", "opacity": 0.4, "blend": "darken",
+      "bottom_border": { "color": "#ffffff", "height": 0.005 },
+      "words": [{ "index": 0, "start_ms": 0, "end_ms": 900 }]
+    },
+    {
+      "id": "line", "kind": "underline", "start_ms": 500, "end_ms": 1500,
+      "target": { "box": { "x": 0.1, "y": 0.45, "width": 0.5, "height": 0.1 } },
+      "color": "#ffffff", "opacity": 1, "width": 3,
+      "words": [{ "index": 0, "start_ms": 500, "end_ms": 1300 }]
+    },
+    {
+      "id": "focus", "kind": "spotlight", "start_ms": 1000, "end_ms": 2000,
+      "targets": [{ "box": { "x": 0.1, "y": 0.45, "width": 0.5, "height": 0.1 } }],
+      "opacity": 0.7
+    },
+    {
+      "id": "point", "kind": "laser", "start_ms": 1500, "end_ms": 2500,
+      "points": [{ "x": 0.1, "y": 0.5, "dwell_ms": 200 }, { "x": 0.6, "y": 0.5 }],
+      "color": "#ff0000", "opacity": 1, "radius": 4, "glow": 12
+    },
+    {
+      "id": "pointer", "kind": "arrow", "start_ms": 2000, "end_ms": 3000,
+      "from": { "x": 0.8, "y": 0.3 }, "to": { "x": 0.6, "y": 0.5 },
+      "color": "#ffffff", "opacity": 1, "width": 3
+    },
+    {
+      "id": "done", "kind": "stamp", "start_ms": 3000, "end_ms": 4000,
+      "target": { "box": { "x": 0.1, "y": 0.45, "width": 0.5, "height": 0.1 } },
+      "color": "#ffffff", "icon": "check"
+    },
+    {
+      "id": "click", "kind": "cursor", "start_ms": 4000, "end_ms": 5000,
+      "samples": [{ "at_ms": 4000, "x": 0.6, "y": 0.5 }],
+      "clicks": [{ "at_ms": 4300, "x": 0.6, "y": 0.5, "duration_ms": 350 }]
+    }
+  ]
+}
 ```
 
-Supported attributes include `src`, `player-src`, `title`, `aspect-ratio`, `chapter`, `start`, `lang`, `cut`, `autoplay`, `muted`, `loop`, `rate`, `volume`, `captions`, `panel`, `tab`, `transcript`, `theme`, `accent`, `background`, and `controls`.
+## Chapters, cuts, interactions, Companion cues, and localization
 
-Methods: `play()`, `pause()`, `restart()`, `seek(ms)`, `setRate(rate)`, `setMuted(boolean)`, `setVolume(n)`, `setChapter(id)`, `setCut(id)`, and `setLang(lang)`.
+- **`chapters[]`**: Navigation entries (`id`, `index`, `title`, `start_ms`, `end_ms`, optional static `thumbnail`), plus three required Companion arrays. Use empty arrays for absent resources.
+  - `transcript[]`: `{ id, start_ms, end_ms, text, speaker?, words: [{ text, start_ms, end_ms }] }`.
+  - `snippets[]`: `{ kind: "code" | "terminal", code, label?, language?, copy_text? }`.
+  - `links[]`: `{ label, url }`.
+- **`cuts[]`**: Named chapter subsets (`id`, `label`, `chapters[]` of chapter IDs) played on the same manifest by skipping excluded chapter intervals. Play in chronological order regardless of list order. A cut needs at least one chapter ID. An absent or unknown cut selects the full timeline.
+- **`interactions[]`**: Timed stage overlays (`id`, `start_ms`, `end_ms`, `kind: "cta" | "hotspot" | "choice"`, optional `visual`, `pause: "start" | "end"`, `label`, `target: EffectTarget`):
+  - `cta` and `hotspot` take `action`: `{ type: "resume" }`, `{ type: "seek", chapter?, at_ms? }`, or `{ type: "link", url }`.
+  - `choice` takes `choices[]`: `[{ label, chapter?, at_ms?, url? }]`.
+- **`companion`**: Optional Companion panel defaults and timeline cues (`open`, `tab: "all" | "chapters" | "code" | "links"`, `cues: [{ at_ms, open?, tab? }]`) that open/close the Companion or switch tabs when playback crosses `at_ms` while respecting manual viewer toggles afterward.
+- **`locales[]`**: Alternate localized manifests (`lang`, `label`, `src`, such as sibling `webvideo.de.json`) sharing neutral `assets/` while keeping each language's own word-locked timing. Keep chapter IDs stable across locales so switching languages can seek to the matching chapter start. If there is no active chapter, start at zero. An unknown language leaves the current manifest active.
 
-Bubbling, composed `CustomEvent` events dispatched on the element:
+An interaction is visible only during its half-open interval. A choice prefers a URL, then a chapter, then a timestamp. A choice without a destination resumes playback. A seek with both a chapter and a timestamp prefers the chapter. Use `pause: "start"` to wait for input as the overlay appears or `pause: "end"` to pause near its end.
 
-- `webvideo:ready` — First playable state is ready.
-- `webvideo:state` — Playback state update (`status`, `elapsedMs`, `durationMs`, `chapterId`, `cutId`, `lang`, `playbackRate`, `muted`).
-- `webvideo:chapter` — Active chapter changed (`chapterId`, `index`, `title`, `startMs`).
-- `webvideo:copy` / `webvideo:link` — Companion snippet copied or link followed.
-- `webvideo:interaction` — Stage CTA, hotspot, or choice activated.
-- `webvideo:ended` / `webvideo:error` — Playback completed or failed.
+List Companion cues in chronological order. Each cue changes only the fields it supplies. A viewer’s manual changes persist until another cue or explicit control changes them.
