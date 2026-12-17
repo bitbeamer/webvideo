@@ -4,21 +4,20 @@ Zero-config Node.js 22+ command-line launcher that serves a local WebVideo direc
 
 ## Usage
 
-If `npm view @webvideo/play version` returns a version, use `npx @webvideo/play ./my-video`. Otherwise use the checkout below.
-
-Run the checked-in launcher from the repository root with Node.js 22 or later.
+Run the launcher from the directory containing `my-video` with Node.js 22 or later.
 
 ```sh
-node packages/play/play.js [directory | webvideo.json | https://host/video/webvideo.json] [--host address] [--port number] [-h|--help]
+npx @webvideo/play ./my-video
 ```
 
-From an app beside the checkout, use `npm install --save-dev ../webvideo/packages/play` and `npx webvideo-play ./my-video`. If no target argument is passed, `@webvideo/play` defaults to the current directory (`.`).
+The target can be a directory, a manifest file or a remote URL. It defaults to the current directory.
 
 ```sh
-node packages/play/play.js ./examples/drones
-node packages/play/play.js ./examples/totality/webvideo.json
-node packages/play/play.js "https://webvideo.dev/examples/drones/webvideo.json?t=7"
+npx @webvideo/play ./my-video/webvideo.json
+npx @webvideo/play "https://webvideo.dev/examples/drones/webvideo.json?t=7"
 ```
+
+To install the launcher in a project, run `npm install --save-dev @webvideo/play` and use `npx webvideo-play ./my-video`. To test a local checkout, run `node packages/play/play.js ./examples/drones` from the repository root.
 
 Open the address printed in the terminal (query parameters such as `?chapter=...` or `?t=...` on remote URLs are preserved automatically). Press `Ctrl+C` to stop the server.
 

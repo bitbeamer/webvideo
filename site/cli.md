@@ -9,13 +9,22 @@ description: Preview local WebVideo folders, localized manifests, or remote URLs
 
 ## Run with npm
 
-Check whether your registry has the launcher. Run this from the parent of your bundle. If the registry returns a version, the launcher starts.
+Run the launcher from the directory containing `my-video`.
 
 ```sh
-npm view @webvideo/play version && npx @webvideo/play ./my-video
+npx @webvideo/play ./my-video
 ```
 
-If you see `404` or `ENOVERSIONS`, use the checkout below. The package name is `@webvideo/play` and its executable is `webvideo-play`.
+Open the address printed in the terminal. Press `Ctrl+C` to stop the server. If you omit the target, the launcher looks for `webvideo.json` in the current directory.
+
+You can also open a localized manifest or a remote URL. The launcher preserves playback parameters such as `?t=7` on the local player URL.
+
+```sh
+npx @webvideo/play ./my-video/webvideo.de.json
+npx @webvideo/play "https://webvideo.dev/examples/drones/webvideo.json?t=7"
+```
+
+To install the launcher in a project, run `npm install --save-dev @webvideo/play`. Then use `npx webvideo-play ./my-video`.
 
 ## Run from the repository
 
@@ -26,16 +35,6 @@ git clone https://github.com/bitbeamer/webvideo.git
 cd webvideo
 node packages/play/play.js ./examples/dive
 ```
-
-Open the address printed by the launcher. Press `Ctrl+C` before trying another command. The target defaults to the current directory and must contain a manifest. Replace `../my-video` with your own folder. The localized example assumes you created `webvideo.de.json`.
-
-```sh
-node packages/play/play.js ../my-video
-node packages/play/play.js ../my-video/webvideo.de.json
-node packages/play/play.js "https://webvideo.dev/examples/drones/webvideo.json?t=7"
-```
-
-Remote playback parameters such as `?t=7` appear on the local player URL. To use the launcher in an app beside the checkout, run `npm install --save-dev ../webvideo/packages/play` from the app and then `npx webvideo-play ./my-video`.
 
 ## Preview nested bundles
 
@@ -58,7 +57,7 @@ npm --prefix site run preview -- --host 0.0.0.0 --port 4173
 | `-h`, `--help` | — | Print usage and exit. |
 
 ```sh
-node packages/play/play.js ../my-video --host 0.0.0.0 --port 8080
+npx @webvideo/play ./my-video --host 0.0.0.0 --port 8080
 ```
 
 - **Directory scoping**: Always point `--host 0.0.0.0` at a dedicated video directory—anyone who can reach the server can read files inside that folder.
