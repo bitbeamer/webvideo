@@ -66,3 +66,12 @@ if (msg.type === 'webvideo:measure') {
 ## Isolation & pooling
 
 Give each distinct HTML view its own subfolder (e.g. `views/main/index.html`) so relative assets stay isolated. Consecutive non-overlapping `kind: "html"` layers sharing the same `src` automatically reuse one kept-alive iframe; overlapping layers allocate separate pooled iframes. See [Totality](/examples/totality/views/totality/index.html) for a complete single-file reference view.
+
+### Origin boundaries and feature expectations
+
+Each `kind: "html"` iframe loads directly from the manifest’s resolved URL from the very first load—including during preload, frame reuse, seeking, and replay. A pooled iframe is only reused by layers with the exact same resolved `src`.
+
+- **Publisher-hosted views (cross-origin to the player or host)**: When a hosted or embedded player loads a publisher’s remote bundle, the HTML view runs on the publisher’s origin. The browser’s same-origin policy blocks access to the player or embedding host’s DOM, cookies, storage, and non-CORS endpoints, matching an ordinary cross-origin `<iframe>`. Normal JavaScript interactions, HTML forms, and same-origin requests to the publisher’s own endpoints continue to work under browser policies.
+- **First-party views (same-origin with the publisher’s player)**: When a publisher serves `index.html`, `player.js`, and `views/` together on one origin, first-party same-origin behavior works as usual.
+- **Third-party uploads served by a host**: Serving untrusted third-party bundles from the same origin as a privileged application grants their HTML views same-origin access to that application. Always separate third-party uploads onto a dedicated, unprivileged origin—see [Separating third-party content](/publishing#separating-third-party-content).
+- **Embedding and sandbox limitations**: `<webvideo-player>` sets `sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"` (see [MDN’s `iframe` sandbox reference](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe#sandbox)). If a host removes `allow-same-origin`, the view runs in an opaque origin where `localStorage`, cookies, and same-origin fetches are unavailable; if a host removes `allow-forms` or blocks the publisher origin in CSP `frame-src`, form submission or view loading will be blocked by the browser. When a deployment cannot safely isolate a view, explain the affected view rather than granting additional host access.

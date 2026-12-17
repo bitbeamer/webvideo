@@ -68,10 +68,18 @@ Access-Control-Allow-Origin: *
 
 For private or intranet bundles, restrict the header to the specific player origin instead of `*`.
 
+## Separating third-party content
+
+How you host a bundle determines which origin its `kind: "html"` views run in:
+
+- **Publisher-hosted bundles (recommended default)**: Serve your own `webvideo.json`, assets, and `views/` from your own static origin (optionally alongside `index.html` and `player.js`). First-party content keeps normal same-origin access on your domain, while any external player or embedding site remains separated by the browser’s same-origin policy.
+- **Third-party uploads hosted by your platform**: Never serve untrusted third-party WebVideo bundles from the same origin as a privileged web application (where users hold session cookies, auth tokens, or admin APIs). Serve user-uploaded bundles from a dedicated, unprivileged content origin (for example a separate static CDN domain with no application cookies) and enforce `Content-Security-Policy` headers appropriate to static content.
+- **Embedding policies**: Pair origin separation with `frame-ancestors`, `frame-src`, and [MDN’s `iframe` sandbox guidance](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe#sandbox) as described in [Origins, sandboxing & Content Security Policy](/embed#origins-sandboxing-content-security-policy-csp).
+
 ## Verify the upload
 
 1. Open the published folder URL or shared player link in a fresh tab. The preview CLI supplies its own page, so local playback alone cannot verify the upload.
-2. Check the browser’s Network panel for missing files, incorrect content types and blocked cross-origin requests. If the frame is blank, check the [embedding policy](/embed#origins-content-security-policy-csp).
+2. Check the browser’s Network panel for missing files, incorrect content types and blocked cross-origin requests. If the frame is blank, check the [embedding policy](/embed#origins-sandboxing-content-security-policy-csp).
 3. Play and seek across a transition. Test each cut, language, caption track and nested scene you included.
 
 ## Optional optimization before publishing

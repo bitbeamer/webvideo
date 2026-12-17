@@ -39,7 +39,7 @@ For a static page, load `embed.js` directly as an ES module.
 ></webvideo-player>
 ```
 
-`<webvideo-player>` isolates playback inside a sandboxed `<iframe>` (`allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox`) and enforces strict `event.origin` validation on all `postMessage` traffic.
+`<webvideo-player>` frames playback inside a sandboxed `<iframe>` (`allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox`) and enforces strict `event.origin` validation on all `postMessage` traffic. See [MDN’s `iframe` sandbox guidance](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe#sandbox): `allow-scripts` with `allow-same-origin` preserves normal publisher functionality (storage, forms, and same-origin API requests) for cross-origin content, while origin separation—not the `sandbox` attribute alone—prevents a same-origin document from escaping its frame.
 
 ### Attributes
 
@@ -115,6 +115,7 @@ When a shared player page reads manifests from a different origin (`player-src="
 - Ordinary playback requires no WebVideo-specific confirmation dialog, publisher allowlist, or signature.
 - The publisher owns the manifest, assets, and HTML views; the player owns the runtime and local UI preferences; the embedding application owns the host page. A manifest cannot grant itself access to another origin’s data or host capabilities.
 - These defaults apply across hosted (`?url=`), standalone, embedded (`<webvideo-player>`), nested (`kind: "webvideo"`), and localized (`locales[]`) playback. See [`README.md`](../../README.md#security--trust-model) and [`SPEC.md`](../../SPEC.md#security-and-browser-permissions) for the full trust model.
+- **Third-party uploads vs. publisher-hosted bundles**: When a shared player loads a remote manifest from the publisher’s own origin, `kind: "html"` iframes load directly from that publisher origin from the first load (including preload and frame reuse), so the browser’s same-origin policy isolates them from the player and host origins. If your application hosts third-party WebVideo uploads itself, serve those uploads from a separate, unprivileged origin (no app session cookies or privileged APIs) rather than from your main application origin. If stricter iframe sandboxing or host headers prevent an HTML view from loading or using same-origin APIs, explain the limitation to viewers instead of relaxing host isolation.
 
 ## Playback URL Parameters
 
