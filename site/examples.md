@@ -40,6 +40,15 @@ Follow the Moon’s shadow across Earth. Procedural solar plasma and corona stre
 
 [Open the full player](/examples/totality/) · [Jump to the eclipse](/examples/totality/?chapter=totality) · [Inspect the manifest](/examples/totality/webvideo.json)
 
+
+## Impossible Kitchen: Molecular Ramen
+
+Pick a broth and watch the bowl assemble itself from separate transparent layers. Each topping lands on the exact spoken word, the typography and ingredient call-outs follow word timings, and the drops come from a physics simulation baked into ordinary motion keyframes. When the bowl is done, the video pauses and hands you a live physics playground: drag and flick the toppings.
+
+<Example src="/examples/molecular-ramen/webvideo.json" title="Impossible Kitchen: Molecular Ramen" featured />
+
+[Open the full player](/examples/molecular-ramen/) · [Tonkotsu only](/examples/molecular-ramen/?cut=tonkotsu) · [Inspect the manifest](/examples/molecular-ramen/webvideo.json)
+
 ## After Hours
 
 A transparent PNG vinyl record spins over a looping MP4 of moving waves while an SVG starburst travels independently across the frame. Jump to the next chapter to see the lettering and colors shift.

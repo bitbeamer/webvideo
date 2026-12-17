@@ -11,7 +11,7 @@ Running `npm run site:build` from the repository root executes [`build.mjs`](bui
    - `/schemas/webvideo.v1.json` from [`../schemas/`](../schemas/)
    - `site/spec.md` (gitignored) from [`../SPEC.md`](../SPEC.md) with rewritten `/schemas/` and `/examples/` links
    - `/play/` standalone web launcher shell (`launch.js`, `shell.css`)
-   - `/examples/*` — copies every bundle from [`../examples/`](../examples/) (`drones`, `dive`, `totality`, `after-hours`, `above-the-ridge`, `interactive-tour`, `nested`, `basic`), writes its hosted `index.html` player shell with Open Graph/Twitter meta tags, and validates **every** `webvideo*.json` manifest and referenced asset file against `schemas/webvideo.v1.json` using Ajv.
+   - `/examples/*` — copies every bundle from [`../examples/`](../examples/) (`drones`, `dive`, `totality`, `molecular-ramen`, `after-hours`, `above-the-ridge`, `interactive-tour`, `nested`, `basic`), writes its hosted `index.html` player shell with Open Graph/Twitter meta tags, and validates **every** `webvideo*.json` manifest and referenced asset file against `schemas/webvideo.v1.json` using Ajv.
 2. **Builds the VitePress site** into `site/.vitepress/dist/`.
 3. **Verifies content hygiene** across all emitted `.html` files so `webvideo.dev` remains cleanly categorized under standard `Information Technology` enterprise web filters.
 

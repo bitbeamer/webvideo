@@ -84,10 +84,11 @@ my-video/
 
 ### B. Examples (`examples/`)
 
-All eight reference and showcase WebVideo 1.0 bundles live directly under `examples/<slug>/` with their committed `webvideo.json` manifests and assets:
+All nine reference and showcase WebVideo 1.0 bundles live directly under `examples/<slug>/` with their committed `webvideo.json` manifests and assets:
 
 - **[`examples/drones/`](examples/drones/)** ([*2,400 Drone Show*](https://webvideo.dev/examples/drones/)) — Interactive Three.js WebGL HTML view: 2,400 luminous drones pause at `0:07` so viewers can type up to 8 characters or pick the `webvideo.dev` logo to draw live in 3D, branch into two 5-second endings at `0:20`, and auto-open the Companion Links tab via `companion.cues`.
 - **[`examples/dive/`](examples/dive/)** (*Beneath the Surface*) and **[`examples/totality/`](examples/totality/)** (*Totality*) — Full-featured interactive productions combining native primitives, procedural HTML/Canvas views, camera moves, vector effects, Web Audio ducking, cuts, thumbnails, and stage interactions.
+- **[`examples/molecular-ramen/`](examples/molecular-ramen/)** (*Impossible Kitchen: Molecular Ramen*) — Branching, playable food film assembled live from ~20 transparent image layers, with word-timed typography and topping drops, physics baked into motion keyframes, and a live physics playground at each pause.
 - **[`examples/nested/`](examples/nested/)** (*Nested Composition*) — Composes `dive`, `totality`, and `above-the-ridge` simultaneously as `kind: "webvideo"` layers on one synchronized master clock with a moving frosted-glass overlay.
 - **[`examples/after-hours/`](examples/after-hours/)**, **[`examples/above-the-ridge/`](examples/above-the-ridge/)**, **[`examples/interactive-tour/`](examples/interactive-tour/)**, and **[`examples/basic/`](examples/basic/)** — Focused reference bundles covering motion posters, multi-curve Catmull-Rom paths, `frames[]` + `cursor` tours with auto-pause interactions, and minimal SVG timelines.
 
@@ -118,7 +119,7 @@ For `<webvideo-player>` attributes, methods, events, self-hosting, UI controls, 
 
 ### D. `webvideo.dev` Documentation & Showcase Site (`site/`)
 
-VitePress source and showcase generators deployed to **[webvideo.dev](https://webvideo.dev/)**, including the hosted `/player/v1/` runtime modules, `/schemas/webvideo.v1.json`, `/play/` web launcher, specification reference, embedding guides, and live reference examples (*2,400 Drone Show*, *Beneath the Surface*, *Totality*, *After Hours*, *Above the Ridge*, *Interactive Dashboard Tour*, and *Nested Composition*).
+VitePress source and showcase generators deployed to **[webvideo.dev](https://webvideo.dev/)**, including the hosted `/player/v1/` runtime modules, `/schemas/webvideo.v1.json`, `/play/` web launcher, specification reference, embedding guides, and live reference examples (*2,400 Drone Show*, *Beneath the Surface*, *Totality*, *Impossible Kitchen: Molecular Ramen*, *After Hours*, *Above the Ridge*, *Interactive Dashboard Tour*, and *Nested Composition*).
 
 See **[`site/README.md`](site/README.md)** for building, validating, and previewing the site locally.
 

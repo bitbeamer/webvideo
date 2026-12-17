@@ -1,0 +1,5312 @@
+{
+ "version": 1,
+ "title": "Impossible Kitchen: Molecular Ramen",
+ "description": "A branching, playable food film. Every layer is a separate generated cutout composited live; toppings land on the exact spoken word (Whisper timings), physics is baked into motion keyframes, and at the end of each bowl a live Matter.js playground lets you play with your food.",
+ "lang": "en",
+ "poster": "poster.jpg",
+ "viewport": {
+  "width": 1280,
+  "height": 720
+ },
+ "duration_ms": 148960,
+ "background": "#0b0a09",
+ "accent": "#ffc978",
+ "visuals": [
+  {
+   "id": "hero-open",
+   "kind": "image",
+   "src": "assets/hero-open.webp",
+   "title": "Cold open — steaming tonkotsu",
+   "start_ms": 0,
+   "end_ms": 10000,
+   "z": 0,
+   "fit": "cover",
+   "enter": {
+    "type": "fade",
+    "duration_ms": 1400
+   },
+   "exit": {
+    "type": "blur",
+    "duration_ms": 900
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 0,
+      "scale": 1.04
+     },
+     {
+      "at_ms": 10000,
+      "scale": 1.16,
+      "x": -0.03,
+      "easing": "ease-in-out"
+     }
+    ]
+   }
+  },
+  {
+   "id": "type",
+   "kind": "html",
+   "src": "views/type/index.html",
+   "title": "Word-timed typography (Whisper)",
+   "start_ms": 0,
+   "end_ms": 148960,
+   "z": 100,
+   "space": "frame",
+   "interactive_on_pause": false
+  },
+  {
+   "id": "steam-open",
+   "kind": "image",
+   "src": "assets/steam.webp",
+   "title": "Steam (screen blend)",
+   "start_ms": 300,
+   "end_ms": 10000,
+   "z": 1,
+   "fit": "cover",
+   "blend": "screen",
+   "opacity": 0.55,
+   "box": {
+    "x": 0.12,
+    "y": 0,
+    "width": 1,
+    "height": 1
+   },
+   "enter": {
+    "type": "fade",
+    "duration_ms": 1800
+   },
+   "exit": {
+    "type": "fade",
+    "duration_ms": 700
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 300,
+      "y": 0.08,
+      "scale": 1.05
+     },
+     {
+      "at_ms": 10000,
+      "y": -0.1,
+      "scale": 1.18
+     }
+    ]
+   }
+  },
+  {
+   "id": "table",
+   "kind": "image",
+   "src": "assets/table.webp",
+   "title": "Slate counter (overhead)",
+   "start_ms": 9500,
+   "end_ms": 148960,
+   "z": 0,
+   "fit": "cover",
+   "enter": {
+    "type": "fade",
+    "duration_ms": 1100
+   }
+  },
+  {
+   "id": "bowl",
+   "kind": "image",
+   "src": "assets/layers/bowl.webp",
+   "title": "Hand-thrown bowl",
+   "start_ms": 10400,
+   "end_ms": 148960,
+   "z": 2,
+   "box": {
+    "x": 0.216,
+    "y": 0.0233,
+    "width": 0.568,
+    "height": 1.0133
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 10400,
+      "scale": 1.22,
+      "opacity": 0,
+      "rotation_deg": -6
+     },
+     {
+      "at_ms": 10560,
+      "opacity": 1
+     },
+     {
+      "at_ms": 10920,
+      "scale": 1,
+      "rotation_deg": 0,
+      "easing": "spring"
+     }
+    ]
+   }
+  },
+  {
+   "id": "broth-tonkotsu",
+   "kind": "image",
+   "src": "assets/layers/broth-tonkotsu.webp",
+   "title": "Tonkotsu broth",
+   "start_ms": 25270,
+   "end_ms": 50900,
+   "z": 3,
+   "box": {
+    "x": 0.2992,
+    "y": 0.173,
+    "width": 0.4016,
+    "height": 0.714
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 25270,
+      "scale": 0.06,
+      "opacity": 0
+     },
+     {
+      "at_ms": 25520,
+      "opacity": 1
+     },
+     {
+      "at_ms": 27320,
+      "scale": 1,
+      "easing": [
+       0.16,
+       1,
+       0.3,
+       1
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "noodles-tonkotsu",
+   "kind": "image",
+   "src": "assets/layers/noodles.webp",
+   "title": "Folded noodle nest",
+   "start_ms": 34430,
+   "end_ms": 50900,
+   "z": 4,
+   "box": {
+    "x": 0.3374,
+    "y": 0.269,
+    "width": 0.3052,
+    "height": 0.5506
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 34430,
+      "scale": 1.5,
+      "opacity": 0,
+      "rotation_deg": -40
+     },
+     {
+      "at_ms": 34550,
+      "opacity": 1
+     },
+     {
+      "at_ms": 34890,
+      "scale": 1,
+      "rotation_deg": 0,
+      "easing": "spring"
+     }
+    ]
+   }
+  },
+  {
+   "id": "chashu-tonkotsu-0",
+   "kind": "image",
+   "src": "assets/layers/chashu.webp",
+   "title": "Chashu (Tonkotsu)",
+   "start_ms": 38010,
+   "end_ms": 50900,
+   "z": 10,
+   "box": {
+    "x": 0.3249,
+    "y": 0.2799,
+    "width": 0.1815,
+    "height": 0.3003
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 38010,
+      "x": 0.322,
+      "y": 0.2752,
+      "scale": 1.75,
+      "opacity": 0,
+      "rotation_deg": 10
+     },
+     {
+      "at_ms": 38130,
+      "opacity": 1
+     },
+     {
+      "at_ms": 38390,
+      "scale": 0.94,
+      "rotation_deg": -18.4202,
+      "easing": "ease-in"
+     },
+     {
+      "at_ms": 38560,
+      "scale": 1,
+      "easing": "ease-out"
+     },
+     {
+      "at_ms": 38602,
+      "x": 0.3087,
+      "y": 0.3027,
+      "rotation_deg": -21.4236
+     },
+     {
+      "at_ms": 38652,
+      "x": 0.3084,
+      "y": 0.3039,
+      "rotation_deg": -21.9013
+     },
+     {
+      "at_ms": 38702,
+      "x": 0.3082,
+      "y": 0.3046,
+      "rotation_deg": -22.3364
+     },
+     {
+      "at_ms": 38752,
+      "x": 0.3079,
+      "y": 0.3051,
+      "rotation_deg": -22.6997
+     },
+     {
+      "at_ms": 38802,
+      "x": 0.3077,
+      "y": 0.3054,
+      "rotation_deg": -22.9915
+     },
+     {
+      "at_ms": 38852,
+      "x": 0.3076,
+      "y": 0.3057,
+      "rotation_deg": -23.2213
+     },
+     {
+      "at_ms": 38952,
+      "x": 0.3074,
+      "y": 0.306,
+      "rotation_deg": -23.5399
+     },
+     {
+      "at_ms": 39102,
+      "x": 0.3072,
+      "y": 0.3062,
+      "rotation_deg": -23.7948
+     },
+     {
+      "at_ms": 39652,
+      "x": 0.307,
+      "y": 0.3064,
+      "rotation_deg": -23.9976
+     },
+     {
+      "at_ms": 42852,
+      "x": 0.2798,
+      "y": 0.3609,
+      "rotation_deg": -24.013
+     },
+     {
+      "at_ms": 42902,
+      "x": 0.2833,
+      "y": 0.3677,
+      "rotation_deg": -24.0067
+     },
+     {
+      "at_ms": 42952,
+      "x": 0.2835,
+      "y": 0.3682,
+      "rotation_deg": -23.9957
+     },
+     {
+      "at_ms": 43152,
+      "x": 0.2833,
+      "y": 0.3619,
+      "rotation_deg": -23.947
+     },
+     {
+      "at_ms": 43202,
+      "x": 0.2835,
+      "y": 0.3608,
+      "rotation_deg": -23.8998
+     },
+     {
+      "at_ms": 43302,
+      "x": 0.2836,
+      "y": 0.3603,
+      "rotation_deg": -23.8579
+     }
+    ]
+   }
+  },
+  {
+   "id": "chashu-tonkotsu-1",
+   "kind": "image",
+   "src": "assets/layers/chashu.webp",
+   "title": "chashu (Tonkotsu)",
+   "start_ms": 38210,
+   "end_ms": 50900,
+   "z": 11,
+   "box": {
+    "x": 0.395,
+    "y": 0.211,
+    "width": 0.1698,
+    "height": 0.2809
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 38210,
+      "x": 0.4103,
+      "y": 0.1923,
+      "scale": 1.75,
+      "opacity": 0,
+      "rotation_deg": 52
+     },
+     {
+      "at_ms": 38330,
+      "opacity": 1
+     },
+     {
+      "at_ms": 38590,
+      "scale": 0.94,
+      "rotation_deg": 24.0618,
+      "easing": "ease-in"
+     },
+     {
+      "at_ms": 38760,
+      "scale": 1,
+      "easing": "ease-out"
+     },
+     {
+      "at_ms": 38802,
+      "x": 0.407,
+      "y": 0.1894,
+      "rotation_deg": 23.957
+     },
+     {
+      "at_ms": 38902,
+      "x": 0.4064,
+      "y": 0.1889,
+      "rotation_deg": 23.8575
+     },
+     {
+      "at_ms": 39052,
+      "x": 0.4059,
+      "y": 0.1886,
+      "rotation_deg": 23.7711
+     },
+     {
+      "at_ms": 39652,
+      "x": 0.4055,
+      "y": 0.1884,
+      "rotation_deg": 23.7009
+     },
+     {
+      "at_ms": 42852,
+      "x": 0.3649,
+      "y": 0.2282,
+      "rotation_deg": 23.6823
+     },
+     {
+      "at_ms": 42902,
+      "x": 0.3592,
+      "y": 0.2068,
+      "rotation_deg": 23.6642
+     },
+     {
+      "at_ms": 42952,
+      "x": 0.357,
+      "y": 0.2015,
+      "rotation_deg": 23.6497
+     },
+     {
+      "at_ms": 43002,
+      "x": 0.3564,
+      "y": 0.2001,
+      "rotation_deg": 23.6385
+     },
+     {
+      "at_ms": 43102,
+      "x": 0.3562,
+      "y": 0.1997,
+      "rotation_deg": 23.6232
+     },
+     {
+      "at_ms": 43202,
+      "x": 0.3564,
+      "y": 0.1991,
+      "rotation_deg": 23.6146
+     },
+     {
+      "at_ms": 43352,
+      "x": 0.3566,
+      "y": 0.1987,
+      "rotation_deg": 23.6137
+     }
+    ]
+   }
+  },
+  {
+   "id": "egg-tonkotsu-2",
+   "kind": "image",
+   "src": "assets/layers/egg.webp",
+   "title": "Ajitama ×2 (Tonkotsu)",
+   "start_ms": 39790,
+   "end_ms": 50900,
+   "z": 12,
+   "box": {
+    "x": 0.5469,
+    "y": 0.4153,
+    "width": 0.107,
+    "height": 0.2294
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 39790,
+      "x": 0.5476,
+      "y": 0.4173,
+      "scale": 1.75,
+      "opacity": 0,
+      "rotation_deg": 40
+     },
+     {
+      "at_ms": 39910,
+      "opacity": 1
+     },
+     {
+      "at_ms": 40170,
+      "scale": 0.94,
+      "rotation_deg": 12.7331,
+      "easing": "ease-in"
+     },
+     {
+      "at_ms": 40340,
+      "scale": 1,
+      "easing": "ease-out"
+     },
+     {
+      "at_ms": 40352,
+      "x": 0.5504,
+      "y": 0.4128,
+      "rotation_deg": 14.8289
+     },
+     {
+      "at_ms": 40402,
+      "x": 0.551,
+      "y": 0.412,
+      "rotation_deg": 15.2346
+     },
+     {
+      "at_ms": 40452,
+      "x": 0.5514,
+      "y": 0.4113,
+      "rotation_deg": 15.5471
+     },
+     {
+      "at_ms": 40502,
+      "x": 0.5517,
+      "y": 0.4108,
+      "rotation_deg": 15.788
+     },
+     {
+      "at_ms": 40602,
+      "x": 0.5522,
+      "y": 0.4101,
+      "rotation_deg": 16.1167
+     },
+     {
+      "at_ms": 40702,
+      "x": 0.5525,
+      "y": 0.4097,
+      "rotation_deg": 16.3118
+     },
+     {
+      "at_ms": 40952,
+      "x": 0.5527,
+      "y": 0.4092,
+      "rotation_deg": 16.5196
+     }
+    ]
+   }
+  },
+  {
+   "id": "egg-tonkotsu-3",
+   "kind": "image",
+   "src": "assets/layers/egg.webp",
+   "title": "egg (Tonkotsu)",
+   "start_ms": 39970,
+   "end_ms": 50900,
+   "z": 13,
+   "box": {
+    "x": 0.5188,
+    "y": 0.5652,
+    "width": 0.107,
+    "height": 0.2294
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 39970,
+      "x": 0.5157,
+      "y": 0.5685,
+      "scale": 1.75,
+      "opacity": 0,
+      "rotation_deg": -2
+     },
+     {
+      "at_ms": 40090,
+      "opacity": 1
+     },
+     {
+      "at_ms": 40350,
+      "scale": 0.94,
+      "rotation_deg": -30.0335,
+      "easing": "ease-in"
+     },
+     {
+      "at_ms": 40520,
+      "scale": 1,
+      "easing": "ease-out"
+     },
+     {
+      "at_ms": 40552,
+      "x": 0.5117,
+      "y": 0.5744,
+      "rotation_deg": -30.5222
+     },
+     {
+      "at_ms": 40602,
+      "x": 0.5112,
+      "y": 0.5751,
+      "rotation_deg": -30.5832
+     },
+     {
+      "at_ms": 40652,
+      "x": 0.5108,
+      "y": 0.5757,
+      "rotation_deg": -30.6303
+     },
+     {
+      "at_ms": 40702,
+      "x": 0.5106,
+      "y": 0.5761,
+      "rotation_deg": -30.6665
+     },
+     {
+      "at_ms": 40802,
+      "x": 0.5102,
+      "y": 0.5767,
+      "rotation_deg": -30.716
+     },
+     {
+      "at_ms": 40952,
+      "x": 0.5098,
+      "y": 0.5772,
+      "rotation_deg": -30.7552
+     }
+    ]
+   }
+  },
+  {
+   "id": "garlic-oil-tonkotsu",
+   "kind": "image",
+   "src": "assets/layers/garlic-oil.webp",
+   "title": "Black garlic oil on the broth",
+   "start_ms": 41630,
+   "end_ms": 50900,
+   "z": 5,
+   "box": {
+    "x": 0.3862,
+    "y": 0.4,
+    "width": 0.2074,
+    "height": 0.3672
+   },
+   "opacity": 0.92,
+   "enter": {
+    "type": "blur",
+    "duration_ms": 600,
+    "easing": "ease-out"
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 41630,
+      "rotation_deg": -10
+     }
+    ]
+   }
+  },
+  {
+   "id": "nori-tonkotsu-4",
+   "kind": "image",
+   "src": "assets/layers/nori.webp",
+   "title": "nori (Tonkotsu)",
+   "start_ms": 42450,
+   "end_ms": 50900,
+   "z": 14,
+   "box": {
+    "x": 0.4492,
+    "y": 0.1333,
+    "width": 0.1499,
+    "height": 0.3222
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 42450,
+      "x": 0.4771,
+      "y": 0.1497,
+      "scale": 1.75,
+      "opacity": 0,
+      "rotation_deg": 36
+     },
+     {
+      "at_ms": 42570,
+      "opacity": 1
+     },
+     {
+      "at_ms": 42830,
+      "scale": 0.94,
+      "rotation_deg": 8.149,
+      "easing": "ease-in"
+     },
+     {
+      "at_ms": 43000,
+      "scale": 1,
+      "easing": "ease-out"
+     },
+     {
+      "at_ms": 43002,
+      "x": 0.4807,
+      "y": 0.1543,
+      "rotation_deg": 8.1831
+     }
+    ]
+   }
+  },
+  {
+   "id": "scallions-tonkotsu-5",
+   "kind": "image",
+   "src": "assets/layers/scallions.webp",
+   "title": "scallions (Tonkotsu)",
+   "start_ms": 42750,
+   "end_ms": 50900,
+   "z": 15,
+   "box": {
+    "x": 0.3694,
+    "y": 0.53,
+    "width": 0.1407,
+    "height": 0.2428
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 42750,
+      "x": 0.3726,
+      "y": 0.5418,
+      "scale": 1.75,
+      "opacity": 0,
+      "rotation_deg": 28
+     },
+     {
+      "at_ms": 42870,
+      "opacity": 1
+     },
+     {
+      "at_ms": 43130,
+      "scale": 0.94,
+      "rotation_deg": 0.0195,
+      "easing": "ease-in"
+     },
+     {
+      "at_ms": 43300,
+      "scale": 1,
+      "easing": "ease-out"
+     },
+     {
+      "at_ms": 43302,
+      "x": 0.3716,
+      "y": 0.5467,
+      "rotation_deg": 0.259
+     },
+     {
+      "at_ms": 43352,
+      "x": 0.3712,
+      "y": 0.5472,
+      "rotation_deg": 0.3067
+     },
+     {
+      "at_ms": 43452,
+      "x": 0.3707,
+      "y": 0.5478,
+      "rotation_deg": 0.3718
+     },
+     {
+      "at_ms": 43602,
+      "x": 0.3704,
+      "y": 0.5484,
+      "rotation_deg": 0.4234
+     },
+     {
+      "at_ms": 44102,
+      "x": 0.37,
+      "y": 0.5488,
+      "rotation_deg": 0.4637
+     }
+    ]
+   }
+  },
+  {
+   "id": "naruto-tonkotsu-6",
+   "kind": "image",
+   "src": "assets/layers/naruto.webp",
+   "title": "naruto (Tonkotsu)",
+   "start_ms": 43000,
+   "end_ms": 50900,
+   "z": 16,
+   "box": {
+    "x": 0.4743,
+    "y": 0.3998,
+    "width": 0.0996,
+    "height": 0.1747
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 43000,
+      "x": 0.4705,
+      "y": 0.3996,
+      "scale": 1.75,
+      "opacity": 0,
+      "rotation_deg": 68
+     },
+     {
+      "at_ms": 43120,
+      "opacity": 1
+     },
+     {
+      "at_ms": 43380,
+      "scale": 0.94,
+      "rotation_deg": 39.5522,
+      "easing": "ease-in"
+     },
+     {
+      "at_ms": 43550,
+      "scale": 1,
+      "easing": "ease-out"
+     },
+     {
+      "at_ms": 43552,
+      "x": 0.469,
+      "y": 0.4075,
+      "rotation_deg": 37.8068
+     },
+     {
+      "at_ms": 43602,
+      "x": 0.4687,
+      "y": 0.4091,
+      "rotation_deg": 37.469
+     },
+     {
+      "at_ms": 43652,
+      "x": 0.4685,
+      "y": 0.4103,
+      "rotation_deg": 37.2086
+     },
+     {
+      "at_ms": 43702,
+      "x": 0.4683,
+      "y": 0.4112,
+      "rotation_deg": 37.008
+     },
+     {
+      "at_ms": 43752,
+      "x": 0.4681,
+      "y": 0.4119,
+      "rotation_deg": 36.8534
+     },
+     {
+      "at_ms": 43802,
+      "x": 0.468,
+      "y": 0.4124,
+      "rotation_deg": 36.7343
+     },
+     {
+      "at_ms": 43852,
+      "x": 0.468,
+      "y": 0.4128,
+      "rotation_deg": 36.6425
+     },
+     {
+      "at_ms": 43952,
+      "x": 0.4678,
+      "y": 0.4134,
+      "rotation_deg": 36.5173
+     },
+     {
+      "at_ms": 44102,
+      "x": 0.4678,
+      "y": 0.4138,
+      "rotation_deg": 36.4179
+     }
+    ]
+   }
+  },
+  {
+   "id": "steam-tonkotsu",
+   "kind": "image",
+   "src": "assets/steam.webp",
+   "title": "Rising steam",
+   "start_ms": 43900,
+   "end_ms": 48950,
+   "z": 40,
+   "blend": "screen",
+   "opacity": 0.5,
+   "fit": "cover",
+   "box": {
+    "x": 0.22,
+    "y": -0.08,
+    "width": 0.56,
+    "height": 0.9
+   },
+   "mask": {
+    "kind": "radial",
+    "cx": 0.5,
+    "cy": 0.55,
+    "inner": 0.15,
+    "outer": 0.62
+   },
+   "enter": {
+    "type": "fade",
+    "duration_ms": 1600
+   },
+   "exit": {
+    "type": "fade",
+    "duration_ms": 400
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 43900,
+      "y": -0.02,
+      "scale": 1
+     },
+     {
+      "at_ms": 49400,
+      "y": -0.14,
+      "scale": 1.12
+     }
+    ]
+   }
+  },
+  {
+   "id": "playground-tonkotsu",
+   "kind": "html",
+   "src": "views/playground/index.html",
+   "title": "Play with your food (Tonkotsu)",
+   "start_ms": 48900,
+   "end_ms": 50900,
+   "z": 60,
+   "space": "frame",
+   "interactive_on_pause": true,
+   "steps": [
+    {
+     "at_ms": 48900,
+     "step": "tonkotsu"
+    }
+   ],
+   "enter": {
+    "type": "fade",
+    "duration_ms": 200
+   }
+  },
+  {
+   "id": "finale-tonkotsu",
+   "kind": "image",
+   "src": "assets/finale.webp",
+   "title": "The lift",
+   "start_ms": 50900,
+   "end_ms": 66220,
+   "z": 70,
+   "space": "frame",
+   "fit": "cover",
+   "enter": {
+    "type": "fade",
+    "duration_ms": 900
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 50900,
+      "scale": 1.02
+     },
+     {
+      "at_ms": 61020,
+      "scale": 1.12,
+      "x": 0.02,
+      "easing": "ease-in-out"
+     },
+     {
+      "at_ms": 66220,
+      "scale": 1.14,
+      "x": 0.03
+     }
+    ]
+   }
+  },
+  {
+   "id": "steam-finale-tonkotsu",
+   "kind": "image",
+   "src": "assets/steam.webp",
+   "title": "Finale steam",
+   "start_ms": 51300,
+   "end_ms": 66220,
+   "z": 71,
+   "space": "frame",
+   "fit": "cover",
+   "blend": "screen",
+   "opacity": 0.4,
+   "box": {
+    "x": 0.25,
+    "y": 0,
+    "width": 1,
+    "height": 1
+   },
+   "enter": {
+    "type": "fade",
+    "duration_ms": 1500
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 51300,
+      "y": 0.06
+     },
+     {
+      "at_ms": 66220,
+      "y": -0.12,
+      "scale": 1.15
+     }
+    ]
+   }
+  },
+  {
+   "id": "recipe-tonkotsu",
+   "kind": "html",
+   "src": "views/recipe/index.html",
+   "title": "Tonkotsu recipe card",
+   "start_ms": 60920,
+   "end_ms": 66220,
+   "z": 90,
+   "space": "frame",
+   "interactive_on_pause": true,
+   "steps": [
+    {
+     "at_ms": 60920,
+     "step": "tonkotsu"
+    }
+   ]
+  },
+  {
+   "id": "broth-shio",
+   "kind": "image",
+   "src": "assets/layers/broth-shio.webp",
+   "title": "Yuzu Shio broth",
+   "start_ms": 66470,
+   "end_ms": 92800,
+   "z": 3,
+   "box": {
+    "x": 0.2992,
+    "y": 0.173,
+    "width": 0.4016,
+    "height": 0.714
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 66470,
+      "scale": 0.06,
+      "opacity": 0
+     },
+     {
+      "at_ms": 66720,
+      "opacity": 1
+     },
+     {
+      "at_ms": 68520,
+      "scale": 1,
+      "easing": [
+       0.16,
+       1,
+       0.3,
+       1
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "noodles-shio",
+   "kind": "image",
+   "src": "assets/layers/noodles.webp",
+   "title": "Folded noodle nest",
+   "start_ms": 77180,
+   "end_ms": 92800,
+   "z": 4,
+   "box": {
+    "x": 0.3374,
+    "y": 0.269,
+    "width": 0.3052,
+    "height": 0.5506
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 77180,
+      "scale": 1.5,
+      "opacity": 0,
+      "rotation_deg": 95
+     },
+     {
+      "at_ms": 77300,
+      "opacity": 1
+     },
+     {
+      "at_ms": 77640,
+      "scale": 1,
+      "rotation_deg": 135,
+      "easing": "spring"
+     }
+    ]
+   }
+  },
+  {
+   "id": "chicken-shio-1",
+   "kind": "image",
+   "src": "assets/layers/chicken.webp",
+   "title": "Chicken chashu (Yuzu Shio)",
+   "start_ms": 80870,
+   "end_ms": 92800,
+   "z": 11,
+   "box": {
+    "x": 0.3183,
+    "y": 0.241,
+    "width": 0.2107,
+    "height": 0.3638
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 80870,
+      "x": 0.315,
+      "y": 0.2346,
+      "scale": 1.75,
+      "opacity": 0,
+      "rotation_deg": 18
+     },
+     {
+      "at_ms": 80990,
+      "opacity": 1
+     },
+     {
+      "at_ms": 81250,
+      "scale": 0.94,
+      "rotation_deg": -10.2445,
+      "easing": "ease-in"
+     },
+     {
+      "at_ms": 81420,
+      "scale": 1,
+      "easing": "ease-out"
+     },
+     {
+      "at_ms": 81453,
+      "x": 0.3199,
+      "y": 0.2326,
+      "rotation_deg": -13.8101
+     },
+     {
+      "at_ms": 81503,
+      "x": 0.3205,
+      "y": 0.2323,
+      "rotation_deg": -14.2557
+     },
+     {
+      "at_ms": 81553,
+      "x": 0.3209,
+      "y": 0.2321,
+      "rotation_deg": -14.599
+     },
+     {
+      "at_ms": 81603,
+      "x": 0.3213,
+      "y": 0.232,
+      "rotation_deg": -14.8636
+     },
+     {
+      "at_ms": 81653,
+      "x": 0.3216,
+      "y": 0.2319,
+      "rotation_deg": -15.0675
+     },
+     {
+      "at_ms": 81753,
+      "x": 0.322,
+      "y": 0.2317,
+      "rotation_deg": -15.3457
+     },
+     {
+      "at_ms": 81903,
+      "x": 0.3223,
+      "y": 0.2316,
+      "rotation_deg": -15.5663
+     },
+     {
+      "at_ms": 84153,
+      "x": 0.3862,
+      "y": 0.2519,
+      "rotation_deg": -15.7496
+     },
+     {
+      "at_ms": 84203,
+      "x": 0.4108,
+      "y": 0.2554,
+      "rotation_deg": -15.7588
+     },
+     {
+      "at_ms": 84803,
+      "x": 0.412,
+      "y": 0.2298,
+      "rotation_deg": -15.7739
+     },
+     {
+      "at_ms": 85003,
+      "x": 0.4116,
+      "y": 0.2295,
+      "rotation_deg": -15.5929
+     }
+    ]
+   }
+  },
+  {
+   "id": "menma-shio-2",
+   "kind": "image",
+   "src": "assets/layers/menma.webp",
+   "title": "Menma (Yuzu Shio)",
+   "start_ms": 81610,
+   "end_ms": 92800,
+   "z": 12,
+   "box": {
+    "x": 0.5099,
+    "y": 0.3265,
+    "width": 0.1408,
+    "height": 0.2499
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 81610,
+      "x": 0.5106,
+      "y": 0.3319,
+      "scale": 1.75,
+      "opacity": 0,
+      "rotation_deg": 42
+     },
+     {
+      "at_ms": 81730,
+      "opacity": 1
+     },
+     {
+      "at_ms": 81990,
+      "scale": 0.94,
+      "rotation_deg": 14.3005,
+      "easing": "ease-in"
+     },
+     {
+      "at_ms": 82160,
+      "scale": 1,
+      "easing": "ease-out"
+     },
+     {
+      "at_ms": 82203,
+      "x": 0.5049,
+      "y": 0.3358,
+      "rotation_deg": 16.4444
+     },
+     {
+      "at_ms": 82253,
+      "x": 0.5042,
+      "y": 0.3363,
+      "rotation_deg": 16.7123
+     },
+     {
+      "at_ms": 82303,
+      "x": 0.5036,
+      "y": 0.3367,
+      "rotation_deg": 16.9187
+     },
+     {
+      "at_ms": 82353,
+      "x": 0.5032,
+      "y": 0.337,
+      "rotation_deg": 17.0778
+     },
+     {
+      "at_ms": 82453,
+      "x": 0.5026,
+      "y": 0.3374,
+      "rotation_deg": 17.2949
+     },
+     {
+      "at_ms": 82603,
+      "x": 0.5022,
+      "y": 0.3377,
+      "rotation_deg": 17.467
+     },
+     {
+      "at_ms": 84153,
+      "x": 0.5414,
+      "y": 0.3528,
+      "rotation_deg": 17.6123
+     },
+     {
+      "at_ms": 84203,
+      "x": 0.5649,
+      "y": 0.3709,
+      "rotation_deg": 17.6096
+     },
+     {
+      "at_ms": 84253,
+      "x": 0.5652,
+      "y": 0.3826,
+      "rotation_deg": 17.6002
+     },
+     {
+      "at_ms": 84303,
+      "x": 0.5653,
+      "y": 0.3856,
+      "rotation_deg": 17.5929
+     },
+     {
+      "at_ms": 84353,
+      "x": 0.5654,
+      "y": 0.3865,
+      "rotation_deg": 17.5873
+     }
+    ]
+   }
+  },
+  {
+   "id": "nori-shio-3",
+   "kind": "image",
+   "src": "assets/layers/nori.webp",
+   "title": "Nori (Yuzu Shio)",
+   "start_ms": 83750,
+   "end_ms": 92800,
+   "z": 13,
+   "box": {
+    "x": 0.3221,
+    "y": 0.2494,
+    "width": 0.1349,
+    "height": 0.29
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 83750,
+      "x": 0.3058,
+      "y": 0.2761,
+      "scale": 1.75,
+      "opacity": 0,
+      "rotation_deg": -24
+     },
+     {
+      "at_ms": 83870,
+      "opacity": 1
+     },
+     {
+      "at_ms": 84130,
+      "scale": 0.94,
+      "rotation_deg": -51.3852,
+      "easing": "ease-in"
+     },
+     {
+      "at_ms": 84300,
+      "scale": 1,
+      "easing": "ease-out"
+     },
+     {
+      "at_ms": 84303,
+      "x": 0.3206,
+      "y": 0.2767,
+      "rotation_deg": -49.9746
+     },
+     {
+      "at_ms": 84353,
+      "x": 0.3209,
+      "y": 0.2768,
+      "rotation_deg": -49.7056
+     },
+     {
+      "at_ms": 84403,
+      "x": 0.3209,
+      "y": 0.2769,
+      "rotation_deg": -49.4982
+     },
+     {
+      "at_ms": 84503,
+      "x": 0.321,
+      "y": 0.277,
+      "rotation_deg": -49.2153
+     },
+     {
+      "at_ms": 84653,
+      "x": 0.321,
+      "y": 0.2771,
+      "rotation_deg": -48.991
+     }
+    ]
+   }
+  },
+  {
+   "id": "yuzu-shio-0",
+   "kind": "image",
+   "src": "assets/layers/yuzu.webp",
+   "title": "Yuzu (Yuzu Shio)",
+   "start_ms": 84400,
+   "end_ms": 92800,
+   "z": 10,
+   "box": {
+    "x": 0.4688,
+    "y": 0.4771,
+    "width": 0.0864,
+    "height": 0.1772
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 84400,
+      "x": 0.4633,
+      "y": 0.5074,
+      "scale": 1.75,
+      "opacity": 0,
+      "rotation_deg": 48
+     },
+     {
+      "at_ms": 84520,
+      "opacity": 1
+     },
+     {
+      "at_ms": 84780,
+      "scale": 0.94,
+      "rotation_deg": 19.609,
+      "easing": "ease-in"
+     },
+     {
+      "at_ms": 84950,
+      "scale": 1,
+      "easing": "ease-out"
+     },
+     {
+      "at_ms": 84953,
+      "x": 0.4614,
+      "y": 0.5069,
+      "rotation_deg": 19.8192
+     },
+     {
+      "at_ms": 85053,
+      "x": 0.461,
+      "y": 0.5068,
+      "rotation_deg": 20.0951
+     },
+     {
+      "at_ms": 85203,
+      "x": 0.4607,
+      "y": 0.5067,
+      "rotation_deg": 20.3175
+     }
+    ]
+   }
+  },
+  {
+   "id": "egg-shio-4",
+   "kind": "image",
+   "src": "assets/layers/egg.webp",
+   "title": "egg (Yuzu Shio)",
+   "start_ms": 84650,
+   "end_ms": 92800,
+   "z": 14,
+   "box": {
+    "x": 0.5148,
+    "y": 0.5367,
+    "width": 0.107,
+    "height": 0.2294
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 84650,
+      "x": 0.5156,
+      "y": 0.5408,
+      "scale": 1.75,
+      "opacity": 0,
+      "rotation_deg": 38
+     },
+     {
+      "at_ms": 84770,
+      "opacity": 1
+     },
+     {
+      "at_ms": 85030,
+      "scale": 0.94,
+      "rotation_deg": 10.5049,
+      "easing": "ease-in"
+     },
+     {
+      "at_ms": 85200,
+      "scale": 1,
+      "easing": "ease-out"
+     },
+     {
+      "at_ms": 85203,
+      "x": 0.5176,
+      "y": 0.535,
+      "rotation_deg": 12.473
+     },
+     {
+      "at_ms": 85253,
+      "x": 0.518,
+      "y": 0.5339,
+      "rotation_deg": 12.8538
+     },
+     {
+      "at_ms": 85303,
+      "x": 0.5183,
+      "y": 0.533,
+      "rotation_deg": 13.1474
+     },
+     {
+      "at_ms": 85353,
+      "x": 0.5186,
+      "y": 0.5324,
+      "rotation_deg": 13.3735
+     },
+     {
+      "at_ms": 85403,
+      "x": 0.5187,
+      "y": 0.5319,
+      "rotation_deg": 13.5478
+     },
+     {
+      "at_ms": 85503,
+      "x": 0.519,
+      "y": 0.5312,
+      "rotation_deg": 13.7857
+     },
+     {
+      "at_ms": 85603,
+      "x": 0.5191,
+      "y": 0.5307,
+      "rotation_deg": 13.9269
+     },
+     {
+      "at_ms": 85853,
+      "x": 0.5193,
+      "y": 0.5303,
+      "rotation_deg": 14.0773
+     }
+    ]
+   }
+  },
+  {
+   "id": "scallions-shio-5",
+   "kind": "image",
+   "src": "assets/layers/scallions.webp",
+   "title": "scallions (Yuzu Shio)",
+   "start_ms": 84900,
+   "end_ms": 92800,
+   "z": 15,
+   "box": {
+    "x": 0.3713,
+    "y": 0.5472,
+    "width": 0.1289,
+    "height": 0.2226
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 84900,
+      "x": 0.3693,
+      "y": 0.5468,
+      "scale": 1.75,
+      "opacity": 0,
+      "rotation_deg": 28
+     },
+     {
+      "at_ms": 85020,
+      "opacity": 1
+     },
+     {
+      "at_ms": 85280,
+      "scale": 0.94,
+      "rotation_deg": -0.3897,
+      "easing": "ease-in"
+     },
+     {
+      "at_ms": 85450,
+      "scale": 1,
+      "easing": "ease-out"
+     },
+     {
+      "at_ms": 85453,
+      "x": 0.3694,
+      "y": 0.5505,
+      "rotation_deg": -1.9088
+     },
+     {
+      "at_ms": 85503,
+      "x": 0.3694,
+      "y": 0.5512,
+      "rotation_deg": -2.2028
+     },
+     {
+      "at_ms": 85553,
+      "x": 0.3695,
+      "y": 0.5517,
+      "rotation_deg": -2.4293
+     },
+     {
+      "at_ms": 85603,
+      "x": 0.3695,
+      "y": 0.5522,
+      "rotation_deg": -2.6039
+     },
+     {
+      "at_ms": 85703,
+      "x": 0.3695,
+      "y": 0.5527,
+      "rotation_deg": -2.8421
+     },
+     {
+      "at_ms": 85853,
+      "x": 0.3695,
+      "y": 0.5532,
+      "rotation_deg": -3.031
+     }
+    ]
+   }
+  },
+  {
+   "id": "steam-shio",
+   "kind": "image",
+   "src": "assets/steam.webp",
+   "title": "Rising steam",
+   "start_ms": 85800,
+   "end_ms": 90850,
+   "z": 40,
+   "blend": "screen",
+   "opacity": 0.5,
+   "fit": "cover",
+   "box": {
+    "x": 0.22,
+    "y": -0.08,
+    "width": 0.56,
+    "height": 0.9
+   },
+   "mask": {
+    "kind": "radial",
+    "cx": 0.5,
+    "cy": 0.55,
+    "inner": 0.15,
+    "outer": 0.62
+   },
+   "enter": {
+    "type": "fade",
+    "duration_ms": 1600
+   },
+   "exit": {
+    "type": "fade",
+    "duration_ms": 400
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 85800,
+      "y": -0.02,
+      "scale": 1
+     },
+     {
+      "at_ms": 91300,
+      "y": -0.14,
+      "scale": 1.12
+     }
+    ]
+   }
+  },
+  {
+   "id": "playground-shio",
+   "kind": "html",
+   "src": "views/playground/index.html",
+   "title": "Play with your food (Yuzu Shio)",
+   "start_ms": 90800,
+   "end_ms": 92800,
+   "z": 60,
+   "space": "frame",
+   "interactive_on_pause": true,
+   "steps": [
+    {
+     "at_ms": 90800,
+     "step": "shio"
+    }
+   ],
+   "enter": {
+    "type": "fade",
+    "duration_ms": 200
+   }
+  },
+  {
+   "id": "finale-shio",
+   "kind": "image",
+   "src": "assets/finale.webp",
+   "title": "The lift",
+   "start_ms": 92800,
+   "end_ms": 108120,
+   "z": 70,
+   "space": "frame",
+   "fit": "cover",
+   "enter": {
+    "type": "fade",
+    "duration_ms": 900
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 92800,
+      "scale": 1.02
+     },
+     {
+      "at_ms": 102920,
+      "scale": 1.12,
+      "x": 0.02,
+      "easing": "ease-in-out"
+     },
+     {
+      "at_ms": 108120,
+      "scale": 1.14,
+      "x": 0.03
+     }
+    ]
+   }
+  },
+  {
+   "id": "steam-finale-shio",
+   "kind": "image",
+   "src": "assets/steam.webp",
+   "title": "Finale steam",
+   "start_ms": 93200,
+   "end_ms": 108120,
+   "z": 71,
+   "space": "frame",
+   "fit": "cover",
+   "blend": "screen",
+   "opacity": 0.4,
+   "box": {
+    "x": 0.25,
+    "y": 0,
+    "width": 1,
+    "height": 1
+   },
+   "enter": {
+    "type": "fade",
+    "duration_ms": 1500
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 93200,
+      "y": 0.06
+     },
+     {
+      "at_ms": 108120,
+      "y": -0.12,
+      "scale": 1.15
+     }
+    ]
+   }
+  },
+  {
+   "id": "recipe-shio",
+   "kind": "html",
+   "src": "views/recipe/index.html",
+   "title": "Yuzu Shio recipe card",
+   "start_ms": 102820,
+   "end_ms": 108120,
+   "z": 90,
+   "space": "frame",
+   "interactive_on_pause": true,
+   "steps": [
+    {
+     "at_ms": 102820,
+     "step": "shio"
+    }
+   ]
+  },
+  {
+   "id": "broth-miso",
+   "kind": "image",
+   "src": "assets/layers/broth-miso.webp",
+   "title": "Spicy Miso broth",
+   "start_ms": 108370,
+   "end_ms": 133640,
+   "z": 3,
+   "box": {
+    "x": 0.2992,
+    "y": 0.173,
+    "width": 0.4016,
+    "height": 0.714
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 108370,
+      "scale": 0.06,
+      "opacity": 0
+     },
+     {
+      "at_ms": 108620,
+      "opacity": 1
+     },
+     {
+      "at_ms": 110420,
+      "scale": 1,
+      "easing": [
+       0.16,
+       1,
+       0.3,
+       1
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "noodles-miso",
+   "kind": "image",
+   "src": "assets/layers/noodles.webp",
+   "title": "Folded noodle nest",
+   "start_ms": 116320,
+   "end_ms": 133640,
+   "z": 4,
+   "box": {
+    "x": 0.3374,
+    "y": 0.269,
+    "width": 0.3052,
+    "height": 0.5506
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 116320,
+      "scale": 1.5,
+      "opacity": 0,
+      "rotation_deg": -155
+     },
+     {
+      "at_ms": 116440,
+      "opacity": 1
+     },
+     {
+      "at_ms": 116780,
+      "scale": 1,
+      "rotation_deg": -115,
+      "easing": "spring"
+     }
+    ]
+   }
+  },
+  {
+   "id": "pork-miso-0",
+   "kind": "image",
+   "src": "assets/layers/pork.webp",
+   "title": "Chili pork (Spicy Miso)",
+   "start_ms": 119750,
+   "end_ms": 133640,
+   "z": 10,
+   "box": {
+    "x": 0.3714,
+    "y": 0.2782,
+    "width": 0.2089,
+    "height": 0.375
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 119750,
+      "x": 0.3687,
+      "y": 0.2716,
+      "scale": 1.75,
+      "opacity": 0,
+      "rotation_deg": 28
+     },
+     {
+      "at_ms": 119870,
+      "opacity": 1
+     },
+     {
+      "at_ms": 120130,
+      "scale": 0.94,
+      "rotation_deg": -0.7027,
+      "easing": "ease-in"
+     },
+     {
+      "at_ms": 120300,
+      "scale": 1,
+      "easing": "ease-out"
+     },
+     {
+      "at_ms": 120308,
+      "x": 0.3726,
+      "y": 0.27,
+      "rotation_deg": -3.5398
+     },
+     {
+      "at_ms": 120350,
+      "x": 0.3732,
+      "y": 0.2697,
+      "rotation_deg": -3.9717
+     },
+     {
+      "at_ms": 120400,
+      "x": 0.3738,
+      "y": 0.2695,
+      "rotation_deg": -4.3802
+     },
+     {
+      "at_ms": 120450,
+      "x": 0.3742,
+      "y": 0.2693,
+      "rotation_deg": -4.695
+     },
+     {
+      "at_ms": 120500,
+      "x": 0.3745,
+      "y": 0.2692,
+      "rotation_deg": -4.9376
+     },
+     {
+      "at_ms": 120558,
+      "x": 0.3748,
+      "y": 0.269,
+      "rotation_deg": -5.1512
+     },
+     {
+      "at_ms": 120650,
+      "x": 0.3751,
+      "y": 0.2689,
+      "rotation_deg": -5.3795
+     },
+     {
+      "at_ms": 120800,
+      "x": 0.3754,
+      "y": 0.2688,
+      "rotation_deg": -5.5818
+     },
+     {
+      "at_ms": 121400,
+      "x": 0.3731,
+      "y": 0.2667,
+      "rotation_deg": -5.738
+     },
+     {
+      "at_ms": 121450,
+      "x": 0.3726,
+      "y": 0.2665,
+      "rotation_deg": -5.6883
+     },
+     {
+      "at_ms": 121508,
+      "x": 0.3722,
+      "y": 0.2664,
+      "rotation_deg": -5.6274
+     },
+     {
+      "at_ms": 121600,
+      "x": 0.3718,
+      "y": 0.2663,
+      "rotation_deg": -5.5508
+     },
+     {
+      "at_ms": 121750,
+      "x": 0.3714,
+      "y": 0.2662,
+      "rotation_deg": -5.4768
+     },
+     {
+      "at_ms": 122850,
+      "x": 0.3734,
+      "y": 0.2585,
+      "rotation_deg": -5.4035
+     },
+     {
+      "at_ms": 122900,
+      "x": 0.3735,
+      "y": 0.258,
+      "rotation_deg": -5.3875
+     },
+     {
+      "at_ms": 122958,
+      "x": 0.3737,
+      "y": 0.2576,
+      "rotation_deg": -5.3712
+     },
+     {
+      "at_ms": 123050,
+      "x": 0.3738,
+      "y": 0.2571,
+      "rotation_deg": -5.3519
+     },
+     {
+      "at_ms": 123200,
+      "x": 0.3739,
+      "y": 0.2567,
+      "rotation_deg": -5.3345
+     },
+     {
+      "at_ms": 123650,
+      "x": 0.3628,
+      "y": 0.249,
+      "rotation_deg": -5.335
+     },
+     {
+      "at_ms": 123800,
+      "x": 0.3624,
+      "y": 0.2488,
+      "rotation_deg": -5.4009
+     },
+     {
+      "at_ms": 125900,
+      "x": 0.3587,
+      "y": 0.2471,
+      "rotation_deg": -5.4625
+     },
+     {
+      "at_ms": 125908,
+      "x": 0.3578,
+      "y": 0.2466,
+      "rotation_deg": -5.4613
+     },
+     {
+      "at_ms": 125950,
+      "x": 0.3553,
+      "y": 0.2455,
+      "rotation_deg": -5.4567
+     },
+     {
+      "at_ms": 126000,
+      "x": 0.3544,
+      "y": 0.2451,
+      "rotation_deg": -5.4524
+     }
+    ]
+   }
+  },
+  {
+   "id": "corn-miso-1",
+   "kind": "image",
+   "src": "assets/layers/corn.webp",
+   "title": "Sweet corn (Spicy Miso)",
+   "start_ms": 121010,
+   "end_ms": 133640,
+   "z": 11,
+   "box": {
+    "x": 0.514,
+    "y": 0.4278,
+    "width": 0.1408,
+    "height": 0.2473
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 121010,
+      "x": 0.5173,
+      "y": 0.4353,
+      "scale": 1.75,
+      "opacity": 0,
+      "rotation_deg": 38
+     },
+     {
+      "at_ms": 121130,
+      "opacity": 1
+     },
+     {
+      "at_ms": 121390,
+      "scale": 0.94,
+      "rotation_deg": 10.3041,
+      "easing": "ease-in"
+     },
+     {
+      "at_ms": 121560,
+      "scale": 1,
+      "easing": "ease-out"
+     },
+     {
+      "at_ms": 121600,
+      "x": 0.5145,
+      "y": 0.44,
+      "rotation_deg": 12.8068
+     },
+     {
+      "at_ms": 121650,
+      "x": 0.5142,
+      "y": 0.4405,
+      "rotation_deg": 13.1438
+     },
+     {
+      "at_ms": 121700,
+      "x": 0.5139,
+      "y": 0.4409,
+      "rotation_deg": 13.4064
+     },
+     {
+      "at_ms": 121750,
+      "x": 0.5137,
+      "y": 0.4412,
+      "rotation_deg": 13.6091
+     },
+     {
+      "at_ms": 121850,
+      "x": 0.5134,
+      "y": 0.4416,
+      "rotation_deg": 13.8856
+     },
+     {
+      "at_ms": 122000,
+      "x": 0.5132,
+      "y": 0.4419,
+      "rotation_deg": 14.1049
+     },
+     {
+      "at_ms": 122950,
+      "x": 0.5131,
+      "y": 0.4422,
+      "rotation_deg": 14.3078
+     },
+     {
+      "at_ms": 123650,
+      "x": 0.5236,
+      "y": 0.4927,
+      "rotation_deg": 14.3172
+     },
+     {
+      "at_ms": 125900,
+      "x": 0.5238,
+      "y": 0.4943,
+      "rotation_deg": 14.2625
+     },
+     {
+      "at_ms": 125908,
+      "x": 0.5239,
+      "y": 0.4948,
+      "rotation_deg": 14.2613
+     },
+     {
+      "at_ms": 125950,
+      "x": 0.5238,
+      "y": 0.4941,
+      "rotation_deg": 14.2534
+     }
+    ]
+   }
+  },
+  {
+   "id": "chili-crisp-miso-2",
+   "kind": "image",
+   "src": "assets/layers/chili-crisp.webp",
+   "title": "Chili crisp (Spicy Miso)",
+   "start_ms": 122430,
+   "end_ms": 133640,
+   "z": 12,
+   "box": {
+    "x": 0.3562,
+    "y": 0.5025,
+    "width": 0.1269,
+    "height": 0.2264
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 122430,
+      "x": 0.3539,
+      "y": 0.5171,
+      "scale": 1.75,
+      "opacity": 0,
+      "rotation_deg": 8
+     },
+     {
+      "at_ms": 122550,
+      "opacity": 1
+     },
+     {
+      "at_ms": 122810,
+      "scale": 0.94,
+      "rotation_deg": -18.9377,
+      "easing": "ease-in"
+     },
+     {
+      "at_ms": 122980,
+      "scale": 1,
+      "easing": "ease-out"
+     },
+     {
+      "at_ms": 123000,
+      "x": 0.3524,
+      "y": 0.5144,
+      "rotation_deg": -16.5285
+     },
+     {
+      "at_ms": 123050,
+      "x": 0.3521,
+      "y": 0.5139,
+      "rotation_deg": -16.0559
+     },
+     {
+      "at_ms": 123100,
+      "x": 0.3518,
+      "y": 0.5135,
+      "rotation_deg": -15.6918
+     },
+     {
+      "at_ms": 123150,
+      "x": 0.3517,
+      "y": 0.5132,
+      "rotation_deg": -15.4112
+     },
+     {
+      "at_ms": 123200,
+      "x": 0.3515,
+      "y": 0.5129,
+      "rotation_deg": -15.195
+     },
+     {
+      "at_ms": 123300,
+      "x": 0.3513,
+      "y": 0.5126,
+      "rotation_deg": -14.9
+     },
+     {
+      "at_ms": 123450,
+      "x": 0.3512,
+      "y": 0.5123,
+      "rotation_deg": -14.6661
+     },
+     {
+      "at_ms": 123650,
+      "x": 0.3502,
+      "y": 0.515,
+      "rotation_deg": -14.5452
+     },
+     {
+      "at_ms": 125900,
+      "x": 0.3494,
+      "y": 0.5163,
+      "rotation_deg": -14.6656
+     },
+     {
+      "at_ms": 125950,
+      "x": 0.3489,
+      "y": 0.5177,
+      "rotation_deg": -14.6733
+     },
+     {
+      "at_ms": 126008,
+      "x": 0.3488,
+      "y": 0.5181,
+      "rotation_deg": -14.6807
+     }
+    ]
+   }
+  },
+  {
+   "id": "butter-miso-3",
+   "kind": "image",
+   "src": "assets/layers/butter.webp",
+   "title": "Butter (Spicy Miso)",
+   "start_ms": 123230,
+   "end_ms": 133640,
+   "z": 30,
+   "box": {
+    "x": 0.5389,
+    "y": 0.4528,
+    "width": 0.0828,
+    "height": 0.1543
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 123230,
+      "x": 0.5328,
+      "y": 0.3759,
+      "scale": 1.75,
+      "opacity": 0,
+      "rotation_deg": 46
+     },
+     {
+      "at_ms": 123350,
+      "opacity": 1
+     },
+     {
+      "at_ms": 123610,
+      "scale": 0.94,
+      "rotation_deg": 17.301,
+      "easing": "ease-in"
+     },
+     {
+      "at_ms": 123780,
+      "scale": 1,
+      "easing": "ease-out"
+     },
+     {
+      "at_ms": 123800,
+      "x": 0.5324,
+      "y": 0.3754,
+      "rotation_deg": 15.8022
+     },
+     {
+      "at_ms": 123850,
+      "x": 0.5323,
+      "y": 0.3753,
+      "rotation_deg": 15.5121
+     },
+     {
+      "at_ms": 123900,
+      "x": 0.5322,
+      "y": 0.3753,
+      "rotation_deg": 15.2885
+     },
+     {
+      "at_ms": 124000,
+      "x": 0.5321,
+      "y": 0.3752,
+      "rotation_deg": 14.9835
+     },
+     {
+      "at_ms": 124150,
+      "x": 0.5321,
+      "y": 0.3751,
+      "rotation_deg": 14.7416
+     },
+     {
+      "at_ms": 124908,
+      "x": 0.532,
+      "y": 0.375,
+      "rotation_deg": 14.5415
+     },
+     {
+      "at_ms": 125900,
+      "x": 0.5232,
+      "y": 0.4102,
+      "rotation_deg": 14.5147
+     },
+     {
+      "at_ms": 125908,
+      "x": 0.5226,
+      "y": 0.411,
+      "rotation_deg": 14.4866
+     },
+     {
+      "at_ms": 125950,
+      "x": 0.5215,
+      "y": 0.4105,
+      "rotation_deg": 14.267
+     },
+     {
+      "at_ms": 126000,
+      "x": 0.521,
+      "y": 0.4103,
+      "rotation_deg": 14.0534
+     },
+     {
+      "at_ms": 126100,
+      "x": 0.5207,
+      "y": 0.4101,
+      "rotation_deg": 13.762
+     },
+     {
+      "at_ms": 126250,
+      "x": 0.5205,
+      "y": 0.41,
+      "rotation_deg": 13.531
+     }
+    ]
+   }
+  },
+  {
+   "id": "nori-miso-4",
+   "kind": "image",
+   "src": "assets/layers/nori.webp",
+   "title": "nori (Spicy Miso)",
+   "start_ms": 125490,
+   "end_ms": 133640,
+   "z": 14,
+   "box": {
+    "x": 0.5305,
+    "y": 0.219,
+    "width": 0.1399,
+    "height": 0.3007
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 125490,
+      "x": 0.5281,
+      "y": 0.2089,
+      "scale": 1.75,
+      "opacity": 0,
+      "rotation_deg": 76
+     },
+     {
+      "at_ms": 125610,
+      "opacity": 1
+     },
+     {
+      "at_ms": 125870,
+      "scale": 0.94,
+      "rotation_deg": 48.5692,
+      "easing": "ease-in"
+     },
+     {
+      "at_ms": 126040,
+      "scale": 1,
+      "easing": "ease-out"
+     },
+     {
+      "at_ms": 126050,
+      "x": 0.5241,
+      "y": 0.2049,
+      "rotation_deg": 49.405
+     },
+     {
+      "at_ms": 126150,
+      "x": 0.5238,
+      "y": 0.2046,
+      "rotation_deg": 49.6892
+     },
+     {
+      "at_ms": 126300,
+      "x": 0.5237,
+      "y": 0.2044,
+      "rotation_deg": 49.9146
+     }
+    ]
+   }
+  },
+  {
+   "id": "scallions-miso-5",
+   "kind": "image",
+   "src": "assets/layers/scallions.webp",
+   "title": "scallions (Spicy Miso)",
+   "start_ms": 125740,
+   "end_ms": 133640,
+   "z": 15,
+   "box": {
+    "x": 0.4396,
+    "y": 0.5686,
+    "width": 0.1289,
+    "height": 0.2226
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 125740,
+      "x": 0.4375,
+      "y": 0.5685,
+      "scale": 1.75,
+      "opacity": 0,
+      "rotation_deg": 28
+     },
+     {
+      "at_ms": 125860,
+      "opacity": 1
+     },
+     {
+      "at_ms": 126120,
+      "scale": 0.94,
+      "rotation_deg": -0.5088,
+      "easing": "ease-in"
+     },
+     {
+      "at_ms": 126290,
+      "scale": 1,
+      "easing": "ease-out"
+     },
+     {
+      "at_ms": 126300,
+      "x": 0.4377,
+      "y": 0.572,
+      "rotation_deg": -1.9632
+     },
+     {
+      "at_ms": 126350,
+      "x": 0.4377,
+      "y": 0.5727,
+      "rotation_deg": -2.2447
+     },
+     {
+      "at_ms": 126400,
+      "x": 0.4377,
+      "y": 0.5732,
+      "rotation_deg": -2.4617
+     },
+     {
+      "at_ms": 126450,
+      "x": 0.4377,
+      "y": 0.5736,
+      "rotation_deg": -2.6288
+     },
+     {
+      "at_ms": 126550,
+      "x": 0.4378,
+      "y": 0.5742,
+      "rotation_deg": -2.8569
+     },
+     {
+      "at_ms": 126700,
+      "x": 0.4378,
+      "y": 0.5746,
+      "rotation_deg": -3.0378
+     }
+    ]
+   }
+  },
+  {
+   "id": "steam-miso",
+   "kind": "image",
+   "src": "assets/steam.webp",
+   "title": "Rising steam",
+   "start_ms": 126640,
+   "end_ms": 131690,
+   "z": 40,
+   "blend": "screen",
+   "opacity": 0.5,
+   "fit": "cover",
+   "box": {
+    "x": 0.22,
+    "y": -0.08,
+    "width": 0.56,
+    "height": 0.9
+   },
+   "mask": {
+    "kind": "radial",
+    "cx": 0.5,
+    "cy": 0.55,
+    "inner": 0.15,
+    "outer": 0.62
+   },
+   "enter": {
+    "type": "fade",
+    "duration_ms": 1600
+   },
+   "exit": {
+    "type": "fade",
+    "duration_ms": 400
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 126640,
+      "y": -0.02,
+      "scale": 1
+     },
+     {
+      "at_ms": 132140,
+      "y": -0.14,
+      "scale": 1.12
+     }
+    ]
+   }
+  },
+  {
+   "id": "playground-miso",
+   "kind": "html",
+   "src": "views/playground/index.html",
+   "title": "Play with your food (Spicy Miso)",
+   "start_ms": 131640,
+   "end_ms": 133640,
+   "z": 60,
+   "space": "frame",
+   "interactive_on_pause": true,
+   "steps": [
+    {
+     "at_ms": 131640,
+     "step": "miso"
+    }
+   ],
+   "enter": {
+    "type": "fade",
+    "duration_ms": 200
+   }
+  },
+  {
+   "id": "finale-miso",
+   "kind": "image",
+   "src": "assets/finale.webp",
+   "title": "The lift",
+   "start_ms": 133640,
+   "end_ms": 148960,
+   "z": 70,
+   "space": "frame",
+   "fit": "cover",
+   "enter": {
+    "type": "fade",
+    "duration_ms": 900
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 133640,
+      "scale": 1.02
+     },
+     {
+      "at_ms": 143760,
+      "scale": 1.12,
+      "x": 0.02,
+      "easing": "ease-in-out"
+     },
+     {
+      "at_ms": 148960,
+      "scale": 1.14,
+      "x": 0.03
+     }
+    ]
+   }
+  },
+  {
+   "id": "steam-finale-miso",
+   "kind": "image",
+   "src": "assets/steam.webp",
+   "title": "Finale steam",
+   "start_ms": 134040,
+   "end_ms": 148960,
+   "z": 71,
+   "space": "frame",
+   "fit": "cover",
+   "blend": "screen",
+   "opacity": 0.4,
+   "box": {
+    "x": 0.25,
+    "y": 0,
+    "width": 1,
+    "height": 1
+   },
+   "enter": {
+    "type": "fade",
+    "duration_ms": 1500
+   },
+   "motion": {
+    "keyframes": [
+     {
+      "at_ms": 134040,
+      "y": 0.06
+     },
+     {
+      "at_ms": 148960,
+      "y": -0.12,
+      "scale": 1.15
+     }
+    ]
+   }
+  },
+  {
+   "id": "recipe-miso",
+   "kind": "html",
+   "src": "views/recipe/index.html",
+   "title": "Spicy Miso recipe card",
+   "start_ms": 143660,
+   "end_ms": 148960,
+   "z": 90,
+   "space": "frame",
+   "interactive_on_pause": true,
+   "steps": [
+    {
+     "at_ms": 143660,
+     "step": "miso"
+    }
+   ]
+  }
+ ],
+ "audio": [
+  {
+   "id": "sfx-whoosh-open-0",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-whoosh-open.m4a",
+   "start_ms": 0,
+   "end_ms": 2480,
+   "duration_ms": 2480,
+   "volume": 0.75
+  },
+  {
+   "id": "vo-open-1100",
+   "kind": "speech",
+   "src": "assets/audio/vo-open.m4a",
+   "start_ms": 1100,
+   "end_ms": 7400,
+   "duration_ms": 6300,
+   "volume": 1,
+   "speaker": "Chef",
+   "text": "Some bowls are cooked. This one is engineered. Welcome to the Impossible Kitchen."
+  },
+  {
+   "id": "sfx-bowl-set-10730",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-bowl-set.m4a",
+   "start_ms": 10730,
+   "end_ms": 12210,
+   "duration_ms": 1480,
+   "volume": 0.9
+  },
+  {
+   "id": "vo-bowl-11400",
+   "kind": "speech",
+   "src": "assets/audio/vo-bowl.m4a",
+   "start_ms": 11400,
+   "end_ms": 20800,
+   "duration_ms": 9400,
+   "volume": 1,
+   "speaker": "Chef",
+   "text": "It starts with an empty bowl, thrown by hand... and eighteen hours of patience."
+  },
+  {
+   "id": "vo-choice-21700",
+   "kind": "speech",
+   "src": "assets/audio/vo-choice.m4a",
+   "start_ms": 21700,
+   "end_ms": 24370,
+   "duration_ms": 2670,
+   "volume": 1,
+   "speaker": "Chef",
+   "text": "Now, your call. Which broth tonight?"
+  },
+  {
+   "id": "sfx-pour-25170",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-pour.m4a",
+   "start_ms": 25170,
+   "end_ms": 29170,
+   "duration_ms": 4000,
+   "volume": 0.85
+  },
+  {
+   "id": "vo-tonkotsu-25720",
+   "kind": "speech",
+   "src": "assets/audio/vo-tonkotsu.m4a",
+   "start_ms": 25720,
+   "end_ms": 31920,
+   "duration_ms": 11400,
+   "volume": 1,
+   "speaker": "Chef",
+   "text": "Tonkotsu. Pork bones, boiled hard until the broth turns to silk."
+  },
+  {
+   "id": "vo-noodles-32420",
+   "kind": "speech",
+   "src": "assets/audio/vo-noodles.m4a",
+   "start_ms": 32420,
+   "end_ms": 36820,
+   "duration_ms": 4400,
+   "volume": 1,
+   "speaker": "Chef",
+   "text": "Fresh noodles. Folded, never dumped."
+  },
+  {
+   "id": "sfx-noodles-34630",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-noodles.m4a",
+   "start_ms": 34630,
+   "end_ms": 36630,
+   "duration_ms": 2000,
+   "volume": 0.8
+  },
+  {
+   "id": "vo-tonkotsu-37370",
+   "kind": "speech",
+   "src": "assets/audio/vo-tonkotsu.m4a",
+   "start_ms": 37370,
+   "end_ms": 42570,
+   "duration_ms": 11400,
+   "trim_start_ms": 6200,
+   "volume": 1,
+   "speaker": "Chef",
+   "text": "Torched chashu, a jammy egg, and a slick of black garlic oil."
+  },
+  {
+   "id": "sfx-torch-37930",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-torch.m4a",
+   "start_ms": 37930,
+   "end_ms": 40930,
+   "duration_ms": 3000,
+   "volume": 0.5
+  },
+  {
+   "id": "sfx-plop-38370",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-plop.m4a",
+   "start_ms": 38370,
+   "end_ms": 39170,
+   "duration_ms": 800,
+   "volume": 0.55,
+   "pan": -0.377
+  },
+  {
+   "id": "sfx-plop-38570",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-plop.m4a",
+   "start_ms": 38570,
+   "end_ms": 39370,
+   "duration_ms": 800,
+   "volume": 0.675,
+   "pan": -0.1753
+  },
+  {
+   "id": "sfx-plop-40150",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-plop.m4a",
+   "start_ms": 40150,
+   "end_ms": 40950,
+   "duration_ms": 800,
+   "volume": 0.8,
+   "pan": 0.319
+  },
+  {
+   "id": "sfx-plop-40330",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-plop.m4a",
+   "start_ms": 40330,
+   "end_ms": 41130,
+   "duration_ms": 800,
+   "volume": 0.55,
+   "pan": 0.1891
+  },
+  {
+   "id": "sfx-sizzle-41780",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-sizzle.m4a",
+   "start_ms": 41780,
+   "end_ms": 43780,
+   "duration_ms": 2000,
+   "volume": 0.45
+  },
+  {
+   "id": "sfx-plop-42810",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-plop.m4a",
+   "start_ms": 42810,
+   "end_ms": 43610,
+   "duration_ms": 800,
+   "volume": 0.675,
+   "pan": 0.1669
+  },
+  {
+   "id": "sfx-plop-43110",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-plop.m4a",
+   "start_ms": 43110,
+   "end_ms": 43910,
+   "duration_ms": 800,
+   "volume": 0.8,
+   "pan": -0.179
+  },
+  {
+   "id": "sfx-plop-43360",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-plop.m4a",
+   "start_ms": 43360,
+   "end_ms": 44160,
+   "duration_ms": 800,
+   "volume": 0.55,
+   "pan": 0.0524
+  },
+  {
+   "id": "sfx-steam-air-43900",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-steam-air.m4a",
+   "start_ms": 43900,
+   "end_ms": 48900,
+   "duration_ms": 5000,
+   "volume": 0.35,
+   "fade_in_ms": 800,
+   "fade_out_ms": 1200
+  },
+  {
+   "id": "vo-play-44300",
+   "kind": "speech",
+   "src": "assets/audio/vo-play.m4a",
+   "start_ms": 44300,
+   "end_ms": 49100,
+   "duration_ms": 4800,
+   "volume": 1,
+   "speaker": "Chef",
+   "text": "Go on. Play with your food. Nobody's watching."
+  },
+  {
+   "id": "sfx-chopsticks-51400",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-chopsticks.m4a",
+   "start_ms": 51400,
+   "end_ms": 52400,
+   "duration_ms": 1000,
+   "volume": 0.8
+  },
+  {
+   "id": "vo-finale-52000",
+   "kind": "speech",
+   "src": "assets/audio/vo-finale.m4a",
+   "start_ms": 52000,
+   "end_ms": 60000,
+   "duration_ms": 8000,
+   "volume": 1,
+   "speaker": "Chef",
+   "text": "Lift. Slurp. Loudly. In this kitchen, that's a compliment. Itadakimasu."
+  },
+  {
+   "id": "sfx-slurp-53640",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-slurp.m4a",
+   "start_ms": 53640,
+   "end_ms": 56120,
+   "duration_ms": 2480,
+   "volume": 0.75
+  },
+  {
+   "id": "sfx-pour-66370",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-pour.m4a",
+   "start_ms": 66370,
+   "end_ms": 70370,
+   "duration_ms": 4000,
+   "volume": 0.85
+  },
+  {
+   "id": "vo-shio-66920",
+   "kind": "speech",
+   "src": "assets/audio/vo-shio.m4a",
+   "start_ms": 66920,
+   "end_ms": 74670,
+   "duration_ms": 12200,
+   "volume": 1,
+   "speaker": "Chef",
+   "text": "Yuzu shio. Crystal-clear chicken broth, sea salt, a whisper of citrus."
+  },
+  {
+   "id": "vo-noodles-75170",
+   "kind": "speech",
+   "src": "assets/audio/vo-noodles.m4a",
+   "start_ms": 75170,
+   "end_ms": 79570,
+   "duration_ms": 4400,
+   "volume": 1,
+   "speaker": "Chef",
+   "text": "Fresh noodles. Folded, never dumped."
+  },
+  {
+   "id": "sfx-noodles-77380",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-noodles.m4a",
+   "start_ms": 77380,
+   "end_ms": 79380,
+   "duration_ms": 2000,
+   "volume": 0.8
+  },
+  {
+   "id": "vo-shio-80120",
+   "kind": "speech",
+   "src": "assets/audio/vo-shio.m4a",
+   "start_ms": 80120,
+   "end_ms": 84570,
+   "duration_ms": 12200,
+   "trim_start_ms": 7750,
+   "volume": 1,
+   "speaker": "Chef",
+   "text": "Rosy chicken, bamboo, and one sheet of nori."
+  },
+  {
+   "id": "sfx-plop-81230",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-plop.m4a",
+   "start_ms": 81230,
+   "end_ms": 82030,
+   "duration_ms": 800,
+   "volume": 0.675,
+   "pan": 0.0499
+  },
+  {
+   "id": "sfx-plop-81970",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-plop.m4a",
+   "start_ms": 81970,
+   "end_ms": 82770,
+   "duration_ms": 800,
+   "volume": 0.8,
+   "pan": 0.4074
+  },
+  {
+   "id": "sfx-plop-84110",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-plop.m4a",
+   "start_ms": 84110,
+   "end_ms": 84910,
+   "duration_ms": 800,
+   "volume": 0.55,
+   "pan": -0.3348
+  },
+  {
+   "id": "sfx-plop-84760",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-plop.m4a",
+   "start_ms": 84760,
+   "end_ms": 85560,
+   "duration_ms": 800,
+   "volume": 0.55,
+   "pan": 0.011
+  },
+  {
+   "id": "sfx-plop-85010",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-plop.m4a",
+   "start_ms": 85010,
+   "end_ms": 85810,
+   "duration_ms": 800,
+   "volume": 0.675,
+   "pan": 0.2185
+  },
+  {
+   "id": "sfx-plop-85260",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-plop.m4a",
+   "start_ms": 85260,
+   "end_ms": 86060,
+   "duration_ms": 800,
+   "volume": 0.8,
+   "pan": -0.198
+  },
+  {
+   "id": "sfx-steam-air-85800",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-steam-air.m4a",
+   "start_ms": 85800,
+   "end_ms": 90800,
+   "duration_ms": 5000,
+   "volume": 0.35,
+   "fade_in_ms": 800,
+   "fade_out_ms": 1200
+  },
+  {
+   "id": "vo-play-86200",
+   "kind": "speech",
+   "src": "assets/audio/vo-play.m4a",
+   "start_ms": 86200,
+   "end_ms": 91000,
+   "duration_ms": 4800,
+   "volume": 1,
+   "speaker": "Chef",
+   "text": "Go on. Play with your food. Nobody's watching."
+  },
+  {
+   "id": "sfx-chopsticks-93300",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-chopsticks.m4a",
+   "start_ms": 93300,
+   "end_ms": 94300,
+   "duration_ms": 1000,
+   "volume": 0.8
+  },
+  {
+   "id": "vo-finale-93900",
+   "kind": "speech",
+   "src": "assets/audio/vo-finale.m4a",
+   "start_ms": 93900,
+   "end_ms": 101900,
+   "duration_ms": 8000,
+   "volume": 1,
+   "speaker": "Chef",
+   "text": "Lift. Slurp. Loudly. In this kitchen, that's a compliment. Itadakimasu."
+  },
+  {
+   "id": "sfx-slurp-95540",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-slurp.m4a",
+   "start_ms": 95540,
+   "end_ms": 98020,
+   "duration_ms": 2480,
+   "volume": 0.75
+  },
+  {
+   "id": "sfx-pour-108270",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-pour.m4a",
+   "start_ms": 108270,
+   "end_ms": 112270,
+   "duration_ms": 4000,
+   "volume": 0.85
+  },
+  {
+   "id": "vo-miso-108820",
+   "kind": "speech",
+   "src": "assets/audio/vo-miso.m4a",
+   "start_ms": 108820,
+   "end_ms": 113810,
+   "duration_ms": 10800,
+   "volume": 1,
+   "speaker": "Chef",
+   "text": "Spicy miso. Deep, smoky, a little dangerous."
+  },
+  {
+   "id": "vo-noodles-114310",
+   "kind": "speech",
+   "src": "assets/audio/vo-noodles.m4a",
+   "start_ms": 114310,
+   "end_ms": 118710,
+   "duration_ms": 4400,
+   "volume": 1,
+   "speaker": "Chef",
+   "text": "Fresh noodles. Folded, never dumped."
+  },
+  {
+   "id": "sfx-noodles-116520",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-noodles.m4a",
+   "start_ms": 116520,
+   "end_ms": 118520,
+   "duration_ms": 2000,
+   "volume": 0.8
+  },
+  {
+   "id": "vo-miso-119260",
+   "kind": "speech",
+   "src": "assets/audio/vo-miso.m4a",
+   "start_ms": 119260,
+   "end_ms": 125070,
+   "duration_ms": 10800,
+   "trim_start_ms": 4990,
+   "volume": 1,
+   "speaker": "Chef",
+   "text": "Chili pork, sweet corn, chili crisp, and butter melting into all of it."
+  },
+  {
+   "id": "sfx-plop-120110",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-plop.m4a",
+   "start_ms": 120110,
+   "end_ms": 120910,
+   "duration_ms": 800,
+   "volume": 0.55,
+   "pan": -0.1246
+  },
+  {
+   "id": "sfx-plop-121370",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-plop.m4a",
+   "start_ms": 121370,
+   "end_ms": 122170,
+   "duration_ms": 800,
+   "volume": 0.675,
+   "pan": 0.282
+  },
+  {
+   "id": "sfx-sizzle-122630",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-sizzle.m4a",
+   "start_ms": 122630,
+   "end_ms": 124630,
+   "duration_ms": 2000,
+   "volume": 0.45
+  },
+  {
+   "id": "sfx-plop-122790",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-plop.m4a",
+   "start_ms": 122790,
+   "end_ms": 123590,
+   "duration_ms": 800,
+   "volume": 0.8,
+   "pan": -0.2636
+  },
+  {
+   "id": "sfx-sizzle-123430",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-sizzle.m4a",
+   "start_ms": 123430,
+   "end_ms": 125430,
+   "duration_ms": 2000,
+   "volume": 0.35
+  },
+  {
+   "id": "sfx-plop-123590",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-plop.m4a",
+   "start_ms": 123590,
+   "end_ms": 124390,
+   "duration_ms": 800,
+   "volume": 0.55,
+   "pan": 0.1853
+  },
+  {
+   "id": "sfx-plop-125850",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-plop.m4a",
+   "start_ms": 125850,
+   "end_ms": 126650,
+   "duration_ms": 800,
+   "volume": 0.675,
+   "pan": 0.2804
+  },
+  {
+   "id": "sfx-plop-126100",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-plop.m4a",
+   "start_ms": 126100,
+   "end_ms": 126900,
+   "duration_ms": 800,
+   "volume": 0.8,
+   "pan": 0.0068
+  },
+  {
+   "id": "sfx-steam-air-126640",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-steam-air.m4a",
+   "start_ms": 126640,
+   "end_ms": 131640,
+   "duration_ms": 5000,
+   "volume": 0.35,
+   "fade_in_ms": 800,
+   "fade_out_ms": 1200
+  },
+  {
+   "id": "vo-play-127040",
+   "kind": "speech",
+   "src": "assets/audio/vo-play.m4a",
+   "start_ms": 127040,
+   "end_ms": 131840,
+   "duration_ms": 4800,
+   "volume": 1,
+   "speaker": "Chef",
+   "text": "Go on. Play with your food. Nobody's watching."
+  },
+  {
+   "id": "sfx-chopsticks-134140",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-chopsticks.m4a",
+   "start_ms": 134140,
+   "end_ms": 135140,
+   "duration_ms": 1000,
+   "volume": 0.8
+  },
+  {
+   "id": "vo-finale-134740",
+   "kind": "speech",
+   "src": "assets/audio/vo-finale.m4a",
+   "start_ms": 134740,
+   "end_ms": 142740,
+   "duration_ms": 8000,
+   "volume": 1,
+   "speaker": "Chef",
+   "text": "Lift. Slurp. Loudly. In this kitchen, that's a compliment. Itadakimasu."
+  },
+  {
+   "id": "sfx-slurp-136380",
+   "kind": "sfx",
+   "src": "assets/audio/sfx-slurp.m4a",
+   "start_ms": 136380,
+   "end_ms": 138860,
+   "duration_ms": 2480,
+   "volume": 0.75
+  }
+ ],
+ "soundtrack": {
+  "src": "assets/audio/score.m4a",
+  "duration_ms": 174800,
+  "volume": 0.42,
+  "fade_in_ms": 2500,
+  "fade_out_ms": 3000,
+  "ducking": {
+   "gain": 0.38,
+   "attack_ms": 220,
+   "release_ms": 650
+  }
+ },
+ "camera": [
+  {
+   "id": "bowl-push",
+   "start_ms": 10800,
+   "end_ms": 21400,
+   "transition_ms": 5200,
+   "target": {
+    "box": {
+     "x": 0.25,
+     "y": 0.1,
+     "width": 0.5,
+     "height": 0.86
+    }
+   },
+   "easing": "ease-in-out"
+  },
+  {
+   "id": "bowl-release",
+   "start_ms": 21400,
+   "end_ms": 148960,
+   "transition_ms": 1400,
+   "target": {
+    "box": {
+     "x": 0,
+     "y": 0,
+     "width": 1,
+     "height": 1
+    }
+   },
+   "easing": "ease-in-out"
+  }
+ ],
+ "captions": [
+  {
+   "lang": "en",
+   "label": "English",
+   "default": true,
+   "cues": [
+    {
+     "index": 1,
+     "start_ms": 1100,
+     "end_ms": 2730,
+     "text": "Some bowls are cooked."
+    },
+    {
+     "index": 2,
+     "start_ms": 3040,
+     "end_ms": 4890,
+     "text": "This one is engineered."
+    },
+    {
+     "index": 3,
+     "start_ms": 5700,
+     "end_ms": 7430,
+     "text": "Welcome to the Impossible Kitchen."
+    },
+    {
+     "index": 4,
+     "start_ms": 11400,
+     "end_ms": 17740,
+     "text": "It starts with an empty bowl, thrown by hand..."
+    },
+    {
+     "index": 5,
+     "start_ms": 17740,
+     "end_ms": 20730,
+     "text": "and eighteen hours of patience."
+    },
+    {
+     "index": 6,
+     "start_ms": 21700,
+     "end_ms": 23070,
+     "text": "Now, your call."
+    },
+    {
+     "index": 7,
+     "start_ms": 23520,
+     "end_ms": 24530,
+     "text": "Which broth tonight?"
+    },
+    {
+     "index": 8,
+     "start_ms": 25720,
+     "end_ms": 27110,
+     "text": "Tonkotsu."
+    },
+    {
+     "index": 9,
+     "start_ms": 27460,
+     "end_ms": 31670,
+     "text": "Pork bones, boiled hard until the broth turns to silk."
+    },
+    {
+     "index": 10,
+     "start_ms": 32420,
+     "end_ms": 34070,
+     "text": "Fresh noodles."
+    },
+    {
+     "index": 11,
+     "start_ms": 34680,
+     "end_ms": 36730,
+     "text": "Folded, never dumped."
+    },
+    {
+     "index": 12,
+     "start_ms": 37870,
+     "end_ms": 42620,
+     "text": "Torched chashu, a jammy egg, and a slick of black garlic oil."
+    },
+    {
+     "index": 13,
+     "start_ms": 44300,
+     "end_ms": 46170,
+     "text": "Go on."
+    },
+    {
+     "index": 14,
+     "start_ms": 46640,
+     "end_ms": 47810,
+     "text": "Play with your food."
+    },
+    {
+     "index": 15,
+     "start_ms": 48140,
+     "end_ms": 49110,
+     "text": "Nobody's watching."
+    },
+    {
+     "index": 16,
+     "start_ms": 52000,
+     "end_ms": 52910,
+     "text": "Lift."
+    },
+    {
+     "index": 17,
+     "start_ms": 53580,
+     "end_ms": 54670,
+     "text": "Slurp."
+    },
+    {
+     "index": 18,
+     "start_ms": 54880,
+     "end_ms": 55790,
+     "text": "Loudly."
+    },
+    {
+     "index": 19,
+     "start_ms": 56420,
+     "end_ms": 58350,
+     "text": "In this kitchen, that's a compliment."
+    },
+    {
+     "index": 20,
+     "start_ms": 59120,
+     "end_ms": 60070,
+     "text": "Itadakimasu."
+    },
+    {
+     "index": 21,
+     "start_ms": 66920,
+     "end_ms": 68490,
+     "text": "Yuzu shio."
+    },
+    {
+     "index": 22,
+     "start_ms": 69380,
+     "end_ms": 74430,
+     "text": "Crystal-clear chicken broth, sea salt, a whisper of citrus."
+    },
+    {
+     "index": 23,
+     "start_ms": 75170,
+     "end_ms": 76820,
+     "text": "Fresh noodles."
+    },
+    {
+     "index": 24,
+     "start_ms": 77430,
+     "end_ms": 79480,
+     "text": "Folded, never dumped."
+    },
+    {
+     "index": 25,
+     "start_ms": 80610,
+     "end_ms": 84580,
+     "text": "Rosy chicken, bamboo, and one sheet of nori."
+    },
+    {
+     "index": 26,
+     "start_ms": 86200,
+     "end_ms": 88070,
+     "text": "Go on."
+    },
+    {
+     "index": 27,
+     "start_ms": 88540,
+     "end_ms": 89710,
+     "text": "Play with your food."
+    },
+    {
+     "index": 28,
+     "start_ms": 90040,
+     "end_ms": 91010,
+     "text": "Nobody's watching."
+    },
+    {
+     "index": 29,
+     "start_ms": 93900,
+     "end_ms": 94810,
+     "text": "Lift."
+    },
+    {
+     "index": 30,
+     "start_ms": 95480,
+     "end_ms": 96570,
+     "text": "Slurp."
+    },
+    {
+     "index": 31,
+     "start_ms": 96780,
+     "end_ms": 97690,
+     "text": "Loudly."
+    },
+    {
+     "index": 32,
+     "start_ms": 98320,
+     "end_ms": 100250,
+     "text": "In this kitchen, that's a compliment."
+    },
+    {
+     "index": 33,
+     "start_ms": 101020,
+     "end_ms": 101970,
+     "text": "Itadakimasu."
+    },
+    {
+     "index": 34,
+     "start_ms": 108820,
+     "end_ms": 110830,
+     "text": "Spicy miso."
+    },
+    {
+     "index": 35,
+     "start_ms": 110840,
+     "end_ms": 113630,
+     "text": "Deep, smoky, a little dangerous."
+    },
+    {
+     "index": 36,
+     "start_ms": 114310,
+     "end_ms": 115960,
+     "text": "Fresh noodles."
+    },
+    {
+     "index": 37,
+     "start_ms": 116570,
+     "end_ms": 118620,
+     "text": "Folded, never dumped."
+    },
+    {
+     "index": 38,
+     "start_ms": 119690,
+     "end_ms": 125240,
+     "text": "Chili pork, sweet corn, chili crisp, and butter melting into all of it."
+    },
+    {
+     "index": 39,
+     "start_ms": 127040,
+     "end_ms": 128910,
+     "text": "Go on."
+    },
+    {
+     "index": 40,
+     "start_ms": 129380,
+     "end_ms": 130550,
+     "text": "Play with your food."
+    },
+    {
+     "index": 41,
+     "start_ms": 130880,
+     "end_ms": 131850,
+     "text": "Nobody's watching."
+    },
+    {
+     "index": 42,
+     "start_ms": 134740,
+     "end_ms": 135650,
+     "text": "Lift."
+    },
+    {
+     "index": 43,
+     "start_ms": 136320,
+     "end_ms": 137410,
+     "text": "Slurp."
+    },
+    {
+     "index": 44,
+     "start_ms": 137620,
+     "end_ms": 138530,
+     "text": "Loudly."
+    },
+    {
+     "index": 45,
+     "start_ms": 139160,
+     "end_ms": 141090,
+     "text": "In this kitchen, that's a compliment."
+    },
+    {
+     "index": 46,
+     "start_ms": 141860,
+     "end_ms": 142810,
+     "text": "Itadakimasu."
+    }
+   ]
+  }
+ ],
+ "chapters": [
+  {
+   "id": "open",
+   "title": "Cold open",
+   "start_ms": 0,
+   "end_ms": 9500,
+   "thumbnail": "assets/thumbs/open.webp",
+   "index": 1,
+   "transcript": [
+    {
+     "id": "open-1",
+     "start_ms": 1100,
+     "end_ms": 2480,
+     "speaker": "Chef",
+     "text": "Some bowls are cooked.",
+     "words": [
+      {
+       "text": "Some",
+       "start_ms": 1100,
+       "end_ms": 1380
+      },
+      {
+       "text": "bowls",
+       "start_ms": 1380,
+       "end_ms": 1820
+      },
+      {
+       "text": "are",
+       "start_ms": 1820,
+       "end_ms": 2100
+      },
+      {
+       "text": "cooked.",
+       "start_ms": 2100,
+       "end_ms": 2480
+      }
+     ]
+    },
+    {
+     "id": "open-2",
+     "start_ms": 3040,
+     "end_ms": 4640,
+     "speaker": "Chef",
+     "text": "This one is engineered.",
+     "words": [
+      {
+       "text": "This",
+       "start_ms": 3040,
+       "end_ms": 3320
+      },
+      {
+       "text": "one",
+       "start_ms": 3320,
+       "end_ms": 3600
+      },
+      {
+       "text": "is",
+       "start_ms": 3600,
+       "end_ms": 3960
+      },
+      {
+       "text": "engineered.",
+       "start_ms": 3960,
+       "end_ms": 4640
+      }
+     ]
+    },
+    {
+     "id": "open-3",
+     "start_ms": 5700,
+     "end_ms": 7180,
+     "speaker": "Chef",
+     "text": "Welcome to the Impossible Kitchen.",
+     "words": [
+      {
+       "text": "Welcome",
+       "start_ms": 5700,
+       "end_ms": 5920
+      },
+      {
+       "text": "to",
+       "start_ms": 5920,
+       "end_ms": 6220
+      },
+      {
+       "text": "the",
+       "start_ms": 6220,
+       "end_ms": 6380
+      },
+      {
+       "text": "Impossible",
+       "start_ms": 6380,
+       "end_ms": 6840
+      },
+      {
+       "text": "Kitchen.",
+       "start_ms": 6840,
+       "end_ms": 7180
+      }
+     ]
+    }
+   ],
+   "snippets": [],
+   "links": []
+  },
+  {
+   "id": "bowl",
+   "title": "The bowl",
+   "start_ms": 9500,
+   "end_ms": 21500,
+   "thumbnail": "assets/thumbs/bowl.webp",
+   "index": 2,
+   "transcript": [
+    {
+     "id": "bowl-1",
+     "start_ms": 11400,
+     "end_ms": 17740,
+     "speaker": "Chef",
+     "text": "It starts with an empty bowl, thrown by hand...",
+     "words": [
+      {
+       "text": "It",
+       "start_ms": 11400,
+       "end_ms": 12640
+      },
+      {
+       "text": "starts",
+       "start_ms": 12640,
+       "end_ms": 13720
+      },
+      {
+       "text": "with",
+       "start_ms": 13720,
+       "end_ms": 14160
+      },
+      {
+       "text": "an",
+       "start_ms": 14160,
+       "end_ms": 14360
+      },
+      {
+       "text": "empty",
+       "start_ms": 14360,
+       "end_ms": 14620
+      },
+      {
+       "text": "bowl,",
+       "start_ms": 14620,
+       "end_ms": 15040
+      },
+      {
+       "text": "thrown",
+       "start_ms": 15760,
+       "end_ms": 16020
+      },
+      {
+       "text": "by",
+       "start_ms": 16020,
+       "end_ms": 16240
+      },
+      {
+       "text": "hand...",
+       "start_ms": 16240,
+       "end_ms": 17740
+      }
+     ]
+    },
+    {
+     "id": "bowl-2",
+     "start_ms": 17740,
+     "end_ms": 20480,
+     "speaker": "Chef",
+     "text": "and eighteen hours of patience.",
+     "words": [
+      {
+       "text": "and",
+       "start_ms": 17740,
+       "end_ms": 17741
+      },
+      {
+       "text": "eighteen",
+       "start_ms": 17740,
+       "end_ms": 18380
+      },
+      {
+       "text": "hours",
+       "start_ms": 18380,
+       "end_ms": 19140
+      },
+      {
+       "text": "of",
+       "start_ms": 19140,
+       "end_ms": 19840
+      },
+      {
+       "text": "patience.",
+       "start_ms": 19840,
+       "end_ms": 20480
+      }
+     ]
+    }
+   ],
+   "snippets": [],
+   "links": []
+  },
+  {
+   "id": "choose",
+   "title": "Choose your broth",
+   "start_ms": 21500,
+   "end_ms": 25020,
+   "thumbnail": "assets/thumbs/bowl.webp",
+   "index": 3,
+   "transcript": [
+    {
+     "id": "choose-1",
+     "start_ms": 21700,
+     "end_ms": 22820,
+     "speaker": "Chef",
+     "text": "Now, your call.",
+     "words": [
+      {
+       "text": "Now,",
+       "start_ms": 21700,
+       "end_ms": 22000
+      },
+      {
+       "text": "your",
+       "start_ms": 22440,
+       "end_ms": 22480
+      },
+      {
+       "text": "call.",
+       "start_ms": 22480,
+       "end_ms": 22820
+      }
+     ]
+    },
+    {
+     "id": "choose-2",
+     "start_ms": 23520,
+     "end_ms": 24280,
+     "speaker": "Chef",
+     "text": "Which broth tonight?",
+     "words": [
+      {
+       "text": "Which",
+       "start_ms": 23520,
+       "end_ms": 23640
+      },
+      {
+       "text": "broth",
+       "start_ms": 23640,
+       "end_ms": 23940
+      },
+      {
+       "text": "tonight?",
+       "start_ms": 23940,
+       "end_ms": 24280
+      }
+     ]
+    }
+   ],
+   "snippets": [],
+   "links": []
+  },
+  {
+   "id": "tonkotsu",
+   "title": "Tonkotsu",
+   "start_ms": 25020,
+   "end_ms": 49700,
+   "thumbnail": "assets/thumbs/tonkotsu.webp",
+   "index": 4,
+   "transcript": [
+    {
+     "id": "tonkotsu-1",
+     "start_ms": 25720,
+     "end_ms": 26860,
+     "speaker": "Chef",
+     "text": "Tonkotsu.",
+     "words": [
+      {
+       "text": "Tonkotsu.",
+       "start_ms": 25720,
+       "end_ms": 26860
+      }
+     ]
+    },
+    {
+     "id": "tonkotsu-2",
+     "start_ms": 27460,
+     "end_ms": 31420,
+     "speaker": "Chef",
+     "text": "Pork bones, boiled hard until the broth turns to silk.",
+     "words": [
+      {
+       "text": "Pork",
+       "start_ms": 27460,
+       "end_ms": 27760
+      },
+      {
+       "text": "bones,",
+       "start_ms": 27760,
+       "end_ms": 28360
+      },
+      {
+       "text": "boiled",
+       "start_ms": 28740,
+       "end_ms": 28940
+      },
+      {
+       "text": "hard",
+       "start_ms": 28940,
+       "end_ms": 29580
+      },
+      {
+       "text": "until",
+       "start_ms": 29580,
+       "end_ms": 29900
+      },
+      {
+       "text": "the",
+       "start_ms": 29900,
+       "end_ms": 30080
+      },
+      {
+       "text": "broth",
+       "start_ms": 30080,
+       "end_ms": 30340
+      },
+      {
+       "text": "turns",
+       "start_ms": 30340,
+       "end_ms": 30720
+      },
+      {
+       "text": "to",
+       "start_ms": 30720,
+       "end_ms": 30980
+      },
+      {
+       "text": "silk.",
+       "start_ms": 30980,
+       "end_ms": 31420
+      }
+     ]
+    },
+    {
+     "id": "tonkotsu-3",
+     "start_ms": 32420,
+     "end_ms": 33820,
+     "speaker": "Chef",
+     "text": "Fresh noodles.",
+     "words": [
+      {
+       "text": "Fresh",
+       "start_ms": 32420,
+       "end_ms": 33000
+      },
+      {
+       "text": "noodles.",
+       "start_ms": 33000,
+       "end_ms": 33820
+      }
+     ]
+    },
+    {
+     "id": "tonkotsu-4",
+     "start_ms": 34680,
+     "end_ms": 36480,
+     "speaker": "Chef",
+     "text": "Folded, never dumped.",
+     "words": [
+      {
+       "text": "Folded,",
+       "start_ms": 34680,
+       "end_ms": 35120
+      },
+      {
+       "text": "never",
+       "start_ms": 35620,
+       "end_ms": 36100
+      },
+      {
+       "text": "dumped.",
+       "start_ms": 36100,
+       "end_ms": 36480
+      }
+     ]
+    },
+    {
+     "id": "tonkotsu-5",
+     "start_ms": 37870,
+     "end_ms": 42370,
+     "speaker": "Chef",
+     "text": "Torched chashu, a jammy egg, and a slick of black garlic oil.",
+     "words": [
+      {
+       "text": "Torched",
+       "start_ms": 37870,
+       "end_ms": 38150
+      },
+      {
+       "text": "chashu,",
+       "start_ms": 38150,
+       "end_ms": 38870
+      },
+      {
+       "text": "a",
+       "start_ms": 39290,
+       "end_ms": 39350
+      },
+      {
+       "text": "jammy",
+       "start_ms": 39350,
+       "end_ms": 39930
+      },
+      {
+       "text": "egg,",
+       "start_ms": 39930,
+       "end_ms": 40170
+      },
+      {
+       "text": "and",
+       "start_ms": 40650,
+       "end_ms": 40690
+      },
+      {
+       "text": "a",
+       "start_ms": 40690,
+       "end_ms": 40810
+      },
+      {
+       "text": "slick",
+       "start_ms": 40810,
+       "end_ms": 41130
+      },
+      {
+       "text": "of",
+       "start_ms": 41130,
+       "end_ms": 41370
+      },
+      {
+       "text": "black",
+       "start_ms": 41370,
+       "end_ms": 41690
+      },
+      {
+       "text": "garlic",
+       "start_ms": 41690,
+       "end_ms": 42050
+      },
+      {
+       "text": "oil.",
+       "start_ms": 42050,
+       "end_ms": 42370
+      }
+     ]
+    },
+    {
+     "id": "tonkotsu-6",
+     "start_ms": 44300,
+     "end_ms": 45920,
+     "speaker": "Chef",
+     "text": "Go on.",
+     "words": [
+      {
+       "text": "Go",
+       "start_ms": 44300,
+       "end_ms": 45460
+      },
+      {
+       "text": "on.",
+       "start_ms": 45460,
+       "end_ms": 45920
+      }
+     ]
+    },
+    {
+     "id": "tonkotsu-7",
+     "start_ms": 46640,
+     "end_ms": 47560,
+     "speaker": "Chef",
+     "text": "Play with your food.",
+     "words": [
+      {
+       "text": "Play",
+       "start_ms": 46640,
+       "end_ms": 46780
+      },
+      {
+       "text": "with",
+       "start_ms": 46780,
+       "end_ms": 47020
+      },
+      {
+       "text": "your",
+       "start_ms": 47020,
+       "end_ms": 47160
+      },
+      {
+       "text": "food.",
+       "start_ms": 47160,
+       "end_ms": 47560
+      }
+     ]
+    },
+    {
+     "id": "tonkotsu-8",
+     "start_ms": 48140,
+     "end_ms": 48860,
+     "speaker": "Chef",
+     "text": "Nobody's watching.",
+     "words": [
+      {
+       "text": "Nobody's",
+       "start_ms": 48140,
+       "end_ms": 48580
+      },
+      {
+       "text": "watching.",
+       "start_ms": 48580,
+       "end_ms": 48860
+      }
+     ]
+    }
+   ],
+   "snippets": [
+    {
+     "kind": "code",
+     "label": "Tonkotsu recipe card",
+     "language": "yaml",
+     "code": "# Tonkotsu — serves 4\nbroth:    2 kg pork trotters & neck bones, 18 h hard boil\ntare:     60 ml shoyu tare per bowl\nnoodles:  150 g thin straight, 55 s\ntoppings: chashu ×2, ajitama ½ ×2, nori, scallion, naruto\nfinish:   1 tsp mayu (black garlic oil)"
+    }
+   ],
+   "links": []
+  },
+  {
+   "id": "tonkotsu-next",
+   "title": "Another bowl?",
+   "start_ms": 49700,
+   "end_ms": 50900,
+   "thumbnail": "assets/thumbs/tonkotsu.webp",
+   "index": 5,
+   "transcript": [],
+   "snippets": [],
+   "links": []
+  },
+  {
+   "id": "finale-tonkotsu",
+   "title": "Itadakimasu — Tonkotsu",
+   "start_ms": 50900,
+   "end_ms": 66220,
+   "thumbnail": "assets/thumbs/finale.webp",
+   "index": 6,
+   "transcript": [
+    {
+     "id": "finale-tonkotsu-1",
+     "start_ms": 52000,
+     "end_ms": 52660,
+     "speaker": "Chef",
+     "text": "Lift.",
+     "words": [
+      {
+       "text": "Lift.",
+       "start_ms": 52000,
+       "end_ms": 52660
+      }
+     ]
+    },
+    {
+     "id": "finale-tonkotsu-2",
+     "start_ms": 53580,
+     "end_ms": 54420,
+     "speaker": "Chef",
+     "text": "Slurp.",
+     "words": [
+      {
+       "text": "Slurp.",
+       "start_ms": 53580,
+       "end_ms": 54420
+      }
+     ]
+    },
+    {
+     "id": "finale-tonkotsu-3",
+     "start_ms": 54880,
+     "end_ms": 55540,
+     "speaker": "Chef",
+     "text": "Loudly.",
+     "words": [
+      {
+       "text": "Loudly.",
+       "start_ms": 54880,
+       "end_ms": 55540
+      }
+     ]
+    },
+    {
+     "id": "finale-tonkotsu-4",
+     "start_ms": 56420,
+     "end_ms": 58100,
+     "speaker": "Chef",
+     "text": "In this kitchen, that's a compliment.",
+     "words": [
+      {
+       "text": "In",
+       "start_ms": 56420,
+       "end_ms": 56500
+      },
+      {
+       "text": "this",
+       "start_ms": 56500,
+       "end_ms": 56700
+      },
+      {
+       "text": "kitchen,",
+       "start_ms": 56700,
+       "end_ms": 56980
+      },
+      {
+       "text": "that's",
+       "start_ms": 57360,
+       "end_ms": 57560
+      },
+      {
+       "text": "a",
+       "start_ms": 57560,
+       "end_ms": 57720
+      },
+      {
+       "text": "compliment.",
+       "start_ms": 57720,
+       "end_ms": 58100
+      }
+     ]
+    },
+    {
+     "id": "finale-tonkotsu-5",
+     "start_ms": 59120,
+     "end_ms": 59820,
+     "speaker": "Chef",
+     "text": "Itadakimasu.",
+     "words": [
+      {
+       "text": "Itadakimasu.",
+       "start_ms": 59120,
+       "end_ms": 59820
+      }
+     ]
+    }
+   ],
+   "snippets": [],
+   "links": [
+    {
+     "label": "WebVideo 1.0 specification",
+     "url": "https://webvideo.dev/spec"
+    },
+    {
+     "label": "HTML views & bridge",
+     "url": "https://webvideo.dev/html-views"
+    }
+   ]
+  },
+  {
+   "id": "shio",
+   "title": "Yuzu Shio",
+   "start_ms": 66220,
+   "end_ms": 91600,
+   "thumbnail": "assets/thumbs/shio.webp",
+   "index": 7,
+   "transcript": [
+    {
+     "id": "shio-1",
+     "start_ms": 66920,
+     "end_ms": 68240,
+     "speaker": "Chef",
+     "text": "Yuzu shio.",
+     "words": [
+      {
+       "text": "Yuzu",
+       "start_ms": 66920,
+       "end_ms": 67700
+      },
+      {
+       "text": "shio.",
+       "start_ms": 67700,
+       "end_ms": 68240
+      }
+     ]
+    },
+    {
+     "id": "shio-2",
+     "start_ms": 69380,
+     "end_ms": 74180,
+     "speaker": "Chef",
+     "text": "Crystal-clear chicken broth, sea salt, a whisper of citrus.",
+     "words": [
+      {
+       "text": "Crystal-clear",
+       "start_ms": 69380,
+       "end_ms": 70000
+      },
+      {
+       "text": "chicken",
+       "start_ms": 70000,
+       "end_ms": 70480
+      },
+      {
+       "text": "broth,",
+       "start_ms": 70480,
+       "end_ms": 71080
+      },
+      {
+       "text": "sea",
+       "start_ms": 71920,
+       "end_ms": 72020
+      },
+      {
+       "text": "salt,",
+       "start_ms": 72020,
+       "end_ms": 72520
+      },
+      {
+       "text": "a",
+       "start_ms": 73240,
+       "end_ms": 73241
+      },
+      {
+       "text": "whisper",
+       "start_ms": 73240,
+       "end_ms": 73500
+      },
+      {
+       "text": "of",
+       "start_ms": 73500,
+       "end_ms": 73760
+      },
+      {
+       "text": "citrus.",
+       "start_ms": 73760,
+       "end_ms": 74180
+      }
+     ]
+    },
+    {
+     "id": "shio-3",
+     "start_ms": 75170,
+     "end_ms": 76570,
+     "speaker": "Chef",
+     "text": "Fresh noodles.",
+     "words": [
+      {
+       "text": "Fresh",
+       "start_ms": 75170,
+       "end_ms": 75750
+      },
+      {
+       "text": "noodles.",
+       "start_ms": 75750,
+       "end_ms": 76570
+      }
+     ]
+    },
+    {
+     "id": "shio-4",
+     "start_ms": 77430,
+     "end_ms": 79230,
+     "speaker": "Chef",
+     "text": "Folded, never dumped.",
+     "words": [
+      {
+       "text": "Folded,",
+       "start_ms": 77430,
+       "end_ms": 77870
+      },
+      {
+       "text": "never",
+       "start_ms": 78370,
+       "end_ms": 78850
+      },
+      {
+       "text": "dumped.",
+       "start_ms": 78850,
+       "end_ms": 79230
+      }
+     ]
+    },
+    {
+     "id": "shio-5",
+     "start_ms": 80610,
+     "end_ms": 84330,
+     "speaker": "Chef",
+     "text": "Rosy chicken, bamboo, and one sheet of nori.",
+     "words": [
+      {
+       "text": "Rosy",
+       "start_ms": 80610,
+       "end_ms": 81010
+      },
+      {
+       "text": "chicken,",
+       "start_ms": 81010,
+       "end_ms": 81430
+      },
+      {
+       "text": "bamboo,",
+       "start_ms": 81750,
+       "end_ms": 82130
+      },
+      {
+       "text": "and",
+       "start_ms": 82910,
+       "end_ms": 83030
+      },
+      {
+       "text": "one",
+       "start_ms": 83030,
+       "end_ms": 83270
+      },
+      {
+       "text": "sheet",
+       "start_ms": 83270,
+       "end_ms": 83630
+      },
+      {
+       "text": "of",
+       "start_ms": 83630,
+       "end_ms": 83890
+      },
+      {
+       "text": "nori.",
+       "start_ms": 83890,
+       "end_ms": 84330
+      }
+     ]
+    },
+    {
+     "id": "shio-6",
+     "start_ms": 86200,
+     "end_ms": 87820,
+     "speaker": "Chef",
+     "text": "Go on.",
+     "words": [
+      {
+       "text": "Go",
+       "start_ms": 86200,
+       "end_ms": 87360
+      },
+      {
+       "text": "on.",
+       "start_ms": 87360,
+       "end_ms": 87820
+      }
+     ]
+    },
+    {
+     "id": "shio-7",
+     "start_ms": 88540,
+     "end_ms": 89460,
+     "speaker": "Chef",
+     "text": "Play with your food.",
+     "words": [
+      {
+       "text": "Play",
+       "start_ms": 88540,
+       "end_ms": 88680
+      },
+      {
+       "text": "with",
+       "start_ms": 88680,
+       "end_ms": 88920
+      },
+      {
+       "text": "your",
+       "start_ms": 88920,
+       "end_ms": 89060
+      },
+      {
+       "text": "food.",
+       "start_ms": 89060,
+       "end_ms": 89460
+      }
+     ]
+    },
+    {
+     "id": "shio-8",
+     "start_ms": 90040,
+     "end_ms": 90760,
+     "speaker": "Chef",
+     "text": "Nobody's watching.",
+     "words": [
+      {
+       "text": "Nobody's",
+       "start_ms": 90040,
+       "end_ms": 90480
+      },
+      {
+       "text": "watching.",
+       "start_ms": 90480,
+       "end_ms": 90760
+      }
+     ]
+    }
+   ],
+   "snippets": [
+    {
+     "kind": "code",
+     "label": "Yuzu Shio recipe card",
+     "language": "yaml",
+     "code": "# Yuzu Shio — serves 4\nbroth:    1.5 kg chicken frames, kombu, 6 h at 90 °C\ntare:     sea salt, sake, mirin, yuzu juice\nnoodles:  150 g medium wavy, 75 s\ntoppings: chicken chashu, menma, nori, yuzu zest, ajitama, scallion"
+    }
+   ],
+   "links": []
+  },
+  {
+   "id": "shio-next",
+   "title": "Another bowl?",
+   "start_ms": 91600,
+   "end_ms": 92800,
+   "thumbnail": "assets/thumbs/shio.webp",
+   "index": 8,
+   "transcript": [],
+   "snippets": [],
+   "links": []
+  },
+  {
+   "id": "finale-shio",
+   "title": "Itadakimasu — Yuzu Shio",
+   "start_ms": 92800,
+   "end_ms": 108120,
+   "thumbnail": "assets/thumbs/finale.webp",
+   "index": 9,
+   "transcript": [
+    {
+     "id": "finale-shio-1",
+     "start_ms": 93900,
+     "end_ms": 94560,
+     "speaker": "Chef",
+     "text": "Lift.",
+     "words": [
+      {
+       "text": "Lift.",
+       "start_ms": 93900,
+       "end_ms": 94560
+      }
+     ]
+    },
+    {
+     "id": "finale-shio-2",
+     "start_ms": 95480,
+     "end_ms": 96320,
+     "speaker": "Chef",
+     "text": "Slurp.",
+     "words": [
+      {
+       "text": "Slurp.",
+       "start_ms": 95480,
+       "end_ms": 96320
+      }
+     ]
+    },
+    {
+     "id": "finale-shio-3",
+     "start_ms": 96780,
+     "end_ms": 97440,
+     "speaker": "Chef",
+     "text": "Loudly.",
+     "words": [
+      {
+       "text": "Loudly.",
+       "start_ms": 96780,
+       "end_ms": 97440
+      }
+     ]
+    },
+    {
+     "id": "finale-shio-4",
+     "start_ms": 98320,
+     "end_ms": 100000,
+     "speaker": "Chef",
+     "text": "In this kitchen, that's a compliment.",
+     "words": [
+      {
+       "text": "In",
+       "start_ms": 98320,
+       "end_ms": 98400
+      },
+      {
+       "text": "this",
+       "start_ms": 98400,
+       "end_ms": 98600
+      },
+      {
+       "text": "kitchen,",
+       "start_ms": 98600,
+       "end_ms": 98880
+      },
+      {
+       "text": "that's",
+       "start_ms": 99260,
+       "end_ms": 99460
+      },
+      {
+       "text": "a",
+       "start_ms": 99460,
+       "end_ms": 99620
+      },
+      {
+       "text": "compliment.",
+       "start_ms": 99620,
+       "end_ms": 100000
+      }
+     ]
+    },
+    {
+     "id": "finale-shio-5",
+     "start_ms": 101020,
+     "end_ms": 101720,
+     "speaker": "Chef",
+     "text": "Itadakimasu.",
+     "words": [
+      {
+       "text": "Itadakimasu.",
+       "start_ms": 101020,
+       "end_ms": 101720
+      }
+     ]
+    }
+   ],
+   "snippets": [],
+   "links": [
+    {
+     "label": "WebVideo 1.0 specification",
+     "url": "https://webvideo.dev/spec"
+    },
+    {
+     "label": "HTML views & bridge",
+     "url": "https://webvideo.dev/html-views"
+    }
+   ]
+  },
+  {
+   "id": "miso",
+   "title": "Spicy Miso",
+   "start_ms": 108120,
+   "end_ms": 132440,
+   "thumbnail": "assets/thumbs/miso.webp",
+   "index": 10,
+   "transcript": [
+    {
+     "id": "miso-1",
+     "start_ms": 108820,
+     "end_ms": 110580,
+     "speaker": "Chef",
+     "text": "Spicy miso.",
+     "words": [
+      {
+       "text": "Spicy",
+       "start_ms": 108820,
+       "end_ms": 109800
+      },
+      {
+       "text": "miso.",
+       "start_ms": 109800,
+       "end_ms": 110580
+      }
+     ]
+    },
+    {
+     "id": "miso-2",
+     "start_ms": 110840,
+     "end_ms": 113380,
+     "speaker": "Chef",
+     "text": "Deep, smoky, a little dangerous.",
+     "words": [
+      {
+       "text": "Deep,",
+       "start_ms": 110840,
+       "end_ms": 111040
+      },
+      {
+       "text": "smoky,",
+       "start_ms": 111920,
+       "end_ms": 112340
+      },
+      {
+       "text": "a",
+       "start_ms": 112640,
+       "end_ms": 112660
+      },
+      {
+       "text": "little",
+       "start_ms": 112660,
+       "end_ms": 112780
+      },
+      {
+       "text": "dangerous.",
+       "start_ms": 112780,
+       "end_ms": 113380
+      }
+     ]
+    },
+    {
+     "id": "miso-3",
+     "start_ms": 114310,
+     "end_ms": 115710,
+     "speaker": "Chef",
+     "text": "Fresh noodles.",
+     "words": [
+      {
+       "text": "Fresh",
+       "start_ms": 114310,
+       "end_ms": 114890
+      },
+      {
+       "text": "noodles.",
+       "start_ms": 114890,
+       "end_ms": 115710
+      }
+     ]
+    },
+    {
+     "id": "miso-4",
+     "start_ms": 116570,
+     "end_ms": 118370,
+     "speaker": "Chef",
+     "text": "Folded, never dumped.",
+     "words": [
+      {
+       "text": "Folded,",
+       "start_ms": 116570,
+       "end_ms": 117010
+      },
+      {
+       "text": "never",
+       "start_ms": 117510,
+       "end_ms": 117990
+      },
+      {
+       "text": "dumped.",
+       "start_ms": 117990,
+       "end_ms": 118370
+      }
+     ]
+    },
+    {
+     "id": "miso-5",
+     "start_ms": 119690,
+     "end_ms": 124990,
+     "speaker": "Chef",
+     "text": "Chili pork, sweet corn, chili crisp, and butter melting into all of it.",
+     "words": [
+      {
+       "text": "Chili",
+       "start_ms": 119690,
+       "end_ms": 119890
+      },
+      {
+       "text": "pork,",
+       "start_ms": 119890,
+       "end_ms": 120410
+      },
+      {
+       "text": "sweet",
+       "start_ms": 120990,
+       "end_ms": 121150
+      },
+      {
+       "text": "corn,",
+       "start_ms": 121150,
+       "end_ms": 121650
+      },
+      {
+       "text": "chili",
+       "start_ms": 122430,
+       "end_ms": 122570
+      },
+      {
+       "text": "crisp,",
+       "start_ms": 122570,
+       "end_ms": 122970
+      },
+      {
+       "text": "and",
+       "start_ms": 123310,
+       "end_ms": 123370
+      },
+      {
+       "text": "butter",
+       "start_ms": 123370,
+       "end_ms": 123750
+      },
+      {
+       "text": "melting",
+       "start_ms": 123750,
+       "end_ms": 124310
+      },
+      {
+       "text": "into",
+       "start_ms": 124310,
+       "end_ms": 124570
+      },
+      {
+       "text": "all",
+       "start_ms": 124570,
+       "end_ms": 124810
+      },
+      {
+       "text": "of",
+       "start_ms": 124810,
+       "end_ms": 124930
+      },
+      {
+       "text": "it.",
+       "start_ms": 124930,
+       "end_ms": 124990
+      }
+     ]
+    },
+    {
+     "id": "miso-6",
+     "start_ms": 127040,
+     "end_ms": 128660,
+     "speaker": "Chef",
+     "text": "Go on.",
+     "words": [
+      {
+       "text": "Go",
+       "start_ms": 127040,
+       "end_ms": 128200
+      },
+      {
+       "text": "on.",
+       "start_ms": 128200,
+       "end_ms": 128660
+      }
+     ]
+    },
+    {
+     "id": "miso-7",
+     "start_ms": 129380,
+     "end_ms": 130300,
+     "speaker": "Chef",
+     "text": "Play with your food.",
+     "words": [
+      {
+       "text": "Play",
+       "start_ms": 129380,
+       "end_ms": 129520
+      },
+      {
+       "text": "with",
+       "start_ms": 129520,
+       "end_ms": 129760
+      },
+      {
+       "text": "your",
+       "start_ms": 129760,
+       "end_ms": 129900
+      },
+      {
+       "text": "food.",
+       "start_ms": 129900,
+       "end_ms": 130300
+      }
+     ]
+    },
+    {
+     "id": "miso-8",
+     "start_ms": 130880,
+     "end_ms": 131600,
+     "speaker": "Chef",
+     "text": "Nobody's watching.",
+     "words": [
+      {
+       "text": "Nobody's",
+       "start_ms": 130880,
+       "end_ms": 131320
+      },
+      {
+       "text": "watching.",
+       "start_ms": 131320,
+       "end_ms": 131600
+      }
+     ]
+    }
+   ],
+   "snippets": [
+    {
+     "kind": "code",
+     "label": "Spicy Miso recipe card",
+     "language": "yaml",
+     "code": "# Spicy Miso — serves 4\nbroth:    pork & chicken stock, 10 h\ntare:     red miso, doubanjiang, sesame paste\nnoodles:  160 g thick wavy, 2 min\ntoppings: chili pork, sweet corn, chili crisp, butter, nori, scallion"
+    }
+   ],
+   "links": []
+  },
+  {
+   "id": "miso-next",
+   "title": "Another bowl?",
+   "start_ms": 132440,
+   "end_ms": 133640,
+   "thumbnail": "assets/thumbs/miso.webp",
+   "index": 11,
+   "transcript": [],
+   "snippets": [],
+   "links": []
+  },
+  {
+   "id": "finale-miso",
+   "title": "Itadakimasu — Spicy Miso",
+   "start_ms": 133640,
+   "end_ms": 148960,
+   "thumbnail": "assets/thumbs/finale.webp",
+   "index": 12,
+   "transcript": [
+    {
+     "id": "finale-miso-1",
+     "start_ms": 134740,
+     "end_ms": 135400,
+     "speaker": "Chef",
+     "text": "Lift.",
+     "words": [
+      {
+       "text": "Lift.",
+       "start_ms": 134740,
+       "end_ms": 135400
+      }
+     ]
+    },
+    {
+     "id": "finale-miso-2",
+     "start_ms": 136320,
+     "end_ms": 137160,
+     "speaker": "Chef",
+     "text": "Slurp.",
+     "words": [
+      {
+       "text": "Slurp.",
+       "start_ms": 136320,
+       "end_ms": 137160
+      }
+     ]
+    },
+    {
+     "id": "finale-miso-3",
+     "start_ms": 137620,
+     "end_ms": 138280,
+     "speaker": "Chef",
+     "text": "Loudly.",
+     "words": [
+      {
+       "text": "Loudly.",
+       "start_ms": 137620,
+       "end_ms": 138280
+      }
+     ]
+    },
+    {
+     "id": "finale-miso-4",
+     "start_ms": 139160,
+     "end_ms": 140840,
+     "speaker": "Chef",
+     "text": "In this kitchen, that's a compliment.",
+     "words": [
+      {
+       "text": "In",
+       "start_ms": 139160,
+       "end_ms": 139240
+      },
+      {
+       "text": "this",
+       "start_ms": 139240,
+       "end_ms": 139440
+      },
+      {
+       "text": "kitchen,",
+       "start_ms": 139440,
+       "end_ms": 139720
+      },
+      {
+       "text": "that's",
+       "start_ms": 140100,
+       "end_ms": 140300
+      },
+      {
+       "text": "a",
+       "start_ms": 140300,
+       "end_ms": 140460
+      },
+      {
+       "text": "compliment.",
+       "start_ms": 140460,
+       "end_ms": 140840
+      }
+     ]
+    },
+    {
+     "id": "finale-miso-5",
+     "start_ms": 141860,
+     "end_ms": 142560,
+     "speaker": "Chef",
+     "text": "Itadakimasu.",
+     "words": [
+      {
+       "text": "Itadakimasu.",
+       "start_ms": 141860,
+       "end_ms": 142560
+      }
+     ]
+    }
+   ],
+   "snippets": [],
+   "links": [
+    {
+     "label": "WebVideo 1.0 specification",
+     "url": "https://webvideo.dev/spec"
+    },
+    {
+     "label": "HTML views & bridge",
+     "url": "https://webvideo.dev/html-views"
+    }
+   ]
+  }
+ ],
+ "interactions": [
+  {
+   "id": "choose-broth",
+   "kind": "choice",
+   "start_ms": 24720,
+   "end_ms": 25020,
+   "pause": "start",
+   "label": "Choose your broth",
+   "target": {
+    "box": {
+     "x": 0.74,
+     "y": 0.32,
+     "width": 0.22,
+     "height": 0.36
+    }
+   },
+   "choices": [
+    {
+     "label": "Tonkotsu",
+     "chapter": "tonkotsu"
+    },
+    {
+     "label": "Yuzu Shio",
+     "chapter": "shio"
+    },
+    {
+     "label": "Spicy Miso",
+     "chapter": "miso"
+    }
+   ]
+  },
+  {
+   "id": "done-tonkotsu",
+   "kind": "cta",
+   "start_ms": 49400,
+   "end_ms": 49700,
+   "pause": "start",
+   "label": "Done playing →",
+   "target": {
+    "box": {
+     "x": 0.79,
+     "y": 0.46,
+     "width": 0.17,
+     "height": 0.08
+    }
+   },
+   "action": {
+    "type": "resume"
+   }
+  },
+  {
+   "id": "next-tonkotsu",
+   "kind": "choice",
+   "start_ms": 49700,
+   "end_ms": 50000,
+   "pause": "start",
+   "label": "Serve it, or another bowl?",
+   "target": {
+    "box": {
+     "x": 0.78,
+     "y": 0.36,
+     "width": 0.19,
+     "height": 0.3
+    }
+   },
+   "choices": [
+    {
+     "label": "Serve it",
+     "chapter": "finale-tonkotsu"
+    },
+    {
+     "label": "Try Yuzu Shio",
+     "chapter": "shio"
+    },
+    {
+     "label": "Try Spicy Miso",
+     "chapter": "miso"
+    }
+   ]
+  },
+  {
+   "id": "end-tonkotsu",
+   "kind": "choice",
+   "start_ms": 65820,
+   "end_ms": 66220,
+   "pause": "start",
+   "label": "Hungry for more?",
+   "target": {
+    "box": {
+     "x": 0.76,
+     "y": 0.08,
+     "width": 0.2,
+     "height": 0.24
+    }
+   },
+   "choices": [
+    {
+     "label": "Cook another bowl",
+     "chapter": "choose"
+    },
+    {
+     "label": "Build your own",
+     "url": "https://webvideo.dev/start"
+    }
+   ]
+  },
+  {
+   "id": "done-shio",
+   "kind": "cta",
+   "start_ms": 91300,
+   "end_ms": 91600,
+   "pause": "start",
+   "label": "Done playing →",
+   "target": {
+    "box": {
+     "x": 0.79,
+     "y": 0.46,
+     "width": 0.17,
+     "height": 0.08
+    }
+   },
+   "action": {
+    "type": "resume"
+   }
+  },
+  {
+   "id": "next-shio",
+   "kind": "choice",
+   "start_ms": 91600,
+   "end_ms": 91900,
+   "pause": "start",
+   "label": "Serve it, or another bowl?",
+   "target": {
+    "box": {
+     "x": 0.78,
+     "y": 0.36,
+     "width": 0.19,
+     "height": 0.3
+    }
+   },
+   "choices": [
+    {
+     "label": "Serve it",
+     "chapter": "finale-shio"
+    },
+    {
+     "label": "Try Tonkotsu",
+     "chapter": "tonkotsu"
+    },
+    {
+     "label": "Try Spicy Miso",
+     "chapter": "miso"
+    }
+   ]
+  },
+  {
+   "id": "end-shio",
+   "kind": "choice",
+   "start_ms": 107720,
+   "end_ms": 108120,
+   "pause": "start",
+   "label": "Hungry for more?",
+   "target": {
+    "box": {
+     "x": 0.76,
+     "y": 0.08,
+     "width": 0.2,
+     "height": 0.24
+    }
+   },
+   "choices": [
+    {
+     "label": "Cook another bowl",
+     "chapter": "choose"
+    },
+    {
+     "label": "Build your own",
+     "url": "https://webvideo.dev/start"
+    }
+   ]
+  },
+  {
+   "id": "done-miso",
+   "kind": "cta",
+   "start_ms": 132140,
+   "end_ms": 132440,
+   "pause": "start",
+   "label": "Done playing →",
+   "target": {
+    "box": {
+     "x": 0.79,
+     "y": 0.46,
+     "width": 0.17,
+     "height": 0.08
+    }
+   },
+   "action": {
+    "type": "resume"
+   }
+  },
+  {
+   "id": "next-miso",
+   "kind": "choice",
+   "start_ms": 132440,
+   "end_ms": 132740,
+   "pause": "start",
+   "label": "Serve it, or another bowl?",
+   "target": {
+    "box": {
+     "x": 0.78,
+     "y": 0.36,
+     "width": 0.19,
+     "height": 0.3
+    }
+   },
+   "choices": [
+    {
+     "label": "Serve it",
+     "chapter": "finale-miso"
+    },
+    {
+     "label": "Try Tonkotsu",
+     "chapter": "tonkotsu"
+    },
+    {
+     "label": "Try Yuzu Shio",
+     "chapter": "shio"
+    }
+   ]
+  },
+  {
+   "id": "end-miso",
+   "kind": "choice",
+   "start_ms": 148560,
+   "end_ms": 148960,
+   "pause": "start",
+   "label": "Hungry for more?",
+   "target": {
+    "box": {
+     "x": 0.76,
+     "y": 0.08,
+     "width": 0.2,
+     "height": 0.24
+    }
+   },
+   "choices": [
+    {
+     "label": "Cook another bowl",
+     "chapter": "choose"
+    },
+    {
+     "label": "Build your own",
+     "url": "https://webvideo.dev/start"
+    }
+   ]
+  }
+ ],
+ "cuts": [
+  {
+   "id": "tonkotsu",
+   "label": "Tonkotsu only",
+   "chapters": [
+    "open",
+    "bowl",
+    "tonkotsu",
+    "finale-tonkotsu"
+   ]
+  },
+  {
+   "id": "shio",
+   "label": "Yuzu Shio only",
+   "chapters": [
+    "open",
+    "bowl",
+    "shio",
+    "finale-shio"
+   ]
+  },
+  {
+   "id": "miso",
+   "label": "Spicy Miso only",
+   "chapters": [
+    "open",
+    "bowl",
+    "miso",
+    "finale-miso"
+   ]
+  }
+ ],
+ "files": [
+  {
+   "path": "views/type/index.html",
+   "bytes": 9452,
+   "sha256": "93a5bafe2ba0f0bfa6e685476b36f5c92c79083a19082d80ecd2e5d87ac4e102"
+  },
+  {
+   "path": "views/playground/index.html",
+   "bytes": 13610,
+   "sha256": "5a38ffa0f590176b2841bf101533729a00096d782d8c30b2dd9631eb9b211088"
+  },
+  {
+   "path": "views/recipe/index.html",
+   "bytes": 5805,
+   "sha256": "f50dfb4ed7837330fe992516e165fbb8f686a12012f169eedcdc872aa563cebf"
+  },
+  {
+   "path": "assets/data/scene.js",
+   "bytes": 3647,
+   "sha256": "8b80e35697c551e3c9ffac5ebef36f308c542146c01c5f28ec0ff9456090d76c"
+  },
+  {
+   "path": "assets/data/type.js",
+   "bytes": 10922,
+   "sha256": "9e08f31c28561cba806dd0b3eb4dd6de8dc48d784322753fc36f8739ce395491"
+  },
+  {
+   "path": "assets/data/recipes.js",
+   "bytes": 2007,
+   "sha256": "72426bf9c7b39f1b6c44e02435caf795c3bfc4d58ab233ba327d0b8b3aa2d74f"
+  }
+ ]
+}
