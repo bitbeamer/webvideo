@@ -484,6 +484,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
 
   // Player state
   let playing = false;
+  let waitingForAudio = false;
   let elapsedMs = 0;
   let playbackRate = query.rate ?? prefs.rate ?? 1;
   let muted = query.muted ?? false;
@@ -506,6 +507,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   let lastChapterId: string | undefined;
   let rafId = 0;
   let lastTickTs = 0;
+  let playSessionId = 0;
   let rootStage: WebVideoStage | undefined;
 
   rateSelect.value = String(playbackRate);
@@ -540,7 +542,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
   }
 
   function syncAudio(nowMs: number, forceRestart = false): void {
-    if (!playing) {
+    if (!playing || waitingForAudio) {
       stopAllAudio();
       return;
     }
@@ -758,13 +760,14 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       playSoundtrack: true,
       host: {
         ensureAudioContext,
+        getAudioContext: () => audioCtx,
         getDestinationNode: () => {
           ensureAudioContext();
           return masterGain;
         },
         getAudioState: () => ({
           elapsedMs,
-          playing,
+          playing: playing && !waitingForAudio,
           rate: playbackRate,
           muted,
           volume,
@@ -967,14 +970,15 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
     const endBoundary = Math.min(manifest.duration_ms, lastCutEnd);
     const visualNowMs = nowMs >= endBoundary ? Math.max(0, endBoundary - 1) : nowMs;
 
-    const wasPlaying = playing;
-    rootStage?.renderFrame(visualNowMs, isSeek, playing, playbackRate, muted, volume);
+    const mediaPlaying = playing && !waitingForAudio;
+    const wasPlaying = mediaPlaying;
+    rootStage?.renderFrame(visualNowMs, isSeek, mediaPlaying, playbackRate, muted, volume);
     // If an interaction pause rewound and paused playback synchronously, pause() already rendered the updated clock
     if (wasPlaying && !playing) return;
     renderCaptions(nowMs);
     scrubber.update(nowMs, manifest.duration_ms, manifest.chapters);
-    companion.setActiveTime(nowMs, playing);
-    syncCompanionCues(nowMs, isSeek);
+    companion.setActiveTime(nowMs, mediaPlaying);
+    if (!waitingForAudio) syncCompanionCues(nowMs, isSeek);
     timeLabel.textContent = `${formatTimeMs(nowMs)} / ${formatTimeMs(manifest.duration_ms)}`;
 
     const chs = manifest.chapters ?? [];
@@ -1074,23 +1078,36 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<void> {
       rootStage?.resetInteractionPauses();
       triggeredCompanionCues.clear();
     }
+    const session = ++playSessionId;
     lastCompanionPlayMs = undefined;
     playing = true;
     posterImg.hidden = true;
     heroBtn.hidden = true;
     playBtn.classList.add('alt');
     playBtn.setAttribute('aria-label', 'Pause');
-    lastTickTs = performance.now();
     ensureAudioContext();
-    syncAudio(elapsedMs, true);
-    renderFrame(elapsedMs, false);
-    emitState('playing');
-    resetIdleTimer();
-    cancelAnimationFrame(rafId);
-    rafId = requestAnimationFrame(tick);
+    const startPlaybackLoop = (): void => {
+      if (!playing || session !== playSessionId) return;
+      waitingForAudio = false;
+      lastTickTs = performance.now();
+      syncAudio(elapsedMs, true);
+      renderFrame(elapsedMs, false);
+      emitState('playing');
+      resetIdleTimer();
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(tick);
+    };
+    if (rootStage && !rootStage.isAudioReady()) {
+      waitingForAudio = true;
+      void rootStage.preloadAudio(true).then(startPlaybackLoop);
+    } else {
+      startPlaybackLoop();
+    }
   }
 
   function pause(): void {
+    playSessionId++;
+    waitingForAudio = false;
     playing = false;
     lastCompanionPlayMs = undefined;
     playBtn.classList.remove('alt');
