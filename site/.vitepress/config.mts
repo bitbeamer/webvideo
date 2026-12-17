@@ -15,6 +15,18 @@ export default defineConfig({
   title: 'WebVideo',
   srcExclude: ['**/README.md', 'public/**'],
   description: DEFAULT_DESCRIPTION,
+  markdown: {
+    config(md) {
+      // Example bundles and the web launcher are static pages generated outside VitePress.
+      // Mark their links target="_self" so the SPA router does a full navigation instead of rendering its 404.
+      const render = md.renderer.rules.link_open ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options))
+      md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
+        const href = tokens[idx].attrGet('href') ?? ''
+        if (/^\/(?:examples|play)\//.test(href) && !tokens[idx].attrGet('target')) tokens[idx].attrSet('target', '_self')
+        return render(tokens, idx, options, env, self)
+      }
+    },
+  },
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/logo-light.svg', media: '(prefers-color-scheme: light)' }],
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/logo-dark.svg', media: '(prefers-color-scheme: dark)' }],
