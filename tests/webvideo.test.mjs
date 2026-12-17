@@ -933,3 +933,65 @@ test('#41: evaluateVideoSegmentTime holds the nearest source boundary in segment
   assert.equal(subHold.active, false);
   assert.equal(subHold.timeMs, 7000);
 });
+
+test('#50: bridge origin, command, state patch, and HTML view payload validation', async () => {
+  const {
+    parseExpectedOrigin,
+    isAllowedMessageOrigin,
+    parseHostCommand,
+    sanitizePlayerStatePatch,
+    parseViewApplied,
+    parseViewNavigate,
+    parseViewKey,
+    parseViewGeometry,
+  } = await import('../dist/bridge.js');
+
+  assert.equal(parseExpectedOrigin('https://publisher.example/views/app/index.html'), 'https://publisher.example');
+  assert.equal(parseExpectedOrigin('javascript:alert(1)'), undefined);
+  assert.equal(parseExpectedOrigin('not-a-url'), undefined);
+
+  assert.equal(isAllowedMessageOrigin('https://publisher.example', 'https://publisher.example'), true);
+  assert.equal(isAllowedMessageOrigin('https://other.example', 'https://publisher.example'), false);
+  assert.equal(isAllowedMessageOrigin('null', 'https://publisher.example', { allowOpaque: true }), true);
+  assert.equal(isAllowedMessageOrigin('null', 'https://publisher.example', { allowOpaque: false }), false);
+  assert.equal(isAllowedMessageOrigin('https://any.example', undefined), true);
+
+  assert.deepEqual(parseHostCommand({ type: 'webvideo:cmd', command: 'seek', ms: 1500 }), { command: 'seek', ms: 1500 });
+  assert.equal(parseHostCommand({ type: 'webvideo:cmd', command: 'seek', ms: -1 }), undefined);
+  assert.equal(parseHostCommand({ type: 'webvideo:cmd', command: 'seek', ms: Number.NaN }), undefined);
+  assert.equal(parseHostCommand({ type: 'webvideo:cmd', command: 'setRate', rate: 10 }), undefined);
+  assert.deepEqual(parseHostCommand({ type: 'webvideo:cmd', command: 'setRate', rate: 1.5 }), { command: 'setRate', rate: 1.5 });
+  assert.equal(parseHostCommand({ type: 'webvideo:cmd', command: 'setVolume', volume: 2 }), undefined);
+  assert.deepEqual(parseHostCommand({ type: 'webvideo:cmd', command: 'setAppearance', theme: null }), { command: 'setAppearance', theme: 'dark' });
+  assert.equal(parseHostCommand({ type: 'webvideo:cmd', command: 'setAppearance', theme: 'neon' }), undefined);
+  assert.equal(parseHostCommand({ type: 'webvideo:cmd', command: 'eval', code: '1+1' }), undefined);
+
+  const patch = sanitizePlayerStatePatch({
+    status: 'playing',
+    elapsedMs: 1200,
+    durationMs: 4000,
+    playbackRate: 1.25,
+    muted: true,
+    unexpected: 'ignored',
+  });
+  assert.deepEqual(patch, { status: 'playing', elapsedMs: 1200, durationMs: 4000, playbackRate: 1.25, muted: true });
+
+  assert.deepEqual(parseViewApplied({ type: 'webvideo:applied', view: 'v1', step: 0 }), { view: 'v1', step: 0 });
+  assert.equal(parseViewApplied({ type: 'webvideo:applied', view: {} }), undefined);
+  assert.deepEqual(parseViewNavigate({ type: 'webvideo:navigate', view: 'v2', step: 1 }), { view: 'v2', step: 1 });
+  assert.deepEqual(parseViewKey({ type: 'webvideo:key', key: 'Space' }), { key: ' ' });
+  assert.equal(parseViewKey({ type: 'webvideo:key', key: 'a' }), undefined);
+
+  const parsedGeom = parseViewGeometry({
+    type: 'webvideo:geometry',
+    requestId: 'm-0-1',
+    geometry: {
+      hl1: { box: { x: 0.1, y: 0.2, width: 0.3, height: 0.1 } },
+      unrequested: { box: { x: 0, y: 0, width: 1, height: 1 } },
+      badBox: { box: { x: 99, y: 0, width: 1, height: 1 } },
+    },
+  }, new Set(['hl1', 'badBox']));
+  assert.ok(parsedGeom);
+  assert.deepEqual(Object.keys(parsedGeom.geometry), ['hl1']);
+  assert.deepEqual(parsedGeom.geometry.hl1, { box: { x: 0.1, y: 0.2, width: 0.3, height: 0.1 } });
+});

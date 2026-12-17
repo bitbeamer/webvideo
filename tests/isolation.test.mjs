@@ -482,3 +482,215 @@ test('#48: third-party HTML keeps publisher origin isolation and normal interact
     }
   }
 });
+
+test('#50: host/player/view bridges allow controls, choices, and active geometry while rejecting spoofed or stale messages', async t => {
+  const browserPath = findBrowser();
+  if (!browserPath) {
+    t.skip('No local Chromium/Chrome binary available');
+    return;
+  }
+
+  const playerJs = readFileSync(resolve('packages/player/player.js'), 'utf8');
+  const embedJs = readFileSync(resolve('packages/player/embed.js'), 'utf8');
+  const indexHtml = readFileSync(resolve('packages/player/index.html'), 'utf8');
+
+  const bridgeViewHtml = `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Bridge Fixture View</title>
+<body>
+  <div id="target-el" style="position:fixed;left:10%;top:20%;width:40%;height:15%">Target</div>
+  <script>
+    window.__bridgeLog = { measureIds: [], lastElapsedMs: 0, viewsSeen: [] };
+    window.addEventListener('message', (ev) => {
+      const msg = ev.data;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'webvideo:step') {
+        window.__bridgeLog.lastElapsedMs = msg.elapsedMs;
+        if (msg.view && window.__bridgeLog.viewsSeen[window.__bridgeLog.viewsSeen.length - 1] !== msg.view) {
+          window.__bridgeLog.viewsSeen.push(msg.view);
+        }
+      }
+      if (msg.type === 'webvideo:measure') {
+        window.__bridgeLog.measureIds.push(msg.requestId);
+        const geometry = {};
+        for (const item of msg.targets || []) {
+          geometry[item.id] = { box: { x: 0.1, y: 0.2, width: 0.4, height: 0.15 } };
+        }
+        // Also attempt to smuggle an unrequested target key (must be ignored by player)
+        geometry.smuggled = { box: { x: 0, y: 0, width: 1, height: 1 } };
+        window.parent.postMessage({ type: 'webvideo:geometry', requestId: msg.requestId, geometry }, '*');
+      }
+    });
+    window.parent.postMessage({ type: 'webvideo:applied', view: 'v1', step: 0 }, '*');
+  </script>
+</body>
+</html>`;
+
+  const bridgeManifest = {
+    version: 1,
+    title: 'Bridge Permissions Fixture',
+    viewport: { width: 1280, height: 720 },
+    duration_ms: 4000,
+    visuals: [
+      { id: 'v1', kind: 'html', src: 'views/bridge/index.html', view: 'v1', start_ms: 0, end_ms: 2000 },
+      { id: 'v2', kind: 'html', src: 'views/bridge/index.html', view: 'v2', start_ms: 2000, end_ms: 4000 },
+    ],
+    effects: [
+      {
+        id: 'hl1',
+        kind: 'highlight',
+        visual: 'v1',
+        start_ms: 0,
+        end_ms: 2000,
+        target: { selector: '#target-el', box: { x: 0, y: 0, width: 0.5, height: 0.5 } },
+        color: '#60a5fa',
+        opacity: 0.4,
+      },
+    ],
+    interactions: [
+      {
+        id: 'pick',
+        kind: 'choice',
+        start_ms: 0,
+        end_ms: 2000,
+        label: 'Pick destination',
+        target: { box: { x: 0.5, y: 0.5, width: 0.2, height: 0.1 } },
+        choices: [{ label: 'Jump to v2', at_ms: 2500 }],
+      },
+    ],
+  };
+
+  const pubServer = createServer((req, res) => {
+    const url = new URL(req.url, 'http://publisher.localhost');
+    const cors = { 'Access-Control-Allow-Origin': '*' };
+    if (url.pathname === '/webvideo.json') {
+      res.writeHead(200, { 'Content-Type': 'application/json', ...cors });
+      res.end(JSON.stringify(bridgeManifest));
+      return;
+    }
+    if (url.pathname === '/views/bridge/index.html') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(bridgeViewHtml);
+      return;
+    }
+    res.writeHead(404); res.end('not found');
+  });
+
+  const playerServer = createServer((req, res) => {
+    const url = new URL(req.url, 'http://player.localhost');
+    if (url.pathname === '/index.html' || url.pathname === '/') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(indexHtml);
+      return;
+    }
+    if (url.pathname === '/player.js') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
+      res.end(playerJs);
+      return;
+    }
+    if (url.pathname === '/embed.js') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Access-Control-Allow-Origin': '*' });
+      res.end(embedJs);
+      return;
+    }
+    res.writeHead(404); res.end('not found');
+  });
+
+  let pubPort, playerPort, hostPort;
+  const hostServer = createServer((req, res) => {
+    const url = new URL(req.url, 'http://host.localhost');
+    if (url.pathname === '/host.html') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(`<!doctype html>
+<title>Bridge Host</title>
+<script type="module" src="http://player.localhost:${playerPort}/embed.js"></script>
+<webvideo-player id="wv" player-src="http://player.localhost:${playerPort}/index.html" src="http://publisher.localhost:${pubPort}/webvideo.json"></webvideo-player>
+<script>
+  window.__interactions = [];
+  window.__ready = false;
+  const wv = document.getElementById('wv');
+  wv.addEventListener('webvideo:ready', () => { window.__ready = true; });
+  wv.addEventListener('webvideo:interaction', ev => { window.__interactions.push(ev.detail); });
+</script>`);
+      return;
+    }
+    res.writeHead(404); res.end('not found');
+  });
+
+  let cdp;
+  try {
+    pubPort = await listen(pubServer);
+    playerPort = await listen(playerServer);
+    hostPort = await listen(hostServer);
+
+    const pubOrigin = `http://publisher.localhost:${pubPort}`;
+    const playerOrigin = `http://player.localhost:${playerPort}`;
+    const hostOrigin = `http://host.localhost:${hostPort}`;
+
+    cdp = await launchCdp(browserPath);
+    const { browserContextId } = await cdp.send('Target.createBrowserContext');
+    const { targetId } = await cdp.send('Target.createTarget', { url: `${hostOrigin}/host.html`, browserContextId });
+    const { sessionId: hostSession } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+    await cdp.send('Page.enable', {}, hostSession);
+    await cdp.send('Runtime.enable', {}, hostSession);
+
+    const evalIn = async (sid, expr) => {
+      const r = await cdp.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }, sid);
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+      return r.result.value;
+    };
+
+    const attachFrame = async prefix => {
+      const target = await waitFor(async () => {
+        const { targetInfos } = await cdp.send('Target.getTargets');
+        return targetInfos.find(x => x.url.startsWith(prefix));
+      });
+      const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
+      await cdp.send('Runtime.enable', {}, sessionId);
+      return sessionId;
+    };
+
+    await waitFor(() => evalIn(hostSession, `window.__ready === true`));
+    const playerSession = await attachFrame(`${playerOrigin}/index.html`);
+    const pubSession = await attachFrame(`${pubOrigin}/views/bridge/index.html`);
+
+    // 1. Active geometry measurement succeeds on v1
+    await waitFor(() => evalIn(pubSession, `window.__bridgeLog.measureIds.length >= 1`));
+    const firstMeasureId = await evalIn(pubSession, `window.__bridgeLog.measureIds[0]`);
+
+    // 2. Normal host playback controls work
+    await evalIn(hostSession, `document.getElementById('wv').setRate(1.5); document.getElementById('wv').setMuted(true);`);
+    await waitFor(() => evalIn(hostSession, `document.getElementById('wv').state.playbackRate === 1.5 && document.getElementById('wv').state.muted === true`));
+
+    // 3. Unrelated / forged messages leave playback state unchanged
+    await evalIn(hostSession, `window.postMessage({ type: 'webvideo:state', detail: { status: 'spoofed', elapsedMs: 9999, playbackRate: 4 } }, '*')`);
+    await evalIn(pubSession, `window.parent.postMessage({ type: 'webvideo:cmd', command: 'seek', ms: 3500 }, '*')`);
+    await new Promise(r => setTimeout(r, 150));
+    const stateAfterSpoof = await evalIn(hostSession, `document.getElementById('wv').state`);
+    assert.notEqual(stateAfterSpoof.status, 'spoofed');
+    assert.equal(stateAfterSpoof.playbackRate, 1.5);
+    assert.ok(stateAfterSpoof.elapsedMs < 2000, `HTML view webvideo:cmd must not seek player (got ${stateAfterSpoof.elapsedMs})`);
+
+    // 4. Stage choice interaction works and advances to v2 (retiring v1's pending/old measurement request)
+    await evalIn(playerSession, `document.querySelector('.wv-inter-choice-btn')?.click()`);
+    await waitFor(() => evalIn(hostSession, `window.__interactions.length === 1`));
+    await waitFor(() => evalIn(pubSession, `window.__bridgeLog.viewsSeen.includes('v2')`));
+    await evalIn(hostSession, `document.getElementById('wv').pause()`);
+
+    // 5. Replaying stale measurement reply from v1 after frame reuse to v2 leaves playback state unchanged
+    await evalIn(pubSession, `window.parent.postMessage({ type: 'webvideo:geometry', requestId: ${JSON.stringify(firstMeasureId)}, geometry: { hl1: { box: { x: 0.9, y: 0.9, width: 0.1, height: 0.1 } } } }, '*')`);
+    await new Promise(r => setTimeout(r, 100));
+    const finalState = await evalIn(hostSession, `document.getElementById('wv').state`);
+    assert.ok(finalState.elapsedMs >= 2000, 'player stays on v2 after stale geometry replay');
+    assert.equal(finalState.playbackRate, 1.5);
+
+    await cdp.send('Target.disposeBrowserContext', { browserContextId });
+  } finally {
+    await cdp?.close();
+    for (const s of [pubServer, playerServer, hostServer]) {
+      s.closeAllConnections?.();
+      s.close();
+    }
+  }
+});

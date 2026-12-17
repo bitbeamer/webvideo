@@ -5,7 +5,7 @@ function isFiniteNumber(value) {
 function isNonEmptyString(value) {
 	return typeof value === "string" && value.length > 0;
 }
-function isNormalizedBox(value) {
+function isNormalizedBox$1(value) {
 	if (!value || typeof value !== "object") return false;
 	const b = value;
 	return isFiniteNumber(b.x) && isFiniteNumber(b.y) && isFiniteNumber(b.width) && b.width > 0 && isFiniteNumber(b.height) && b.height > 0;
@@ -17,8 +17,8 @@ function isValidEffectTarget(value) {
 	const hasText = isNonEmptyString(t.text);
 	const hasBox = t.box !== void 0;
 	const hasBoxes = t.boxes !== void 0;
-	if (hasBox && !isNormalizedBox(t.box)) return false;
-	if (hasBoxes && (!Array.isArray(t.boxes) || t.boxes.length === 0 || !t.boxes.every(isNormalizedBox))) return false;
+	if (hasBox && !isNormalizedBox$1(t.box)) return false;
+	if (hasBoxes && (!Array.isArray(t.boxes) || t.boxes.length === 0 || !t.boxes.every(isNormalizedBox$1))) return false;
 	if (t.selector !== void 0 && !hasSelector) return false;
 	if (t.text !== void 0 && !hasText) return false;
 	if (t.occurrence !== void 0 && (!isFiniteNumber(t.occurrence) || t.occurrence < 0)) return false;
@@ -1755,6 +1755,192 @@ function paintWebVideoEffects(ctx, width, height, effects, elapsedMs, resolveGeo
 		ctx.restore();
 	}
 }
+// dist/bridge.js
+const MAX_ID_LENGTH = 256;
+const MAX_GEOMETRY_ITEMS = 2048;
+const ALLOWED_SHORTCUT_KEYS = /* @__PURE__ */ new Map([
+	[" ", " "],
+	["Space", " "],
+	["ArrowLeft", "ArrowLeft"],
+	["ArrowRight", "ArrowRight"],
+	["[", "["],
+	["]", "]"],
+	["m", "m"],
+	["M", "M"],
+	["c", "c"],
+	["C", "C"],
+	["t", "t"],
+	["T", "T"],
+	["/", "/"],
+	["f", "f"],
+	["F", "F"],
+	["s", "s"],
+	["S", "S"],
+	["?", "?"],
+	["Escape", "Escape"]
+]);
+function isPlainObject(value) {
+	return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+function isViewOrStep(value) {
+	return typeof value === "string" && value.length <= MAX_ID_LENGTH || typeof value === "number" && Number.isFinite(value);
+}
+function isNormalizedBox(value) {
+	if (!isPlainObject(value)) return false;
+	const { x, y, width, height } = value;
+	return typeof x === "number" && Number.isFinite(x) && x >= -1 && x <= 2 && typeof y === "number" && Number.isFinite(y) && y >= -1 && y <= 2 && typeof width === "number" && Number.isFinite(width) && width >= 0 && width <= 2 && typeof height === "number" && Number.isFinite(height) && height >= 0 && height <= 2;
+}
+function sanitizeBoxList(value) {
+	if (!Array.isArray(value) || value.length > MAX_GEOMETRY_ITEMS) return void 0;
+	const out = [];
+	for (const item of value) {
+		if (!isNormalizedBox(item)) return void 0;
+		out.push({
+			x: item.x,
+			y: item.y,
+			width: item.width,
+			height: item.height
+		});
+	}
+	return out;
+}
+function parseExpectedOrigin(rawUrl) {
+	if (!rawUrl) return void 0;
+	try {
+		const parsed = new URL(rawUrl);
+		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return void 0;
+		return parsed.origin && parsed.origin !== "null" ? parsed.origin : void 0;
+	} catch {
+		return;
+	}
+}
+/**
+* Validates `event.origin` against an expected origin while accounting for
+* opaque `'null'` origins produced when iframe sandboxing omits `allow-same-origin`.
+* Callers must always verify `event.source` against the expected window as well.
+*/
+function isAllowedMessageOrigin(actualOrigin, expectedOrigin, options) {
+	if (!expectedOrigin) return true;
+	if (actualOrigin === "null") return Boolean(options?.allowOpaque);
+	return actualOrigin === expectedOrigin;
+}
+function parseHostCommand(data) {
+	if (!isPlainObject(data) || data.type !== "webvideo:cmd" || typeof data.command !== "string") return;
+	switch (data.command) {
+		case "play":
+		case "pause":
+		case "restart": return { command: data.command };
+		case "seek": return typeof data.ms === "number" && Number.isFinite(data.ms) && data.ms >= 0 ? {
+			command: "seek",
+			ms: data.ms
+		} : void 0;
+		case "setRate": return typeof data.rate === "number" && Number.isFinite(data.rate) && data.rate >= .25 && data.rate <= 4 ? {
+			command: "setRate",
+			rate: data.rate
+		} : void 0;
+		case "setMuted": return typeof data.muted === "boolean" ? {
+			command: "setMuted",
+			muted: data.muted
+		} : void 0;
+		case "setVolume": return typeof data.volume === "number" && Number.isFinite(data.volume) && data.volume >= 0 && data.volume <= 1 ? {
+			command: "setVolume",
+			volume: data.volume
+		} : void 0;
+		case "setChapter": return typeof data.chapterId === "string" && data.chapterId.length <= MAX_ID_LENGTH ? {
+			command: "setChapter",
+			chapterId: data.chapterId
+		} : void 0;
+		case "setCut": return typeof data.cutId === "string" && data.cutId.length <= MAX_ID_LENGTH ? {
+			command: "setCut",
+			cutId: data.cutId
+		} : void 0;
+		case "setLang": return typeof data.lang === "string" && data.lang.length <= MAX_ID_LENGTH ? {
+			command: "setLang",
+			lang: data.lang
+		} : void 0;
+		case "setAppearance": {
+			const out = { command: "setAppearance" };
+			let hasField = false;
+			if ("theme" in data) {
+				if (data.theme === null || data.theme === void 0) out.theme = "dark";
+				else if (data.theme === "dark" || data.theme === "light") out.theme = data.theme;
+				else return;
+				hasField = true;
+			}
+			if ("accent" in data) {
+				if (data.accent !== null && data.accent !== void 0 && (typeof data.accent !== "string" || data.accent.length > 32)) return;
+				out.accent = data.accent ?? null;
+				hasField = true;
+			}
+			return hasField ? out : void 0;
+		}
+		default: return;
+	}
+}
+function parseViewApplied(data) {
+	if (!isPlainObject(data) || data.type !== "webvideo:applied") return void 0;
+	if (data.view !== void 0 && !isViewOrStep(data.view)) return void 0;
+	if (data.step !== void 0 && !isViewOrStep(data.step)) return void 0;
+	return {
+		view: data.view,
+		step: data.step
+	};
+}
+function parseViewNavigate(data) {
+	if (!isPlainObject(data) || data.type !== "webvideo:navigate") return void 0;
+	if (data.view !== void 0 && !isViewOrStep(data.view)) return void 0;
+	if (data.step !== void 0 && !isViewOrStep(data.step)) return void 0;
+	return {
+		view: data.view,
+		step: data.step
+	};
+}
+function parseViewKey(data) {
+	if (!isPlainObject(data) || data.type !== "webvideo:key" || typeof data.key !== "string") return void 0;
+	const normalized = ALLOWED_SHORTCUT_KEYS.get(data.key);
+	if (!normalized) return void 0;
+	if (data.code !== void 0 && (typeof data.code !== "string" || data.code.length > 64)) return void 0;
+	return data.code !== void 0 ? {
+		key: normalized,
+		code: data.code
+	} : { key: normalized };
+}
+function parseViewGeometry(data, allowedTargetIds) {
+	if (!isPlainObject(data) || data.type !== "webvideo:geometry") return void 0;
+	if (typeof data.requestId !== "string" || data.requestId.length === 0 || data.requestId.length > MAX_ID_LENGTH) return;
+	if (!isPlainObject(data.geometry)) return void 0;
+	const geometry = Object.create(null);
+	for (const key of Object.keys(data.geometry)) {
+		if (!allowedTargetIds.has(key)) continue;
+		const raw = data.geometry[key];
+		if (!isPlainObject(raw)) continue;
+		const cleaned = {};
+		if (raw.box !== void 0) {
+			if (!isNormalizedBox(raw.box)) continue;
+			cleaned.box = {
+				x: raw.box.x,
+				y: raw.box.y,
+				width: raw.box.width,
+				height: raw.box.height
+			};
+		}
+		if (raw.boxes !== void 0) {
+			const boxes = sanitizeBoxList(raw.boxes);
+			if (!boxes) continue;
+			cleaned.boxes = boxes;
+		}
+		if (raw.words !== void 0) {
+			const words = sanitizeBoxList(raw.words);
+			if (!words) continue;
+			cleaned.words = words;
+		}
+		if (cleaned.box || cleaned.boxes || cleaned.words) geometry[key] = cleaned;
+	}
+	return {
+		requestId: data.requestId,
+		geometry
+	};
+}
 // dist/stage.js
 function setIfChanged(rec, prop, val) {
 	if (rec[prop] !== val) rec[prop] = val;
@@ -1812,7 +1998,15 @@ function createWebVideoStage(options) {
 	let soundtrackGain;
 	let soundtrackStartOffsetSec = 0;
 	let measureSeq = 0;
+	let layoutGen = 0;
 	const pendingMeasureVisual = /* @__PURE__ */ new Map();
+	function retirePendingMeasurements(entry) {
+		if (!entry) {
+			pendingMeasureVisual.clear();
+			return;
+		}
+		for (const [reqId, pending] of pendingMeasureVisual.entries()) if (pending.entry === entry) pendingMeasureVisual.delete(reqId);
+	}
 	const assetUrl = (rel) => new URL(rel, manifestUrl).href;
 	function createLayerDom(space, wrapperZ, effectZ) {
 		const wrapper = document.createElement("div");
@@ -1866,12 +2060,19 @@ function createWebVideoStage(options) {
 			});
 		}
 		if (targets.length === 0) return;
+		for (const [reqId, pending] of pendingMeasureVisual.entries()) {
+			if (pending.entry !== entry) continue;
+			if (pending.visualId === visualId && pending.view === entry.lastView && pending.step === entry.lastStep && pending.layoutGen === layoutGen) return;
+			pendingMeasureVisual.delete(reqId);
+		}
 		const requestId = `m-${depth}-${++measureSeq}`;
 		pendingMeasureVisual.set(requestId, {
 			entry,
 			visualId,
 			view: entry.lastView,
-			step: entry.lastStep
+			step: entry.lastStep,
+			layoutGen,
+			targetIds: new Set(targets.map((t) => t.id))
 		});
 		entry.iframe.contentWindow?.postMessage({
 			type: "webvideo:measure",
@@ -2060,6 +2261,7 @@ function createWebVideoStage(options) {
 			iframe.style.transition = "opacity 120ms ease";
 			const entry = {
 				src,
+				expectedOrigin: parseExpectedOrigin(src),
 				iframe,
 				wrapper,
 				effectCanvas,
@@ -2068,7 +2270,10 @@ function createWebVideoStage(options) {
 				measured: /* @__PURE__ */ new Map()
 			};
 			iframe.addEventListener("load", () => {
+				if (destroyed) return;
 				entry.loaded = true;
+				retirePendingMeasurements(entry);
+				entry.measured.clear();
 				setTimeout(() => {
 					if (!entry.ready) {
 						entry.ready = true;
@@ -2083,6 +2288,7 @@ function createWebVideoStage(options) {
 				} catch {}
 				const st = host.getAudioState();
 				renderFrame(lastRenderedNowMs, true, st.playing, st.rate, st.muted, st.volume);
+				if (entry.assignedVisualId) requestHtmlMeasurements(entry, entry.assignedVisualId);
 			});
 			iframe.src = src;
 			wrapper.appendChild(iframe);
@@ -2411,6 +2617,7 @@ function createWebVideoStage(options) {
 		const sizeChanged = nextW !== stagePxW || nextH !== stagePxH;
 		const canvasChanged = stageEffectsCanvas.width !== nextCw || stageEffectsCanvas.height !== nextCh;
 		if (initialized && !sizeChanged && !canvasChanged) return false;
+		if (sizeChanged) layoutGen++;
 		stagePxW = nextW;
 		stagePxH = nextH;
 		stageEl.style.width = `${stagePxW}px`;
@@ -2472,7 +2679,10 @@ function createWebVideoStage(options) {
 				...evaluateVideoSegmentTime(m.segments, hv.start_ms, visualNowMs, playing, playbackRate, muted, volume)
 			}));
 			const viewChanged = visualChanged || entry.lastView !== hv.view || entry.lastStep !== stepVal;
-			if (viewChanged) entry.measured.clear();
+			if (viewChanged) {
+				retirePendingMeasurements(entry);
+				entry.measured.clear();
+			}
 			entry.lastView = hv.view;
 			entry.lastStep = stepVal;
 			if (entry.loaded || entry.ready) {
@@ -2491,6 +2701,13 @@ function createWebVideoStage(options) {
 			}
 		}
 		for (const entry of htmlPool) if (!usedPool.has(entry)) {
+			if (entry.assignedVisualId !== void 0) {
+				suspendHtmlEntryMedia(entry, playbackRate, true);
+				retirePendingMeasurements(entry);
+				entry.assignedVisualId = void 0;
+				entry.lastView = void 0;
+				entry.lastStep = void 0;
+			}
 			entry.wrapper.style.display = "none";
 			entry.effectCanvas.style.display = "none";
 			entry.wrapper.classList.remove("wv-interactive");
@@ -2588,35 +2805,38 @@ function createWebVideoStage(options) {
 		}
 		for (const sub of subVideos.values()) sub.stage?.stopAllAudio();
 	}
+	function suspendHtmlEntryMedia(entry, rate = 1, onlyIfHasMedia = false) {
+		if (!entry.loaded && !entry.ready) return;
+		const hv = entry.assignedVisualId ? visualsById.get(entry.assignedVisualId) : void 0;
+		const mediaSync = hv && hv.kind === "html" && hv.media && hv.media.length > 0 ? hv.media.map((m) => ({
+			target: m.target,
+			active: false,
+			timeSec: 0,
+			playing: false,
+			rate: 1,
+			muted: true,
+			volume: 0
+		})) : void 0;
+		if (onlyIfHasMedia && !mediaSync) return;
+		entry.iframe.contentWindow?.postMessage({
+			type: "webvideo:step",
+			view: entry.lastView,
+			step: entry.lastStep,
+			seek: false,
+			elapsedMs: lastRenderedNowMs,
+			playing: false,
+			rate,
+			muted: true,
+			media: mediaSync
+		}, "*");
+	}
 	function suspendMedia() {
 		stopAllAudio();
 		for (const item of mediaLayers.values()) if (item.visual.kind === "video") {
 			const vid = item.el;
 			if (!vid.paused) vid.pause();
 		}
-		for (const entry of htmlPool) if (entry.loaded || entry.ready) {
-			const hv = entry.assignedVisualId ? visualsById.get(entry.assignedVisualId) : void 0;
-			const mediaSync = hv && hv.kind === "html" && hv.media && hv.media.length > 0 ? hv.media.map((m) => ({
-				target: m.target,
-				active: false,
-				timeSec: 0,
-				playing: false,
-				rate: 1,
-				muted: true,
-				volume: 0
-			})) : void 0;
-			entry.iframe.contentWindow?.postMessage({
-				type: "webvideo:step",
-				view: entry.lastView,
-				step: entry.lastStep,
-				seek: false,
-				elapsedMs: lastRenderedNowMs,
-				playing: false,
-				rate: 1,
-				muted: true,
-				media: mediaSync
-			}, "*");
-		}
+		for (const entry of htmlPool) suspendHtmlEntryMedia(entry, 1, false);
 		for (const sub of subVideos.values()) sub.stage?.suspendMedia();
 	}
 	async function fetchRawAudio(url) {
@@ -2801,42 +3021,55 @@ function createWebVideoStage(options) {
 		}
 	}
 	function handleWindowMessage(event) {
+		if (destroyed) return false;
 		const msg = event.data;
 		if (!msg || typeof msg !== "object" || typeof msg.type !== "string") return false;
 		const entry = htmlPool.find((item) => item.iframe.contentWindow === event.source);
 		if (entry) {
+			if (!isAllowedMessageOrigin(event.origin, entry.expectedOrigin, { allowOpaque: true })) return true;
 			switch (msg.type) {
 				case "webvideo:applied":
+					if (!parseViewApplied(msg)) break;
 					entry.ready = true;
 					entry.iframe.style.opacity = "1";
 					if (entry.assignedVisualId) requestHtmlMeasurements(entry, entry.assignedVisualId);
 					break;
-				case "webvideo:geometry":
-					if (typeof msg.requestId === "string" && msg.geometry && typeof msg.geometry === "object") {
-						const pending = pendingMeasureVisual.get(msg.requestId);
-						pendingMeasureVisual.delete(msg.requestId);
-						if (pending && pending.entry === entry && entry.assignedVisualId === pending.visualId && entry.lastView === pending.view && entry.lastStep === pending.step) {
-							const prefix = `${pending.visualId}:`;
-							for (const existingKey of [...entry.measured.keys()]) if (existingKey.startsWith(prefix)) entry.measured.delete(existingKey);
-							for (const [key, geom] of Object.entries(msg.geometry)) entry.measured.set(`${prefix}${key}`, geom);
-							renderEffectsOnly(lastRenderedNowMs);
-						}
+				case "webvideo:geometry": {
+					if (typeof msg.requestId !== "string") break;
+					const pending = pendingMeasureVisual.get(msg.requestId);
+					if (!pending || pending.entry !== entry) break;
+					pendingMeasureVisual.delete(msg.requestId);
+					if (entry.assignedVisualId === pending.visualId && entry.lastView === pending.view && entry.lastStep === pending.step && pending.layoutGen === layoutGen) {
+						const parsedGeom = parseViewGeometry(msg, pending.targetIds);
+						if (!parsedGeom) break;
+						const prefix = `${pending.visualId}:`;
+						for (const existingKey of [...entry.measured.keys()]) if (existingKey.startsWith(prefix)) entry.measured.delete(existingKey);
+						for (const [key, geom] of Object.entries(parsedGeom.geometry)) entry.measured.set(`${prefix}${key}`, geom);
+						renderEffectsOnly(lastRenderedNowMs);
 					}
 					break;
-				case "webvideo:navigate":
-					if (host.onNavigate) {
-						const matchingVisual = manifest.visuals.find((v) => v.kind === "html" && assetUrl(v.src) === entry.src && (msg.view === void 0 || String(v.view ?? "") === String(msg.view)));
-						if (matchingVisual) {
-							let targetMs = matchingVisual.start_ms;
-							if (msg.step !== void 0 && matchingVisual.steps) {
-								const st = matchingVisual.steps.find((s) => String(s.step) === String(msg.step));
-								if (st) targetMs = st.at_ms;
-							}
-							host.onNavigate(targetMs);
+				}
+				case "webvideo:navigate": {
+					if (!entry.assignedVisualId || !host.onNavigate) break;
+					const nav = parseViewNavigate(msg);
+					if (!nav) break;
+					const matchingVisual = manifest.visuals.find((v) => v.kind === "html" && assetUrl(v.src) === entry.src && (nav.view === void 0 || String(v.view ?? "") === String(nav.view)));
+					if (matchingVisual) {
+						let targetMs = matchingVisual.start_ms;
+						if (nav.step !== void 0 && matchingVisual.steps) {
+							const st = matchingVisual.steps.find((s) => String(s.step) === String(nav.step));
+							if (st) targetMs = st.at_ms;
 						}
+						host.onNavigate(targetMs);
 					}
 					break;
-				case "webvideo:key": if (typeof msg.key === "string") host.onShortcutKey?.(msg.key);
+				}
+				case "webvideo:key": {
+					if (!entry.assignedVisualId) break;
+					const parsedKey = parseViewKey(msg);
+					if (parsedKey) host.onShortcutKey?.(parsedKey.key);
+					break;
+				}
 			}
 			return true;
 		}
@@ -2854,8 +3087,10 @@ function createWebVideoStage(options) {
 	}
 	function destroy() {
 		destroyed = true;
+		retirePendingMeasurements();
 		stopAllAudio();
 		for (const item of htmlPool) {
+			item.measured.clear();
 			item.wrapper.remove();
 			item.effectCanvas.remove();
 		}
@@ -3802,11 +4037,13 @@ async function mountWebVideoPlayer(root) {
 	let manifestUrl = new URL(initialBundleRaw, location.href);
 	let manifest;
 	let activeLang = query.lang;
+	const ancestorOrigin = window.location.ancestorOrigins?.[0];
+	const expectedParentOrigin = ancestorOrigin && ancestorOrigin !== "null" ? ancestorOrigin : void 0;
 	function emitParent(type, detail) {
 		if (window.parent && window.parent !== window) window.parent.postMessage({
 			type,
 			detail
-		}, "*");
+		}, expectedParentOrigin ?? "*");
 	}
 	async function fetchManifest(url) {
 		const res = await fetch(url.href);
@@ -4089,6 +4326,7 @@ async function mountWebVideoPlayer(root) {
 	const triggeredCompanionCues = /* @__PURE__ */ new Set();
 	let lastCompanionPlayMs;
 	let lastChapterId;
+	let readyEmitted = false;
 	let rafId = 0;
 	let lastTickTs = 0;
 	let playSessionId = 0;
@@ -4281,15 +4519,18 @@ async function mountWebVideoPlayer(root) {
 	window.addEventListener("message", (event) => {
 		const msg = event.data;
 		if (!msg || typeof msg !== "object" || typeof msg.type !== "string") return;
-		if (event.source === window.parent && msg.type === "webvideo:cmd") {
-			switch (msg.command) {
+		if (window.parent !== window && event.source === window.parent && msg.type === "webvideo:cmd") {
+			if (!isAllowedMessageOrigin(event.origin, expectedParentOrigin, { allowOpaque: true })) return;
+			const cmd = parseHostCommand(msg);
+			if (!cmd) return;
+			switch (cmd.command) {
 				case "setAppearance":
-					if ("theme" in msg) {
-						themeSelect.value = msg.theme === "light" ? "light" : "dark";
+					if (cmd.theme !== void 0) {
+						themeSelect.value = cmd.theme;
 						document.documentElement.dataset.theme = themeSelect.value;
 					}
-					if ("accent" in msg) {
-						customAccent = typeof msg.accent === "string" ? normalizeHexColor(msg.accent) : void 0;
+					if ("accent" in cmd) {
+						customAccent = typeof cmd.accent === "string" ? normalizeHexColor(cmd.accent) : void 0;
 						query.accent = customAccent;
 						applyAccent();
 					}
@@ -4305,24 +4546,24 @@ async function mountWebVideoPlayer(root) {
 					play();
 					break;
 				case "seek":
-					if (typeof msg.ms === "number") seek(msg.ms);
+					seek(cmd.ms);
 					break;
 				case "setRate":
-					if (typeof msg.rate === "number") setRate(msg.rate);
+					setRate(cmd.rate);
 					break;
 				case "setMuted":
-					if (typeof msg.muted === "boolean") setMuted(msg.muted);
+					setMuted(cmd.muted);
 					break;
 				case "setVolume":
-					if (typeof msg.volume === "number") setVolume(msg.volume);
+					setVolume(cmd.volume);
 					break;
 				case "setChapter":
-					if (typeof msg.chapterId === "string") jumpToChapter(msg.chapterId);
+					jumpToChapter(cmd.chapterId);
 					break;
 				case "setCut":
-					if (typeof msg.cutId === "string") setCut(msg.cutId);
+					setCut(cmd.cutId);
 					break;
-				case "setLang": if (typeof msg.lang === "string") switchLocale(msg.lang);
+				case "setLang": switchLocale(cmd.lang);
 			}
 			return;
 		}
@@ -4546,7 +4787,7 @@ async function mountWebVideoPlayer(root) {
 			nextBtn.disabled = chPos < 0 || chPos >= chs.length - 1;
 			if (ch.id !== lastChapterId) {
 				lastChapterId = ch.id;
-				emitParent("webvideo:chapter", {
+				if (readyEmitted) emitParent("webvideo:chapter", {
 					chapterId: ch.id,
 					index: ch.index,
 					title: ch.title,
@@ -5097,6 +5338,7 @@ async function mountWebVideoPlayer(root) {
 	}
 	elapsedMs = clamp(startMs, 0, manifest.duration_ms);
 	renderFrame(elapsedMs, true);
+	readyEmitted = true;
 	emitParent("webvideo:ready", {
 		status: "ready",
 		elapsedMs: Math.round(elapsedMs),
@@ -5106,6 +5348,13 @@ async function mountWebVideoPlayer(root) {
 		lang: manifest.lang,
 		playbackRate,
 		muted
+	});
+	const initialChapter = companion.getActiveChapter();
+	if (initialChapter) emitParent("webvideo:chapter", {
+		chapterId: initialChapter.id,
+		index: initialChapter.index,
+		title: initialChapter.title,
+		startMs: initialChapter.start_ms
 	});
 	if (query.autoplay) play();
 }
