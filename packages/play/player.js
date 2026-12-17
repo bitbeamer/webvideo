@@ -6523,6 +6523,6 @@ async function mountWebVideoPlayer(root) {
 }
 if (typeof document !== "undefined") {
 	const root = document.getElementById("webvideo-root");
-	if (root) mountWebVideoPlayer(root);
+	if (root && !root.dataset.manualMount) mountWebVideoPlayer(root);
 }
 export { mountWebVideoPlayer };

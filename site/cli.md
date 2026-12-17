@@ -15,7 +15,7 @@ Run the launcher from the directory containing `my-video`.
 npx @webvideo/play ./my-video
 ```
 
-Open the address printed in the terminal. Press `Ctrl+C` to stop the server. If you omit the target, the launcher looks for `webvideo.json` in the current directory.
+On interactive desktops, the launcher automatically opens the preview in your default browser and always prints the URL in the terminal. In CI, SSH, headless, or non-interactive sessions it prints the URL without launching a browser. Press `Ctrl+C` to stop the server. If you omit the target, the launcher looks for `webvideo.json` in the current directory.
 
 You can also open a localized manifest or a remote URL. The launcher preserves playback parameters such as `?t=7` on the local player URL.
 
@@ -48,16 +48,31 @@ npm run site:build
 npm --prefix site run preview -- --host 0.0.0.0 --port 4173
 ```
 
+## Live hot reload (`--watch`)
+
+When editing a local video, pass `--watch` to pause on a frame, edit the manifest or assets, and see the refreshed frame in the same tab:
+
+```sh
+npx @webvideo/play ./my-video --watch
+```
+
+- **Local scope only**: Watches the served directory recursively for saves, renames, and replacements across root, localized, and nested manifests, captions, audio, images, video, HTML views, scripts, and styles while preserving directory and symlink restrictions. Remote `http://` / `https://` targets cannot use `--watch`. Ordinary playback without `--watch` carries zero watch traffic.
+- **Safe recovery**: New revisions are validated before switching. If a save is incomplete or invalid, the last working preview stays intact with an error banner and recovers automatically on the next valid save.
+- **State retention**: Restores the master timestamp (clamped to the new duration), play/pause state, playback rate, volume, mute, and valid cut, locale, and caption selections. HTML views restart their private JavaScript state on reload.
+
 ## Server options & behavior
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `--host <address>` | `127.0.0.1` | Bind address. Set `--host 0.0.0.0` on remote machines or containers within a trusted network. |
+| `--host <address>` | `127.0.0.1` | Bind address. Set `--host 0.0.0.0` on remote machines or containers within a trusted network. Wildcard binds open a loopback URL locally while printing LAN instructions. |
 | `--port <0..65535>` | `0` | Listening port (`0` automatically picks an available port; set `--port 8080` for a fixed port). |
+| `--watch` | off | Watch the local bundle directory and hot-reload in place at the current playback position. |
+| `--open` | desktop TTY | Explicitly open the preview in the default browser (overrides CI/SSH/headless detection). |
+| `--no-open` | — | Print the preview URL without opening a browser. Cannot be combined with `--open`. |
 | `-h`, `--help` | — | Print usage and exit. |
 
 ```sh
-npx @webvideo/play ./my-video --host 0.0.0.0 --port 8080
+npx @webvideo/play ./my-video --watch --host 0.0.0.0 --port 8080 --no-open
 ```
 
 - **Directory scoping**: Always point `--host 0.0.0.0` at a dedicated video directory—anyone who can reach the server can read files inside that folder. Path traversal segments (`..`) and symlinks resolving outside the target directory are rejected with HTTP `403`, preventing access to unrelated local files.
