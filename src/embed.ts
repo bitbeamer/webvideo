@@ -234,7 +234,7 @@ class WebVideoPlayerElement extends HTMLElement {
       iframe.allow = 'autoplay; fullscreen; clipboard-write';
       iframe.allowFullscreen = true;
       iframe.loading = 'lazy';
-      iframe.sandbox.add('allow-scripts', 'allow-same-origin', 'allow-popups', 'allow-popups-to-escape-sandbox');
+      iframe.sandbox.add('allow-scripts', 'allow-same-origin', 'allow-forms', 'allow-popups', 'allow-popups-to-escape-sandbox');
       iframe.addEventListener('load', () => {
         this.#clearRevealTimer();
         this.#revealTimer = window.setTimeout(() => this.#reveal(), 350);

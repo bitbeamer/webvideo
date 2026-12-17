@@ -40,10 +40,12 @@ To host a self-contained WebVideo with zero external requests, include `player.j
 
 *(Note: To compose one WebVideo inside another WebVideo on a single synchronized master clock rather than embedding a separate player frame, use a [`kind: "webvideo"` visual layer](/layers#nested-kind-webvideo-compositions).)*
 
-### Origins & Content Security Policy (CSP)
+### Origins, sandboxing & Content Security Policy (CSP)
 
-- **Host page**: Allow the player origin in `frame-src`. When loading `<webvideo-player>` via `embed.js`, allow its script origin in `script-src` (self-hosting works with `script-src 'self'`).
-- **Player page**: Allow the embedding site in `frame-ancestors`, permit inline styles for dynamic layer transforms, and allow image, font, media, frame, and fetch origins (plus `blob:` if loading object URLs).
+- **Origin separation first**: Frame third-party WebVideos from a different origin than any privileged host application. `<webvideo-player>` applies `sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"`, which preserves normal JavaScript interactions, form submissions, and publisher API requests for cross-origin views while keeping them isolated from the host page’s DOM, storage, and cookies. As noted in [MDN’s `iframe` sandbox guidance](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe#sandbox), combining `allow-scripts` and `allow-same-origin` does **not** isolate a document served from the *same* origin as the host—never rely on `sandbox` alone to contain untrusted same-origin HTML.
+- **Stricter iframe restrictions**: If you embed untrusted content and do not need publisher storage, cookies, or same-origin API requests, you can use a manual `<iframe>` without `allow-same-origin` (creating an opaque origin) or without `allow-forms`. Explain any affected interactive views rather than relaxing host isolation.
+- **Host page CSP**: Allow the player origin in `frame-src`. When loading `<webvideo-player>` via `embed.js`, allow its script origin in `script-src` (self-hosting works with `script-src 'self'`).
+- **Player page CSP**: Allow the embedding site in `frame-ancestors`, permit inline styles for dynamic layer transforms, and allow image, font, media, frame, and fetch origins (plus `blob:` if loading object URLs). Restrict `frame-src` to expected publisher origins when operating a private player.
 - **Cross-origin manifests**: When using a shared player page (`player-src="https://webvideo.dev/play/"`), the asset host must enable CORS (`Access-Control-Allow-Origin`) on `webvideo.json` and all referenced media, SVG, and font files.
 
 ## VitePress
