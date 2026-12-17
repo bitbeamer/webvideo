@@ -9,7 +9,9 @@ import type {
   WebVideoAudioClip,
   WebVideoCameraMove,
   WebVideoChapter,
+  WebVideoCompanionCue,
   WebVideoCut,
+  WebVideoInteraction,
   WebVideoSoundtrack,
   WebVideoSubVisual,
 } from './contracts.js';
@@ -651,17 +653,35 @@ export function evaluateVideoSegmentTime(
     }
   }
 
-  // Gap between/before/after segments -> freeze hold on nearest frame
-  let hold: VideoPlaybackSegment = sorted[0];
-  let atEnd = false;
+  // Gap before/between/after segments -> freeze hold on nearest source boundary (tie -> preceding end)
+  let prev: VideoPlaybackSegment | undefined;
+  let next: VideoPlaybackSegment | undefined;
   for (const seg of sorted) {
     if (elapsedMs >= seg.end_ms) {
-      hold = seg;
-      atEnd = true;
+      prev = seg;
     } else if (elapsedMs < seg.start_ms) {
-      if (!atEnd) hold = seg;
+      next = seg;
       break;
     }
+  }
+  let hold: VideoPlaybackSegment;
+  let atEnd: boolean;
+  if (prev && next) {
+    const distPrev = elapsedMs - prev.end_ms;
+    const distNext = next.start_ms - elapsedMs;
+    if (distNext < distPrev) {
+      hold = next;
+      atEnd = false;
+    } else {
+      hold = prev;
+      atEnd = true;
+    }
+  } else if (prev) {
+    hold = prev;
+    atEnd = true;
+  } else {
+    hold = next ?? sorted[0];
+    atEnd = false;
   }
   const holdRate = hold.rate ?? 1;
   const holdTrim = hold.trim_start_ms ?? 0;
@@ -814,6 +834,7 @@ export function mapChildTimeToParent(
   layer: Pick<WebVideoSubVisual, 'start_ms' | 'end_ms' | 'segments'>,
   childTimeMs: number,
   cutIntervals?: readonly CutInterval[],
+  referenceParentMs?: number,
 ): number | undefined {
   let localMs: number | undefined;
   if (cutIntervals && cutIntervals.length > 0) {
@@ -835,18 +856,35 @@ export function mapChildTimeToParent(
     ? layer.segments
     : [{ start_ms: layer.start_ms, end_ms: layer.end_ms, trim_start_ms: 0, rate: 1 }];
 
-  for (const seg of segments) {
+  const mapInSegment = (seg: VideoPlaybackSegment): number | undefined => {
     const rate = seg.rate ?? 1;
-    if (rate <= 0) continue;
+    if (rate <= 0) return undefined;
     const trim = seg.trim_start_ms ?? 0;
     const segStart = Math.max(layer.start_ms, seg.start_ms);
     const segEnd = Math.min(layer.end_ms, seg.end_ms);
-    if (segEnd <= segStart) continue;
+    if (segEnd <= segStart) return undefined;
     const localStart = trim + (segStart - seg.start_ms) * rate;
     const localEnd = trim + (segEnd - seg.start_ms) * rate;
-    if (localMs >= localStart && localMs <= localEnd) {
-      return clamp(seg.start_ms + (localMs - trim) / rate, layer.start_ms, layer.end_ms);
+    if (localMs! >= localStart && localMs! <= localEnd) {
+      return clamp(seg.start_ms + (localMs! - trim) / rate, layer.start_ms, layer.end_ms);
     }
+    return undefined;
+  };
+
+  if (referenceParentMs !== undefined) {
+    for (const seg of segments) {
+      const segStart = Math.max(layer.start_ms, seg.start_ms);
+      const segEnd = Math.min(layer.end_ms, seg.end_ms);
+      if (referenceParentMs >= segStart && referenceParentMs <= segEnd) {
+        const hit = mapInSegment(seg);
+        if (hit !== undefined) return hit;
+      }
+    }
+  }
+
+  for (const seg of segments) {
+    const hit = mapInSegment(seg);
+    if (hit !== undefined) return hit;
   }
   return undefined;
 }
@@ -854,6 +892,14 @@ export function mapChildTimeToParent(
 export interface SpeechWindow {
   start_ms: number;
   end_ms: number;
+}
+
+export function isAudibleSpeechClip(clip: WebVideoAudioClip): boolean {
+  if ((clip.kind ?? 'speech') !== 'speech') return false;
+  if (clip.end_ms <= clip.start_ms) return false;
+  if ((clip.volume ?? 1) <= 0) return false;
+  if (clip.gain && clip.gain.length > 0 && clip.gain.every(k => k.value <= 0)) return false;
+  return true;
 }
 
 export function projectChildSpeechWindows(
@@ -867,11 +913,8 @@ export function projectChildSpeechWindows(
   const baseVolume = layer.volume ?? 1;
   const rawSpeech: SpeechWindow[] = [];
   for (const clip of childAudio ?? []) {
-    if ((clip.kind ?? 'speech') !== 'speech') continue;
-    if ((clip.volume ?? 1) <= 0) continue;
-    if (clip.end_ms > clip.start_ms) {
-      rawSpeech.push({ start_ms: clip.start_ms, end_ms: clip.end_ms });
-    }
+    if (!isAudibleSpeechClip(clip)) continue;
+    rawSpeech.push({ start_ms: clip.start_ms, end_ms: clip.end_ms });
   }
   for (const win of childExtraSpeechWindows ?? []) {
     if (win.end_ms > win.start_ms) rawSpeech.push(win);
@@ -974,7 +1017,7 @@ export function evaluateSoundtrackGain(
       }
     };
     for (const clip of audioClips ?? []) {
-      if ((clip.kind ?? 'speech') !== 'speech') continue;
+      if (!isAudibleSpeechClip(clip)) continue;
       applyWindow(clip.start_ms, clip.end_ms);
     }
     for (const win of extraSpeechWindows ?? []) {
@@ -1017,4 +1060,106 @@ export function nextCutTimestamp(intervals: CutInterval[], elapsedMs: number): {
     }
   }
   return { timeMs: intervals[intervals.length - 1].endMs, ended: true };
+}
+
+export interface LayerStackEntry {
+  wrapperZ: number;
+  effectZ: number;
+}
+
+export interface LayerStackOrder {
+  byId: Map<string, LayerStackEntry>;
+  stageEffectsZ: number;
+}
+
+export function computeLayerStackOrder(visuals: readonly Pick<VisualLayerBase, 'id' | 'space' | 'z'>[]): LayerStackOrder {
+  const byId = new Map<string, LayerStackEntry>();
+  const stage: Array<{ id: string; z: number; idx: number }> = [];
+  const frame: Array<{ id: string; z: number; idx: number }> = [];
+  visuals.forEach((v, idx) => {
+    const entry = { id: v.id, z: v.z ?? 0, idx };
+    if ((v.space ?? 'stage') === 'frame') frame.push(entry);
+    else stage.push(entry);
+  });
+  const cmp = (a: { z: number; idx: number }, b: { z: number; idx: number }) => a.z - b.z || a.idx - b.idx;
+  stage.sort(cmp);
+  frame.sort(cmp);
+  stage.forEach((entry, rank) => {
+    const base = (rank + 1) * 2;
+    byId.set(entry.id, { wrapperZ: base, effectZ: base + 1 });
+  });
+  frame.forEach((entry, rank) => {
+    const base = (rank + 1) * 2;
+    byId.set(entry.id, { wrapperZ: base, effectZ: base + 1 });
+  });
+  return {
+    byId,
+    stageEffectsZ: (stage.length + 1) * 2 + 1,
+  };
+}
+
+export interface TriggeredCompanionCue {
+  index: number;
+  cue: WebVideoCompanionCue;
+}
+
+export function collectCrossedCompanionCues(
+  cues: readonly WebVideoCompanionCue[] | undefined,
+  prevMs: number,
+  nowMs: number,
+  triggered: ReadonlySet<number>,
+  includeStartBoundary = false,
+  excludeEndBoundary = false,
+): TriggeredCompanionCue[] {
+  if (!cues || cues.length === 0 || nowMs < prevMs) return [];
+  const ordered = cues
+    .map((cue, index) => ({ cue, index }))
+    .sort((a, b) => a.cue.at_ms - b.cue.at_ms || a.index - b.index);
+  const fired: TriggeredCompanionCue[] = [];
+  for (const item of ordered) {
+    if (triggered.has(item.index)) continue;
+    const t = item.cue.at_ms;
+    const afterStart = includeStartBoundary ? t >= prevMs : t > prevMs;
+    const beforeEnd = excludeEndBoundary ? t < nowMs : t <= nowMs;
+    if (afterStart && beforeEnd) fired.push(item);
+  }
+  return fired;
+}
+
+export interface TriggeredInteractionPause {
+  key: string;
+  interaction: WebVideoInteraction;
+  pauseAtMs: number;
+}
+
+export function findTriggeredInteractionPause(
+  interactions: readonly WebVideoInteraction[] | undefined,
+  prevMs: number,
+  nowMs: number,
+  triggered: ReadonlySet<string>,
+  includeStartBoundary = false,
+): TriggeredInteractionPause | undefined {
+  if (!interactions || interactions.length === 0 || nowMs < prevMs) return undefined;
+  let best: TriggeredInteractionPause | undefined;
+  for (const inter of interactions) {
+    if (!inter.pause) continue;
+    const key = `${inter.id}:${inter.pause}`;
+    if (triggered.has(key)) continue;
+    let triggerMs: number;
+    let pauseAtMs: number;
+    if (inter.pause === 'start') {
+      triggerMs = inter.start_ms;
+      pauseAtMs = inter.start_ms;
+    } else {
+      triggerMs = Math.max(inter.start_ms, inter.end_ms - 1);
+      pauseAtMs = triggerMs;
+    }
+    const crossed = includeStartBoundary
+      ? triggerMs >= prevMs && triggerMs <= nowMs
+      : triggerMs > prevMs && triggerMs <= nowMs;
+    if (crossed && (!best || pauseAtMs < best.pauseAtMs)) {
+      best = { key, interaction: inter, pauseAtMs };
+    }
+  }
+  return best;
 }

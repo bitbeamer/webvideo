@@ -182,6 +182,69 @@ function drawStampIcon(ctx: CanvasRenderingContext2D, icon: StampIcon, size: num
   ctx.restore();
 }
 
+export interface ResolvedLaserPoint {
+  x: number;
+  y: number;
+  dwell_ms?: number;
+}
+
+export function sampleLaserPosition(
+  points: readonly ResolvedLaserPoint[],
+  startMs: number,
+  endMs: number,
+  tMs: number,
+  interpolation: 'linear' | 'smooth' = 'linear',
+): { x: number; y: number } {
+  if (points.length === 0) return { x: 0, y: 0 };
+  if (points.length === 1) return { x: points[0].x, y: points[0].y };
+
+  const totalDur = Math.max(1, endMs - startMs);
+  const elapsed = clamp(tMs - startMs, 0, totalDur);
+  const rawDwells = points.map(p => Math.max(0, p.dwell_ms ?? 0));
+  const totalDwell = rawDwells.reduce((sum, d) => sum + d, 0);
+
+  let dwells: number[];
+  let movePerSeg: number;
+  if (totalDwell >= totalDur && totalDwell > 0) {
+    const scale = totalDur / totalDwell;
+    dwells = rawDwells.map(d => d * scale);
+    movePerSeg = 0;
+  } else {
+    dwells = rawDwells;
+    movePerSeg = (totalDur - totalDwell) / (points.length - 1);
+  }
+
+  let cursor = 0;
+  for (let i = 0; i < points.length; i++) {
+    const dwellEnd = cursor + dwells[i];
+    if (elapsed <= dwellEnd || i === points.length - 1) {
+      return { x: points[i].x, y: points[i].y };
+    }
+    cursor = dwellEnd;
+    const moveEnd = cursor + movePerSeg;
+    if (movePerSeg > 0 && elapsed < moveEnd) {
+      const localT = clamp((elapsed - cursor) / movePerSeg, 0, 1);
+      if (interpolation === 'smooth' && points.length >= 3) {
+        const p0 = points[Math.max(0, i - 1)];
+        const p1 = points[i];
+        const p2 = points[i + 1];
+        const p3 = points[Math.min(points.length - 1, i + 2)];
+        return {
+          x: catmullRom(p0.x, p1.x, p2.x, p3.x, localT),
+          y: catmullRom(p0.y, p1.y, p2.y, p3.y, localT),
+        };
+      }
+      return {
+        x: lerp(points[i].x, points[i + 1].x, localT),
+        y: lerp(points[i].y, points[i + 1].y, localT),
+      };
+    }
+    cursor = moveEnd;
+  }
+  const last = points[points.length - 1];
+  return { x: last.x, y: last.y };
+}
+
 export function paintWebVideoEffects(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -310,9 +373,9 @@ export function paintWebVideoEffects(
 
       case 'spotlight': {
         const allBoxes: NormalizedBox[] = [];
-        for (const t of effect.targets) {
-          allBoxes.push(...resolveBoxes(effect.id, t, effect.visual, resolveGeometry).boxes);
-        }
+        effect.targets.forEach((t, idx) => {
+          allBoxes.push(...resolveBoxes(`${effect.id}:${idx}`, t, effect.visual, resolveGeometry).boxes);
+        });
         const padX = (effect.padding?.x ?? 0.012) * width;
         const padY = (effect.padding?.y ?? 0.012) * height;
         const r = effect.radius ?? 14;
@@ -366,36 +429,15 @@ export function paintWebVideoEffects(
       }
 
       case 'laser': {
-        const resolvedPts: Array<{ x: number; y: number; dwell: number }> = [];
-        for (const pt of effect.points) {
-          const coord = resolveEndpoint(effect.id, pt, effect.visual, resolveGeometry);
-          if (coord) resolvedPts.push({ x: coord.x, y: coord.y, dwell: pt.dwell_ms ?? 0 });
-        }
+        const resolvedPts: ResolvedLaserPoint[] = [];
+        effect.points.forEach((pt, idx) => {
+          const coord = resolveEndpoint(`${effect.id}:pt:${idx}`, pt, effect.visual, resolveGeometry);
+          if (coord) resolvedPts.push({ x: coord.x, y: coord.y, dwell_ms: pt.dwell_ms ?? 0 });
+        });
         if (resolvedPts.length === 0) break;
 
-        const totalDur = Math.max(1, effect.end_ms - effect.start_ms);
-        const samplePos = (tMs: number): { x: number; y: number } => {
-          if (resolvedPts.length === 1) return resolvedPts[0];
-          const progress = clamp((tMs - effect.start_ms) / totalDur, 0, 1);
-          const segs = resolvedPts.length - 1;
-          const f = progress * segs;
-          const idx = Math.min(segs - 1, Math.floor(f));
-          const localT = f - idx;
-          if (effect.interpolation === 'smooth' && resolvedPts.length >= 3) {
-            const p0 = resolvedPts[Math.max(0, idx - 1)];
-            const p1 = resolvedPts[idx];
-            const p2 = resolvedPts[idx + 1];
-            const p3 = resolvedPts[Math.min(resolvedPts.length - 1, idx + 2)];
-            return {
-              x: catmullRom(p0.x, p1.x, p2.x, p3.x, localT),
-              y: catmullRom(p0.y, p1.y, p2.y, p3.y, localT),
-            };
-          }
-          return {
-            x: lerp(resolvedPts[idx].x, resolvedPts[idx + 1].x, localT),
-            y: lerp(resolvedPts[idx].y, resolvedPts[idx + 1].y, localT),
-          };
-        };
+        const samplePos = (tMs: number): { x: number; y: number } =>
+          sampleLaserPosition(resolvedPts, effect.start_ms, effect.end_ms, tMs, effect.interpolation ?? 'linear');
 
         // Smooth continuous glowing comet trail
         const trailMs = effect.trail_ms ?? 260;
@@ -448,8 +490,8 @@ export function paintWebVideoEffects(
       }
 
       case 'arrow': {
-        const pFrom = resolveEndpoint(effect.id, effect.from, effect.visual, resolveGeometry);
-        const pTo = resolveEndpoint(effect.id, effect.to, effect.visual, resolveGeometry);
+        const pFrom = resolveEndpoint(`${effect.id}:from`, effect.from, effect.visual, resolveGeometry);
+        const pTo = resolveEndpoint(`${effect.id}:to`, effect.to, effect.visual, resolveGeometry);
         if (!pFrom || !pTo) break;
 
         const x1 = pFrom.x * width;

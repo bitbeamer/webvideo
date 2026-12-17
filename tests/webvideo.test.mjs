@@ -3,11 +3,15 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import Ajv from 'ajv';
-import { isWebVideoManifest } from '../dist/contracts.js';
+import { isWebVideoManifest, validateWebVideoManifest } from '../dist/contracts.js';
+import { paintWebVideoEffects, sampleLaserPosition } from '../dist/effects.js';
+import { parseWebVtt } from '../dist/vtt.js';
 import { isWebVideoManifestFilename, parsePlaybackQuery, webVideoUrls } from '../dist/urls.js';
 import {
   applyEasing,
   assertValidSubVideoNesting,
+  collectCrossedCompanionCues,
+  computeLayerStackOrder,
   evaluateAudioClipGain,
   evaluateAudioClipPan,
   evaluateCamera,
@@ -15,7 +19,9 @@ import {
   evaluateSubVideoClock,
   evaluateVideoSegmentTime,
   evaluateVisualState,
+  findTriggeredInteractionPause,
   formatMaskCss,
+  isAudibleSpeechClip,
   mapChildTimeToParent,
   nextCutTimestamp,
   projectChildSpeechWindows,
@@ -541,6 +547,16 @@ test('nested kind: "webvideo" clock/cut mapping, cycle rejection, depth cap, and
   assert.equal(mapChildTimeToParent(layer, 2000, cutIntervals), 2000);
   assert.equal(mapChildTimeToParent(layer, 9000, cutIntervals), 3500);
   assert.equal(mapChildTimeToParent(layer, 6000, cutIntervals), undefined);
+  // Repeated source ranges resolve against the active parent segment when referenceParentMs is supplied
+  const repeatedSegLayer = {
+    start_ms: 0,
+    end_ms: 5000,
+    segments: [
+      { start_ms: 0, end_ms: 2000, trim_start_ms: 0, rate: 1 },
+      { start_ms: 3000, end_ms: 5000, trim_start_ms: 0, rate: 1 },
+    ],
+  };
+  assert.equal(mapChildTimeToParent(repeatedSegLayer, 1000, undefined, 3500), 4000);
 
   // 3. Unmuted child speech ducks parent soundtrack; muted child does not
   const childAudio = [
@@ -575,4 +591,345 @@ test('src/** and schemas/webvideo.v1.json contain zero authoring-tool leaks', as
     const text = await readFile(file, 'utf8');
     assert.doesNotMatch(text, forbidden, `${file} contains forbidden vocabulary`);
   }
+});
+
+test('#33: effects look up suffixed measurement IDs for arrows, spotlights, and lasers', () => {
+  const seenIds = [];
+  const resolveGeometry = (id) => {
+    seenIds.push(id);
+    const map = {
+      'arr1:from': { box: { x: 0.1, y: 0.1, width: 0.1, height: 0.1 } },
+      'arr1:to': { box: { x: 0.8, y: 0.8, width: 0.1, height: 0.1 } },
+      'las1:pt:0': { box: { x: 0.2, y: 0.2, width: 0.1, height: 0.1 } },
+      'las1:pt:1': { box: { x: 0.6, y: 0.6, width: 0.1, height: 0.1 } },
+    };
+    return map[id];
+  };
+  const noop = () => {};
+  const ctx = {
+    clearRect: noop,
+    save: noop,
+    restore: noop,
+    beginPath: noop,
+    moveTo: noop,
+    lineTo: noop,
+    quadraticCurveTo: noop,
+    closePath: noop,
+    stroke: noop,
+    fill: noop,
+    arc: noop,
+    createRadialGradient: () => ({ addColorStop: noop }),
+  };
+
+  paintWebVideoEffects(
+    ctx,
+    1280,
+    720,
+    [
+      {
+        id: 'arr1',
+        kind: 'arrow',
+        visual: 'v1',
+        start_ms: 0,
+        end_ms: 1000,
+        from: { target: { selector: '#a' } },
+        to: { target: { selector: '#b' } },
+        color: '#38bdf8',
+        opacity: 1,
+        width: 3,
+      },
+      {
+        id: 'las1',
+        kind: 'laser',
+        visual: 'v1',
+        start_ms: 0,
+        end_ms: 1000,
+        points: [
+          { target: { selector: '#p0' } },
+          { target: { selector: '#p1' } },
+        ],
+        color: '#ef4444',
+        opacity: 1,
+        radius: 6,
+      },
+    ],
+    500,
+    resolveGeometry,
+  );
+
+  assert.deepEqual(seenIds, ['arr1:from', 'arr1:to', 'las1:pt:0', 'las1:pt:1']);
+});
+
+test('#34: validateWebVideoManifest rejects malformed effects, reversed intervals, duplicate IDs, and missing references', () => {
+  const base = {
+    version: 1,
+    viewport: { width: 1280, height: 720 },
+    duration_ms: 5000,
+    visuals: [{ id: 'v1', kind: 'svg', src: 'a.svg', start_ms: 0, end_ms: 5000 }],
+    chapters: [{ id: 'ch1', index: 1, title: 'Intro', start_ms: 0, end_ms: 5000, transcript: [], snippets: [], links: [] }],
+  };
+  assert.equal(validateWebVideoManifest(base), null);
+  assert.equal(isWebVideoManifest(base), true);
+
+  // Malformed laser with waypoints instead of points
+  const badLaser = {
+    ...base,
+    effects: [{ id: 'e1', kind: 'laser', start_ms: 0, end_ms: 1000, waypoints: [{ x: 0.1, y: 0.1 }], color: '#f00', opacity: 1, radius: 5 }],
+  };
+  assert.match(validateWebVideoManifest(badLaser) ?? '', /laser.*points/i);
+  assert.equal(isWebVideoManifest(badLaser), false);
+
+  // Malformed spotlight with target instead of targets
+  const badSpotlight = {
+    ...base,
+    effects: [{ id: 'e1', kind: 'spotlight', start_ms: 0, end_ms: 1000, target: { box: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 } }, opacity: 0.6 }],
+  };
+  assert.match(validateWebVideoManifest(badSpotlight) ?? '', /spotlight.*targets/i);
+
+  // Reversed interval
+  const reversedVisual = {
+    ...base,
+    visuals: [{ id: 'v1', kind: 'svg', src: 'a.svg', start_ms: 2000, end_ms: 1000 }],
+  };
+  assert.match(validateWebVideoManifest(reversedVisual) ?? '', /end_ms > start_ms/i);
+
+  // Duplicate visual ID
+  const dupVisual = {
+    ...base,
+    visuals: [
+      { id: 'v1', kind: 'svg', src: 'a.svg', start_ms: 0, end_ms: 2000 },
+      { id: 'v1', kind: 'svg', src: 'b.svg', start_ms: 2000, end_ms: 4000 },
+    ],
+  };
+  assert.match(validateWebVideoManifest(dupVisual) ?? '', /duplicate visual id/i);
+
+  // Missing parent reference
+  const missingParent = {
+    ...base,
+    visuals: [{ id: 'v1', kind: 'svg', src: 'a.svg', parent: 'ghost', start_ms: 0, end_ms: 2000 }],
+  };
+  assert.match(validateWebVideoManifest(missingParent) ?? '', /missing parent/i);
+
+  // Missing chapter in cut
+  const missingCutChapter = {
+    ...base,
+    cuts: [{ id: 'short', label: 'Short', chapters: ['ch1', 'ch-missing'] }],
+  };
+  assert.match(validateWebVideoManifest(missingCutChapter) ?? '', /missing chapter/i);
+
+  // Missing visual in effect
+  const missingEffectVisual = {
+    ...base,
+    effects: [{ id: 'e1', kind: 'highlight', visual: 'missing-vis', start_ms: 0, end_ms: 1000, target: { box: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 } }, color: '#ff0', opacity: 0.5 }],
+  };
+  assert.match(validateWebVideoManifest(missingEffectVisual) ?? '', /missing visual/i);
+});
+
+test('#35: parseWebVtt parses cues, timestamps, voice speakers, notes, and skips malformed entries', () => {
+  const vtt = `\uFEFFWEBVTT - Demo captions
+
+NOTE This comment is ignored
+
+STYLE
+::cue { color: white; }
+
+1
+00:00.500 --> 00:02.250 align:center
+<v Alice>Hello <b>world</b> &amp; friends</v>
+
+00:01:03.000 --> 00:01:05.500
+Line one
+Line two
+
+NOTE1
+00:01:06.000 --> 00:01:07.000
+Identifier starting with NOTE
+
+STYLES
+00:01:07.000 --> 00:01:08.000
+Identifier starting with STYLE
+
+REGION1
+00:01:08.000 --> 00:01:09.000
+Identifier starting with REGION
+
+bad --> timestamp
+Ignored cue
+`;
+  const cues = parseWebVtt(vtt);
+  assert.equal(cues.length, 5);
+  assert.deepEqual(cues[0], {
+    index: 1,
+    start_ms: 500,
+    end_ms: 2250,
+    text: 'Hello world & friends',
+    speaker: 'Alice',
+  });
+  assert.deepEqual(cues[1], {
+    index: 2,
+    start_ms: 63000,
+    end_ms: 65500,
+    text: 'Line one\nLine two',
+  });
+  assert.deepEqual(cues.slice(2).map(c => c.text), [
+    'Identifier starting with NOTE',
+    'Identifier starting with STYLE',
+    'Identifier starting with REGION',
+  ]);
+});
+
+test('#36: sampleLaserPosition honors point dwell_ms and scales overlong holds proportionally', () => {
+  const pts = [
+    { x: 0.1, y: 0.2, dwell_ms: 500 },
+    { x: 0.9, y: 0.2, dwell_ms: 0 },
+  ];
+  // During the 500 ms dwell on point 0, head stays at point 0
+  assert.deepEqual(sampleLaserPosition(pts, 0, 1000, 0), { x: 0.1, y: 0.2 });
+  assert.deepEqual(sampleLaserPosition(pts, 0, 1000, 250), { x: 0.1, y: 0.2 });
+  assert.deepEqual(sampleLaserPosition(pts, 0, 1000, 500), { x: 0.1, y: 0.2 });
+  // After dwell, moves across remaining 500 ms
+  const mid = sampleLaserPosition(pts, 0, 1000, 750);
+  assert.ok(Math.abs(mid.x - 0.5) < 1e-6);
+  assert.deepEqual(sampleLaserPosition(pts, 0, 1000, 1000), { x: 0.9, y: 0.2 });
+
+  // Overlong holds (total dwell 2000 ms > 1000 ms duration) scale proportionally: 1500/2000 = 750ms at p0, 250ms at p1
+  const overlong = [
+    { x: 0.2, y: 0.2, dwell_ms: 1500 },
+    { x: 0.8, y: 0.8, dwell_ms: 500 },
+  ];
+  assert.deepEqual(sampleLaserPosition(overlong, 0, 1000, 700), { x: 0.2, y: 0.2 });
+  assert.deepEqual(sampleLaserPosition(overlong, 0, 1000, 800), { x: 0.8, y: 0.8 });
+});
+
+test('#37: interaction pauses clamp inside the half-open interval even when frames skip past end_ms', () => {
+  const interactions = [
+    { id: 'i1', kind: 'cta', start_ms: 1000, end_ms: 2000, pause: 'end', label: 'Continue' },
+    { id: 'i2', kind: 'cta', start_ms: 2000, end_ms: 3000, pause: 'start', label: 'Next' },
+  ];
+  const triggered = new Set();
+
+  // Frame skips from 1800ms to 2200ms (e.g., 4x rate): must pause at 1999ms (still inside i1)
+  const hit1 = findTriggeredInteractionPause(interactions, 1800, 2200, triggered);
+  assert.ok(hit1);
+  assert.equal(hit1.key, 'i1:end');
+  assert.equal(hit1.pauseAtMs, 1999);
+  assert.ok(hit1.pauseAtMs >= interactions[0].start_ms && hit1.pauseAtMs < interactions[0].end_ms);
+
+  // After marking i1:end triggered and advancing past 2000ms, i2:start pauses at 2000ms
+  triggered.add(hit1.key);
+  const hit2 = findTriggeredInteractionPause(interactions, 1999, 2050, triggered);
+  assert.ok(hit2);
+  assert.equal(hit2.key, 'i2:start');
+  assert.equal(hit2.pauseAtMs, 2000);
+});
+
+test('#38: collectCrossedCompanionCues fires crossed cues in timeline order across large frame steps and loops', () => {
+  const cues = [
+    { at_ms: 1200, open: true, tab: 'links' },
+    { at_ms: 950, open: true, tab: 'code' },
+    { at_ms: 2500, open: false },
+  ];
+  const triggered = new Set();
+
+  // 4x frame jump from 900ms to 1300ms crosses both 950ms and 1200ms in chronological order
+  const crossed = collectCrossedCompanionCues(cues, 900, 1300, triggered);
+  assert.deepEqual(crossed.map(c => c.cue.at_ms), [950, 1200]);
+  for (const item of crossed) triggered.add(item.index);
+
+  // Already-triggered cues do not fire again
+  assert.deepEqual(collectCrossedCompanionCues(cues, 900, 1300, triggered), []);
+
+  // After loop reset (clearing triggered), cues fire again
+  triggered.clear();
+  const replayed = collectCrossedCompanionCues(cues, 900, 1300, triggered);
+  assert.deepEqual(replayed.map(c => c.cue.at_ms), [950, 1200]);
+
+  // Outgoing cut flush excludes the half-open end boundary (1000ms) while incoming start includes 3000ms
+  const cutCues = [
+    { at_ms: 995, open: true, tab: 'code' },
+    { at_ms: 1000, open: false },
+    { at_ms: 3000, open: true, tab: 'links' },
+  ];
+  const cutTriggered = new Set();
+  assert.deepEqual(
+    collectCrossedCompanionCues(cutCues, 990, 1000, cutTriggered, false, true).map(c => c.cue.at_ms),
+    [995],
+  );
+  assert.deepEqual(
+    collectCrossedCompanionCues(cutCues, 3000, 3000, cutTriggered, true).map(c => c.cue.at_ms),
+    [3000],
+  );
+});
+
+test('#39: computeLayerStackOrder preserves fractional z, equal-z order, and keeps stage effects above high-z visuals', () => {
+  const order = computeLayerStackOrder([
+    { id: 'high', space: 'stage', z: 1000 },
+    { id: 'frac-b', space: 'stage', z: 1.5 },
+    { id: 'frac-a', space: 'stage', z: 1.2 },
+    { id: 'tie-1', space: 'stage', z: 1.2 },
+    { id: 'frame-hud', space: 'frame', z: 0.5 },
+  ]);
+  const zFracA = order.byId.get('frac-a');
+  const zTie1 = order.byId.get('tie-1');
+  const zFracB = order.byId.get('frac-b');
+  const zHigh = order.byId.get('high');
+  assert.ok(zFracA && zTie1 && zFracB && zHigh);
+  assert.ok(Number.isInteger(zFracA.wrapperZ) && Number.isInteger(zFracB.wrapperZ));
+  assert.ok(zFracA.wrapperZ < zFracA.effectZ);
+  assert.ok(zFracA.effectZ < zTie1.wrapperZ);
+  assert.ok(zTie1.effectZ < zFracB.wrapperZ);
+  assert.ok(zFracB.effectZ < zHigh.wrapperZ);
+  assert.ok(zHigh.effectZ < order.stageEffectsZ);
+});
+
+test('#40: zero-volume and all-zero-gain speech clips do not duck soundtrack on root or nested timelines', () => {
+  const track = { src: 'bed.wav', duration_ms: 10000, volume: 1, ducking: { gain: 0.2, attack_ms: 100, release_ms: 200 } };
+  const silentVol = { id: 's0', kind: 'speech', src: 's.wav', start_ms: 1000, end_ms: 3000, duration_ms: 2000, volume: 0 };
+  const silentGain = {
+    id: 'sg0',
+    kind: 'speech',
+    src: 's.wav',
+    start_ms: 1000,
+    end_ms: 3000,
+    duration_ms: 2000,
+    volume: 1,
+    gain: [{ at_ms: 1000, value: 0 }, { at_ms: 3000, value: 0 }],
+  };
+  const audible = { id: 's1', kind: 'speech', src: 's.wav', start_ms: 1000, end_ms: 3000, duration_ms: 2000, volume: 0.8 };
+
+  assert.equal(isAudibleSpeechClip(silentVol), false);
+  assert.equal(isAudibleSpeechClip(silentGain), false);
+  assert.equal(isAudibleSpeechClip(audible), true);
+
+  // Root soundtrack ignores silent speech
+  assert.equal(evaluateSoundtrackGain(track, [silentVol, silentGain], 2000, 10000), 1);
+  // Audible overlapping speech still ducks
+  assert.ok(Math.abs(evaluateSoundtrackGain(track, [silentVol, audible], 2000, 10000) - 0.2) < 1e-6);
+
+  // Child projection matches root eligibility
+  const layer = { start_ms: 0, end_ms: 10000, muted: false, volume: 1 };
+  assert.deepEqual(projectChildSpeechWindows(layer, [silentVol, silentGain], 10000), []);
+  assert.deepEqual(projectChildSpeechWindows(layer, [silentVol, audible], 10000), [{ start_ms: 1000, end_ms: 3000 }]);
+});
+
+test('#41: evaluateVideoSegmentTime holds the nearest source boundary in segment gaps with tie going to previous end', () => {
+  const segments = [
+    { start_ms: 0, end_ms: 1000, trim_start_ms: 0, rate: 1 },
+    { start_ms: 2000, end_ms: 3000, trim_start_ms: 7000, rate: 1 },
+  ];
+  // Closer to previous end (1000ms) -> holds 1.0s
+  const nearPrev = evaluateVideoSegmentTime(segments, 0, 1200, true, 1, false, 1);
+  assert.equal(nearPrev.active, false);
+  assert.equal(nearPrev.timeSec, 1);
+  // Exact midpoint tie (1500ms) -> holds preceding end (1.0s)
+  const midTie = evaluateVideoSegmentTime(segments, 0, 1500, true, 1, false, 1);
+  assert.equal(midTie.timeSec, 1);
+  // Closer to next start (2000ms) -> holds 7.0s
+  const nearNext = evaluateVideoSegmentTime(segments, 0, 1999, true, 1, false, 1);
+  assert.equal(nearNext.active, false);
+  assert.equal(nearNext.timeSec, 7);
+  // Nested sub-video clock inherits the same nearest-boundary hold
+  const subHold = evaluateSubVideoClock({ start_ms: 0, end_ms: 4000, segments }, 1999, true, 1, 10000);
+  assert.equal(subHold.active, false);
+  assert.equal(subHold.timeMs, 7000);
 });

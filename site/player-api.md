@@ -44,7 +44,7 @@ import '@webvideo/player'
 | `@webvideo/player/player.js` | Standalone full-document player runtime mounting `#webvideo-root`. |
 | `@webvideo/player/index.html` | Minimal dark/light/transparent-aware HTML shell loading `./player.js` against `./webvideo.json` (or `?url=`). |
 | `@webvideo/player/schema.json` | Bundled WebVideo 1.0 JSON Schema (`schemas/webvideo.v1.json`). |
-| `@webvideo/player/contracts` | TypeScript interfaces and `isWebVideoManifest` runtime guard. |
+| `@webvideo/player/contracts` | TypeScript interfaces and `isWebVideoManifest` / `validateWebVideoManifest` runtime guards. |
 | `@webvideo/player/urls` | Playback URL helpers (`webVideoUrls`, `parsePlaybackQuery`, `isWebVideoManifestFilename`, `normalizeHexColor`). |
 | `@webvideo/player/html` | `buildWebVideoPlayerHtml(title, viewport, options)` helper generating standalone `index.html` shells with `description`, `canonicalUrl`, and `posterUrl` Open Graph meta tags. |
 

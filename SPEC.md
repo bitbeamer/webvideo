@@ -117,7 +117,7 @@ For entry, ease elapsed time divided by transition duration. For exit, ease rema
 
 ### Media clocks
 
-Without segments, playback starts at source time zero when the layer begins. Otherwise sort segments by start time and use the first active segment. Source time in milliseconds equals `trim_start_ms + (t − start_ms) × rate`, with defaults 0 and 1. Segment mute and volume override layer defaults. In a gap, pause and mute the media. Before the first segment use its start, and after the last use its end.
+Without segments, playback starts at source time zero when the layer begins. Otherwise sort segments by start time and use the first active segment. Source time in milliseconds equals `trim_start_ms + (t − start_ms) × rate`, with defaults 0 and 1. Segment mute and volume override layer defaults. In a gap, pause and mute the media and hold the nearest source boundary: before the first segment use its start, after the last use its end, and between two segments use whichever boundary (`prev.end_ms` vs `next.start_ms`) is closer (breaking exact midpoint ties in favor of the preceding segment's end).
 
 For a nested cut, map source time across the selected chapter durations in chronological order, skipping excluded time. A child seek or navigation maps back through the cut and segments to the parent clock when reachable. Hold the last frame after child playback ends. The root has depth 0. Depth 2 permits a child and grandchild.
 
@@ -151,9 +151,9 @@ Static HTML pages without JavaScript work automatically: the player reveals the 
 
 The clip interval controls playback. `duration_ms` describes the source duration. Begin at `trim_start_ms` (default 0). Multiply volume (default 1) by the linearly interpolated gain envelope and linear fade factors, clamping the result to `0..2`. Hold endpoint gains outside the keyframes. Pan defaults to center.
 
-Loop the soundtrack at the decoded buffer duration. Apply its fades at the presentation boundaries. Ducking starts `attack_ms` before speech (default 180 ms), reaches `gain` at speech onset and recovers over `release_ms` (default 420 ms). Use the lowest factor for overlapping windows. Muted child segments contribute no speech windows.
+Loop the soundtrack at the decoded buffer duration. Apply its fades at the presentation boundaries. Ducking starts `attack_ms` before audible speech (default 180 ms), reaches `gain` at speech onset and recovers over `release_ms` (default 420 ms). Use the lowest factor for overlapping windows. Speech clips with `volume <= 0` or an all-zero `gain[]` envelope, as well as muted child segments, contribute no ducking windows on either root or nested timelines.
 
-Use the first default caption track or the first track if none is marked. The `vtt` field references a relative WebVTT file. For playback across players, include `cues[]` with millisecond timestamps. Display the first active inline cue as text.
+Use the first default caption track or the first track if none is marked. When a track provides non-empty inline `cues[]`, those cues take precedence; otherwise players fetch and parse the relative WebVTT file referenced by `vtt` against the active manifest URL. Display the first active cue matching `start_ms <= t < end_ms` as text.
 
 ## Stage camera and vector effects
 
@@ -165,7 +165,7 @@ Use the first default caption track or the first track if none is marked. The `v
   - **`highlight`** requires `target`, `color` and `opacity`. Optional fields are `blend`, `padding`, `radius`, `bottom_border: { color, opacity?, height? }` and `words[]`. Border height is a fraction of canvas height, default 0.004. Border opacity defaults to 0.95.
   - **`underline`** requires `target`, `color`, `opacity` and `width`. Optional fields are `blend`, `style` (`solid` or `dashed`), `offset` and `words[]`. Word timing drives the wipe.
   - **`spotlight`** requires `targets[]` and `opacity`. Optional fields are `shape` (`rounded-rect` or `ellipse`), `padding`, `radius`, `softness` and `color`.
-  - **`laser`** requires `points[]`, `color`, `opacity` and `radius`. Each point has `{ x, y }` or `{ target, anchor? }` and optional `dwell_ms`. This value requests a hold at the point. Individual points have no `at_ms` field. Optional fields are `glow`, `trail_ms` and `interpolation` (`linear` or `smooth`).
+  - **`laser`** requires `points[]`, `color`, `opacity` and `radius`. Each point has `{ x, y }` or `{ target, anchor? }` and optional `dwell_ms` (hold duration at that point). Individual points have no `at_ms` field. Remaining duration (`end_ms - start_ms - sum(dwell_ms)`) is split evenly across the travel segments between points, and both head and trail sample this schedule; if total `dwell_ms` meets or exceeds the effect duration, holds scale proportionally to fit with zero travel time. Optional fields are `glow`, `trail_ms` and `interpolation` (`linear` or `smooth`).
   - **`arrow`** requires `from` and `to` endpoints, `color`, `opacity` and `width`. Optional `curve` offsets the quadratic control point perpendicular to the line by a fraction of its length.
   - **`stamp`** requires `target` and `color`. Optional fields are `anchor`, `icon: "check" | "cross" | "warning" | "star" | "info" | "arrow-right"`, `text`, `background`, `opacity`, `scale`, `rotation_deg`, `motion: "fade" | "pop"`.
   - **`cursor`** requires `samples: [{ at_ms, x, y }]`. Optional `color` applies to the pointer and click rings. Each optional `clicks[]` entry requires `at_ms`, `x` and `y`, with optional `duration_ms` (default 450 ms).
@@ -244,6 +244,6 @@ Save [the basic example’s SVG](examples/basic/assets/intro.svg) as `assets/int
 - **`companion`**: Optional Companion panel defaults and timeline cues (`open`, `tab: "all" | "chapters" | "code" | "links"`, `cues: [{ at_ms, open?, tab? }]`) that open/close the Companion or switch tabs when playback crosses `at_ms` while respecting manual viewer toggles afterward.
 - **`locales[]`**: Alternate localized manifests (`lang`, `label`, `src`, such as sibling `webvideo.de.json`) sharing neutral `assets/` while keeping each language's own word-locked timing. Keep chapter IDs stable across locales so switching languages can seek to the matching chapter start. If there is no active chapter, start at zero. An unknown language leaves the current manifest active.
 
-An interaction is visible only during its half-open interval. A choice prefers a URL, then a chapter, then a timestamp. A choice without a destination resumes playback. A seek with both a chapter and a timestamp prefers the chapter. Use `pause: "start"` to wait for input as the overlay appears or `pause: "end"` to pause near its end.
+An interaction is visible only during its half-open interval `[start_ms, end_ms)`. A choice prefers a URL, then a chapter, then a timestamp. A choice without a destination resumes playback. A seek with both a chapter and a timestamp prefers the chapter. Use `pause: "start"` to pause at `start_ms` or `pause: "end"` to pause at `max(start_ms, end_ms - 1)` so the overlay remains visible and actionable even when a frame steps past `end_ms`.
 
-List Companion cues in chronological order. Each cue changes only the fields it supplies. A viewer’s manual changes persist until another cue or explicit control changes them.
+List Companion cues in chronological order. Each cue changes only the fields it supplies and fires in timeline order when continuous playback crosses `at_ms` (seeks and skipped cut intervals do not fire crossed cues; automatic loops and replays reset fired cues). A viewer’s manual changes persist until another cue or explicit control changes them.
