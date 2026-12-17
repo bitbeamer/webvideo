@@ -10,12 +10,6 @@ import Example from './.vitepress/theme/Example.vue'
 
 Every example below is a live, schema-validated WebVideo 1.0 bundle running directly in `<webvideo-player>` with its own `webvideo.json` manifest.
 
-## Explore WebVideo
-
-Start with two SVG files and two chapters. At 0:05 the title changes. [Open the second chapter with its code snippet](/examples/basic/?chapter=link&panel=1&tab=code), inspect [the manifest](/examples/basic/webvideo.json) or [copy the source files](https://github.com/bitbeamer/webvideo/tree/main/examples/basic). The [CLI guide](/cli) explains local playback.
-
-<Example src="/examples/basic/webvideo.json" title="Explore WebVideo" />
-
 ## 2,400 Drone Show
 
 A single-scene Three.js WebGL HTML view synchronized deterministically to `webvideo:step`'s `elapsedMs`. 2,400 luminous drones launch into a vortex, auto-pause at `0:07` so you can type up to 8 characters or choose the `webvideo.dev` logo for the swarm to draw live in 3D, and pause again at `0:20` with a branching `choice` finale.
@@ -74,3 +68,9 @@ Composes **Beneath the Surface** (`cut: "short"`), **Totality** (variable-rate `
 <Example src="/examples/nested/webvideo.json" title="Nested Composition" />
 
 [Preview the shared examples tree](/cli#preview-nested-bundles) to keep all three child manifests reachable.
+
+## Explore WebVideo
+
+The smallest example: two SVG files and two chapters. At 0:05 the title changes. [Open the second chapter with its code snippet](/examples/basic/?chapter=link&panel=1&tab=code), inspect [the manifest](/examples/basic/webvideo.json) or [copy the source files](https://github.com/bitbeamer/webvideo/tree/main/examples/basic). The [CLI guide](/cli) explains local playback.
+
+<Example src="/examples/basic/webvideo.json" title="Explore WebVideo" />
