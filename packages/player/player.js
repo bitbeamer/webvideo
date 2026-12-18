@@ -4861,6 +4861,11 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; background:var(
 html.wv-transparent, .wv-transparent body, .wv-transparent #wv-workspace, .wv-transparent #wv-stage-wrap { background:transparent }
 #webvideo-root { position:relative; width:100%; height:100%; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto }
 #webvideo-root.wv-stage-fullscreen { grid-template-rows:minmax(0,1fr) }
+html.wv-pseudo-fs, html.wv-pseudo-fs body { overflow:hidden; overscroll-behavior:none }
+#webvideo-root.wv-pseudo-fullscreen { position:fixed; inset:0; width:100vw; height:100vh; height:100dvh; z-index:2147483647; background:var(--wv-canvas); padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
+#wv-fs-exit { display:none }
+#webvideo-root.wv-pseudo-fullscreen.wv-stage-fullscreen #wv-fs-exit { display:grid; place-items:center; position:absolute; top:calc(env(safe-area-inset-top) + 12px); right:calc(env(safe-area-inset-right) + 12px); z-index:70; width:44px; height:44px; padding:0; border:0; border-radius:999px; color:#fff; background:#0b0f19b3; cursor:pointer }
+#wv-fs-exit svg { width:20px; height:20px }
 #webvideo-root.wv-stage-fullscreen #wv-workspace { grid-template-columns:minmax(0,1fr)!important; grid-template-rows:minmax(0,1fr)!important }
 #webvideo-root.wv-stage-fullscreen #wv-footer, #webvideo-root.wv-stage-fullscreen #wv-divider, #webvideo-root.wv-stage-fullscreen #wv-companion-host { display:none!important }
 #webvideo-root.wv-cinema #wv-footer { position:absolute; left:0; right:0; bottom:0; transition:opacity .25s ease, transform .25s ease }
@@ -5108,6 +5113,7 @@ async function mountWebVideoPlayer(root) {
     <div id="wv-divider" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize companion panel"></div>
     <div id="wv-companion-host"></div>
   </div>
+  <button id="wv-fs-exit" type="button" title="Exit fullscreen" aria-label="Exit fullscreen">${iconSvg("exitFull")}</button>
   <footer id="wv-footer">
     <div id="wv-scrub-host"></div>
     <div id="wv-bar" role="region" aria-label="Playback controls">
@@ -5209,6 +5215,7 @@ async function mountWebVideoPlayer(root) {
 	const settingsBtn = root.querySelector("#wv-settings-btn");
 	const fsStageBtn = root.querySelector("#wv-fs-stage-btn");
 	const fsBtn = root.querySelector("#wv-fs-btn");
+	const fsExitBtn = root.querySelector("#wv-fs-exit");
 	const shareMenu = root.querySelector("#wv-share-menu");
 	const shareChapterSelect = root.querySelector("#wv-share-chapter");
 	const shareTimeCheck = root.querySelector("#wv-share-time");
@@ -6176,7 +6183,18 @@ async function mountWebVideoPlayer(root) {
 	panelBtn.addEventListener("click", () => setPanelOpen(!workspace.classList.contains("panel-open")));
 	let fullscreenBusy = false;
 	let fullscreenBusyTimer;
+	let pendingFullscreenEnter = false;
+	let pendingFullscreenTimer;
+	let fullscreenEnterSeq = 0;
 	let stageOnlyFullscreen = false;
+	let pseudoFullscreen = false;
+	const clearPendingFullscreenEnter = () => {
+		pendingFullscreenEnter = false;
+		if (pendingFullscreenTimer !== void 0) {
+			clearTimeout(pendingFullscreenTimer);
+			pendingFullscreenTimer = void 0;
+		}
+	};
 	const clearFullscreenBusy = () => {
 		fullscreenBusy = false;
 		if (fullscreenBusyTimer !== void 0) {
@@ -6188,15 +6206,46 @@ async function mountWebVideoPlayer(root) {
 		const doc = document;
 		return doc.fullscreenElement ?? doc.webkitFullscreenElement;
 	};
+	const isFullscreenActive = () => pseudoFullscreen || Boolean(getFullscreenElement());
 	const syncFullscreenButtons = () => {
 		clearFullscreenBusy();
-		const active = Boolean(getFullscreenElement());
+		if (getFullscreenElement()) {
+			clearPendingFullscreenEnter();
+			if (pseudoFullscreen) {
+				setPseudoFullscreen(false);
+				return;
+			}
+		}
+		const active = isFullscreenActive();
 		if (!active) stageOnlyFullscreen = false;
 		root.classList.toggle("wv-stage-fullscreen", active && stageOnlyFullscreen);
 		fsBtn.classList.toggle("alt", active && !stageOnlyFullscreen);
 		fsStageBtn.classList.toggle("alt", active && stageOnlyFullscreen);
 		scheduleResize();
 		window.setTimeout(scheduleResize, 120);
+	};
+	const setPseudoFullscreen = (on) => {
+		clearPendingFullscreenEnter();
+		if (on && getFullscreenElement()) {
+			syncFullscreenButtons();
+			return;
+		}
+		if (pseudoFullscreen === on) {
+			syncFullscreenButtons();
+			return;
+		}
+		pseudoFullscreen = on;
+		root.classList.toggle("wv-pseudo-fullscreen", on);
+		document.documentElement.classList.toggle("wv-pseudo-fs", on);
+		emitParent("webvideo:fullscreen", { active: on });
+		syncFullscreenButtons();
+	};
+	const onFullscreenError = () => {
+		if (pendingFullscreenEnter) {
+			setPseudoFullscreen(true);
+			return;
+		}
+		syncFullscreenButtons();
 	};
 	const runFullscreenOp = (fn, onFail) => {
 		if (!fn) {
@@ -6205,6 +6254,10 @@ async function mountWebVideoPlayer(root) {
 		}
 		try {
 			const res = fn();
+			if (res === false) {
+				onFail?.();
+				return;
+			}
 			if (res && typeof res.then === "function") res.catch(() => {
 				onFail?.();
 			});
@@ -6216,30 +6269,51 @@ async function mountWebVideoPlayer(root) {
 		if (fullscreenBusy) return;
 		const doc = document;
 		const el = root;
-		const active = Boolean(getFullscreenElement());
+		const active = isFullscreenActive();
 		if (active && stageOnly !== stageOnlyFullscreen) {
 			stageOnlyFullscreen = stageOnly;
 			if (stageOnly) closeMenus();
 			syncFullscreenButtons();
 			return;
 		}
+		if (pseudoFullscreen) {
+			setPseudoFullscreen(false);
+			return;
+		}
 		const exitFn = doc.exitFullscreen ? () => doc.exitFullscreen() : doc.webkitExitFullscreen ? () => doc.webkitExitFullscreen() : void 0;
 		const enterFn = el.requestFullscreen ? () => el.requestFullscreen() : el.webkitRequestFullscreen ? () => el.webkitRequestFullscreen() : void 0;
+		const hasFullscreenElementProp = "fullscreenElement" in doc || "webkitFullscreenElement" in doc;
+		const nativeAllowed = Boolean(enterFn && exitFn && hasFullscreenElementProp) && (doc.fullscreenEnabled ?? doc.webkitFullscreenEnabled) !== false;
+		if (active) {
+			fullscreenBusy = true;
+			fullscreenBusyTimer = window.setTimeout(clearFullscreenBusy, 600);
+			runFullscreenOp(exitFn, syncFullscreenButtons);
+			return;
+		}
+		stageOnlyFullscreen = stageOnly;
+		if (stageOnly) closeMenus();
+		if (!nativeAllowed) {
+			setPseudoFullscreen(true);
+			return;
+		}
 		fullscreenBusy = true;
 		fullscreenBusyTimer = window.setTimeout(clearFullscreenBusy, 600);
-		if (active) runFullscreenOp(exitFn, syncFullscreenButtons);
-		else {
-			stageOnlyFullscreen = stageOnly;
-			if (stageOnly) closeMenus();
-			runFullscreenOp(enterFn, syncFullscreenButtons);
-		}
+		const enterSeq = ++fullscreenEnterSeq;
+		pendingFullscreenEnter = true;
+		pendingFullscreenTimer = window.setTimeout(() => {
+			if (pendingFullscreenEnter && enterSeq === fullscreenEnterSeq && !getFullscreenElement()) setPseudoFullscreen(true);
+		}, 300);
+		runFullscreenOp(enterFn, () => {
+			if (pendingFullscreenEnter && enterSeq === fullscreenEnterSeq) setPseudoFullscreen(true);
+		});
 	};
 	fsBtn.addEventListener("click", () => toggleFullscreenMode(false));
 	fsStageBtn.addEventListener("click", () => toggleFullscreenMode(true));
+	fsExitBtn.addEventListener("click", () => setPseudoFullscreen(false));
 	document.addEventListener("fullscreenchange", syncFullscreenButtons, { signal: listenerSignal });
 	document.addEventListener("webkitfullscreenchange", syncFullscreenButtons, { signal: listenerSignal });
-	document.addEventListener("fullscreenerror", syncFullscreenButtons, { signal: listenerSignal });
-	document.addEventListener("webkitfullscreenerror", syncFullscreenButtons, { signal: listenerSignal });
+	document.addEventListener("fullscreenerror", onFullscreenError, { signal: listenerSignal });
+	document.addEventListener("webkitfullscreenerror", onFullscreenError, { signal: listenerSignal });
 	function populateShareChapters(cut) {
 		const allChapters = manifest.chapters ?? [];
 		const allowed = cut ? allChapters.filter((ch) => cut.chapters.includes(ch.id)) : allChapters;
@@ -6429,11 +6503,17 @@ async function mountWebVideoPlayer(root) {
 			case "Escape":
 				closeMenus();
 				if (guideDialog.open) guideDialog.close();
+				else if (pseudoFullscreen) setPseudoFullscreen(false);
 		}
 	}
 	window.addEventListener("keydown", (e) => {
 		const el = e.target;
 		const tag = el?.tagName;
+		if (e.key === "Escape" && pseudoFullscreen && !guideDialog.open && !e.metaKey && !e.ctrlKey && !e.altKey) {
+			closeMenus();
+			setPseudoFullscreen(false);
+			return;
+		}
 		if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 		if (e.metaKey || e.ctrlKey || e.altKey) return;
 		if (e.key === " " && el?.closest("button, a, summary, [role=\"button\"], [role=\"tab\"]")) return;
@@ -6486,6 +6566,15 @@ async function mountWebVideoPlayer(root) {
 	});
 	if (query.autoplay) play();
 	function destroy() {
+		fullscreenEnterSeq++;
+		clearPendingFullscreenEnter();
+		clearFullscreenBusy();
+		if (pseudoFullscreen) {
+			pseudoFullscreen = false;
+			emitParent("webvideo:fullscreen", { active: false });
+		}
+		root.classList.remove("wv-pseudo-fullscreen", "wv-stage-fullscreen");
+		document.documentElement.classList.remove("wv-pseudo-fs");
 		destroyed = true;
 		playSessionId++;
 		reloadSeq++;

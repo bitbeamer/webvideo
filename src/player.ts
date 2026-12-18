@@ -50,6 +50,11 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; background:var(
 html.wv-transparent, .wv-transparent body, .wv-transparent #wv-workspace, .wv-transparent #wv-stage-wrap { background:transparent }
 #webvideo-root { position:relative; width:100%; height:100%; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto }
 #webvideo-root.wv-stage-fullscreen { grid-template-rows:minmax(0,1fr) }
+html.wv-pseudo-fs, html.wv-pseudo-fs body { overflow:hidden; overscroll-behavior:none }
+#webvideo-root.wv-pseudo-fullscreen { position:fixed; inset:0; width:100vw; height:100vh; height:100dvh; z-index:2147483647; background:var(--wv-canvas); padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
+#wv-fs-exit { display:none }
+#webvideo-root.wv-pseudo-fullscreen.wv-stage-fullscreen #wv-fs-exit { display:grid; place-items:center; position:absolute; top:calc(env(safe-area-inset-top) + 12px); right:calc(env(safe-area-inset-right) + 12px); z-index:70; width:44px; height:44px; padding:0; border:0; border-radius:999px; color:#fff; background:#0b0f19b3; cursor:pointer }
+#wv-fs-exit svg { width:20px; height:20px }
 #webvideo-root.wv-stage-fullscreen #wv-workspace { grid-template-columns:minmax(0,1fr)!important; grid-template-rows:minmax(0,1fr)!important }
 #webvideo-root.wv-stage-fullscreen #wv-footer, #webvideo-root.wv-stage-fullscreen #wv-divider, #webvideo-root.wv-stage-fullscreen #wv-companion-host { display:none!important }
 #webvideo-root.wv-cinema #wv-footer { position:absolute; left:0; right:0; bottom:0; transition:opacity .25s ease, transform .25s ease }
@@ -322,6 +327,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
     <div id="wv-divider" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize companion panel"></div>
     <div id="wv-companion-host"></div>
   </div>
+  <button id="wv-fs-exit" type="button" title="Exit fullscreen" aria-label="Exit fullscreen">${iconSvg('exitFull')}</button>
   <footer id="wv-footer">
     <div id="wv-scrub-host"></div>
     <div id="wv-bar" role="region" aria-label="Playback controls">
@@ -424,6 +430,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
   const settingsBtn = root.querySelector('#wv-settings-btn') as HTMLButtonElement;
   const fsStageBtn = root.querySelector('#wv-fs-stage-btn') as HTMLButtonElement;
   const fsBtn = root.querySelector('#wv-fs-btn') as HTMLButtonElement;
+  const fsExitBtn = root.querySelector('#wv-fs-exit') as HTMLButtonElement;
   const shareMenu = root.querySelector('#wv-share-menu') as HTMLElement;
   const shareChapterSelect = root.querySelector('#wv-share-chapter') as HTMLSelectElement;
   const shareTimeCheck = root.querySelector('#wv-share-time') as HTMLInputElement;
@@ -1482,7 +1489,20 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
 
   let fullscreenBusy = false;
   let fullscreenBusyTimer: number | undefined;
+  let pendingFullscreenEnter = false;
+  let pendingFullscreenTimer: number | undefined;
+  let fullscreenEnterSeq = 0;
   let stageOnlyFullscreen = false;
+  // Viewport-filling fallback for browsers without a usable Element Fullscreen API (for example
+  // iPadOS/iOS WebKit views such as Brave, or iframes without fullscreen permission).
+  let pseudoFullscreen = false;
+  const clearPendingFullscreenEnter = (): void => {
+    pendingFullscreenEnter = false;
+    if (pendingFullscreenTimer !== undefined) {
+      clearTimeout(pendingFullscreenTimer);
+      pendingFullscreenTimer = undefined;
+    }
+  };
   const clearFullscreenBusy = (): void => {
     fullscreenBusy = false;
     if (fullscreenBusyTimer !== undefined) {
@@ -1494,9 +1514,17 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
     const doc = document as Document & { webkitFullscreenElement?: Element | null };
     return doc.fullscreenElement ?? doc.webkitFullscreenElement;
   };
+  const isFullscreenActive = (): boolean => pseudoFullscreen || Boolean(getFullscreenElement());
   const syncFullscreenButtons = (): void => {
     clearFullscreenBusy();
-    const active = Boolean(getFullscreenElement());
+    if (getFullscreenElement()) {
+      clearPendingFullscreenEnter();
+      if (pseudoFullscreen) {
+        setPseudoFullscreen(false);
+        return;
+      }
+    }
+    const active = isFullscreenActive();
     if (!active) stageOnlyFullscreen = false;
     root.classList.toggle('wv-stage-fullscreen', active && stageOnlyFullscreen);
     fsBtn.classList.toggle('alt', active && !stageOnlyFullscreen);
@@ -1504,13 +1532,41 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
     scheduleResize();
     window.setTimeout(scheduleResize, 120);
   };
+  const setPseudoFullscreen = (on: boolean): void => {
+    clearPendingFullscreenEnter();
+    if (on && getFullscreenElement()) {
+      syncFullscreenButtons();
+      return;
+    }
+    if (pseudoFullscreen === on) {
+      syncFullscreenButtons();
+      return;
+    }
+    pseudoFullscreen = on;
+    root.classList.toggle('wv-pseudo-fullscreen', on);
+    document.documentElement.classList.toggle('wv-pseudo-fs', on);
+    // Lets an embedding <webvideo-player> grow its iframe to the viewport as well.
+    emitParent('webvideo:fullscreen', { active: on });
+    syncFullscreenButtons();
+  };
+  const onFullscreenError = (): void => {
+    if (pendingFullscreenEnter) {
+      setPseudoFullscreen(true);
+      return;
+    }
+    syncFullscreenButtons();
+  };
   const runFullscreenOp = (fn: (() => Promise<void> | void) | undefined, onFail?: () => void): void => {
     if (!fn) {
       onFail?.();
       return;
     }
     try {
-      const res = fn();
+      const res = fn() as unknown;
+      if (res === false) {
+        onFail?.();
+        return;
+      }
       if (res && typeof (res as Promise<void>).then === 'function') {
         void (res as Promise<void>).catch(() => { onFail?.(); });
       }
@@ -1520,9 +1576,9 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
   };
   const toggleFullscreenMode = (stageOnly: boolean): void => {
     if (fullscreenBusy) return;
-    const doc = document as Document & { webkitExitFullscreen?: () => Promise<void> | void };
+    const doc = document as Document & { webkitExitFullscreen?: () => Promise<void> | void; webkitFullscreenEnabled?: boolean };
     const el = root as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
-    const active = Boolean(getFullscreenElement());
+    const active = isFullscreenActive();
     if (active && stageOnly !== stageOnlyFullscreen) {
       // Switch between full and stage-only layouts in place without tearing down
       // and re-entering fullscreen (which corrupts WebKit's fullscreen controller).
@@ -1531,24 +1587,55 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
       syncFullscreenButtons();
       return;
     }
+    if (pseudoFullscreen) {
+      setPseudoFullscreen(false);
+      return;
+    }
     const exitFn = doc.exitFullscreen ? () => doc.exitFullscreen() : doc.webkitExitFullscreen ? () => doc.webkitExitFullscreen!() : undefined;
     const enterFn = el.requestFullscreen ? () => el.requestFullscreen() : el.webkitRequestFullscreen ? () => el.webkitRequestFullscreen!() : undefined;
+    // Brave on iPadOS/iOS injects FullscreenHelper.js, which fakes document.fullscreenEnabled = true
+    // and HTMLElement.prototype.requestFullscreen (delegating to querySelector('video').webkitEnterFullscreen())
+    // without implementing document.exitFullscreen or document.fullscreenElement. Require a complete
+    // Element Fullscreen API surface so we neither crash when no <video> exists nor hijack a single
+    // background <video> layer away from the composite WebVideo stage.
+    const hasFullscreenElementProp = 'fullscreenElement' in doc || 'webkitFullscreenElement' in doc;
+    const nativeAllowed = Boolean(enterFn && exitFn && hasFullscreenElementProp)
+      && (doc.fullscreenEnabled ?? doc.webkitFullscreenEnabled) !== false;
+    if (active) {
+      fullscreenBusy = true;
+      fullscreenBusyTimer = window.setTimeout(clearFullscreenBusy, 600);
+      runFullscreenOp(exitFn, syncFullscreenButtons);
+      return;
+    }
+    stageOnlyFullscreen = stageOnly;
+    if (stageOnly) closeMenus();
+    if (!nativeAllowed) {
+      setPseudoFullscreen(true);
+      return;
+    }
     fullscreenBusy = true;
     fullscreenBusyTimer = window.setTimeout(clearFullscreenBusy, 600);
-    if (active) {
-      runFullscreenOp(exitFn, syncFullscreenButtons);
-    } else {
-      stageOnlyFullscreen = stageOnly;
-      if (stageOnly) closeMenus();
-      runFullscreenOp(enterFn, syncFullscreenButtons);
-    }
+    const enterSeq = ++fullscreenEnterSeq;
+    pendingFullscreenEnter = true;
+    pendingFullscreenTimer = window.setTimeout(() => {
+      if (pendingFullscreenEnter && enterSeq === fullscreenEnterSeq && !getFullscreenElement()) {
+        setPseudoFullscreen(true);
+      }
+    }, 300);
+    runFullscreenOp(enterFn, () => {
+      if (pendingFullscreenEnter && enterSeq === fullscreenEnterSeq) {
+        setPseudoFullscreen(true);
+      }
+    });
   };
   fsBtn.addEventListener('click', () => toggleFullscreenMode(false));
   fsStageBtn.addEventListener('click', () => toggleFullscreenMode(true));
+  // Touch devices have no Escape key, and stage-only mode hides the footer: give the fallback a visible exit.
+  fsExitBtn.addEventListener('click', () => setPseudoFullscreen(false));
   document.addEventListener('fullscreenchange', syncFullscreenButtons, { signal: listenerSignal });
   document.addEventListener('webkitfullscreenchange', syncFullscreenButtons, { signal: listenerSignal });
-  document.addEventListener('fullscreenerror', syncFullscreenButtons, { signal: listenerSignal });
-  document.addEventListener('webkitfullscreenerror', syncFullscreenButtons, { signal: listenerSignal });
+  document.addEventListener('fullscreenerror', onFullscreenError, { signal: listenerSignal });
+  document.addEventListener('webkitfullscreenerror', onFullscreenError, { signal: listenerSignal });
 
   function populateShareChapters(cut: WebVideoCut | undefined): void {
     const allChapters = manifest.chapters ?? [];
@@ -1747,6 +1834,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
       case 'Escape':
         closeMenus();
         if (guideDialog.open) guideDialog.close();
+        else if (pseudoFullscreen) setPseudoFullscreen(false);
         break;
     }
   }
@@ -1754,6 +1842,11 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
   window.addEventListener('keydown', (e: KeyboardEvent) => {
     const el = e.target as HTMLElement | null;
     const tag = el?.tagName;
+    if (e.key === 'Escape' && pseudoFullscreen && !guideDialog.open && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      closeMenus();
+      setPseudoFullscreen(false);
+      return;
+    }
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === ' ' && el?.closest('button, a, summary, [role="button"], [role="tab"]')) return;
@@ -1812,6 +1905,15 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
   }
 
   function destroy(): void {
+    fullscreenEnterSeq++;
+    clearPendingFullscreenEnter();
+    clearFullscreenBusy();
+    if (pseudoFullscreen) {
+      pseudoFullscreen = false;
+      emitParent('webvideo:fullscreen', { active: false });
+    }
+    root.classList.remove('wv-pseudo-fullscreen', 'wv-stage-fullscreen');
+    document.documentElement.classList.remove('wv-pseudo-fs');
     destroyed = true;
     playSessionId++;
     reloadSeq++;

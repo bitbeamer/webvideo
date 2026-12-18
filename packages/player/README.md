@@ -87,6 +87,7 @@ Bubbling, composed `CustomEvent`s dispatched on `<webvideo-player>` (payload in 
 - `webvideo:chapter` — Active chapter changed (`chapterId`, `index`, `title`, `startMs`).
 - `webvideo:copy` / `webvideo:link` — Viewer copied a Companion snippet or clicked a Companion link.
 - `webvideo:interaction` — Viewer activated a stage `cta`, `hotspot`, or `choice`.
+- `webvideo:fullscreen` — The player entered or left its viewport-filling fallback (`active`), used where the browser has no usable Fullscreen API (for example Brave or other WebKit views on iPadOS/iOS). `<webvideo-player>` grows itself to the viewport while `active` is `true`.
 - `webvideo:ended` / `webvideo:error` — Playback reached the end or failed to load.
 
 ## Self-Hosting the Standalone Player
@@ -162,7 +163,7 @@ The reference player (`player.js`) implements a complete interactive viewing int
 | `C` | Toggle captions |
 | `T` | Toggle Companion panel |
 | `/` | Open Companion panel and focus search |
-| `F` | Toggle full-player fullscreen (stage + Companion) |
+| `F` | Toggle full-player fullscreen (stage + Companion); falls back to filling the browser viewport where the Fullscreen API is unavailable |
 | `S` | Toggle stage-only fullscreen |
 | `?` | Open keyboard shortcuts dialog |
 | `Escape` | Close open popovers or shortcuts dialog |
