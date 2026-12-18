@@ -731,6 +731,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
   dividerEl.addEventListener('keydown', (e: KeyboardEvent) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     e.preventDefault();
+    e.stopPropagation();
     const curW = companionHost.getBoundingClientRect().width || 360;
     setPanelWidth(curW + (e.key === 'ArrowLeft' ? 24 : -24));
   });
@@ -2079,7 +2080,21 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
     return false;
   }
 
+  // Capture phase handles only plain Space so focused controls (scrubber, divider, etc.)
+  // retain precedence for their own non-Space keyboard bindings in the bubbling phase.
   window.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.key !== ' ' || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.isComposing || e.keyCode === 229) return;
+    const el = e.target as HTMLElement | null;
+    if (el && el !== document.body && el !== document.documentElement && !root.contains(el)) return;
+    if (isEditableOrModalTarget(el)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) handleShortcutKey(' ');
+  }, { capture: true, signal: listenerSignal });
+
+  window.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.key === ' ') return;
     const el = e.target as HTMLElement | null;
     if (el && el !== document.body && el !== document.documentElement && !root.contains(el)) return;
     if (e.isComposing || e.keyCode === 229) return;
@@ -2095,23 +2110,10 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (isEditableOrModalTarget(el)) return;
-    if (e.repeat) {
-      if (e.key === ' ' && !e.shiftKey) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
-      return;
-    }
-    if (e.key === ' ') {
-      if (e.shiftKey) return;
-      e.preventDefault();
-      e.stopPropagation();
-      handleShortcutKey(' ');
-      return;
-    }
+    if (e.repeat && !['ArrowLeft', 'ArrowRight', '[', ']'].includes(e.key)) return;
     if (['ArrowLeft', 'ArrowRight', '[', ']', '/', '?'].includes(e.key)) e.preventDefault();
     handleShortcutKey(e.key);
-  }, { capture: true, signal: listenerSignal });
+  }, { signal: listenerSignal });
 
   window.addEventListener('keyup', (e: KeyboardEvent) => {
     if (e.key !== ' ' || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;

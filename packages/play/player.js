@@ -3854,7 +3854,7 @@ function createWebVideoStage(options) {
 		interactionsHost.innerHTML = "";
 		syncInteractions(lastRenderedNowMs, false, lastCam);
 	}
-	function resolveInteractionBox(inter, nowMs, cam) {
+	function resolveInteractionGeometry(inter, nowMs, cam) {
 		let box = (inter.target ? resolveGeometry(inter.id, inter.target, inter.visual)?.box : void 0) ?? inter.target?.box ?? {
 			x: .5,
 			y: .5,
@@ -3862,16 +3862,40 @@ function createWebVideoStage(options) {
 			height: 0
 		};
 		let isFrameSpace = false;
+		let rotationDeg = 0;
 		if (inter.visual) {
 			const pv = timeline.visualsById.get(inter.visual);
 			if (pv) {
 				isFrameSpace = pv.visual.space === "frame";
 				const vs = evaluatePreparedVisualState(timeline, pv, nowMs);
+				const vx = vs.box.x + vs.offsetX;
+				const vy = vs.box.y + vs.offsetY;
+				const vw = vs.box.width;
+				const vh = vs.box.height;
+				const vcx = vx + vw / 2;
+				const vcy = vy + vh / 2;
+				const s = vs.scale;
+				rotationDeg = vs.rotationDeg;
+				const bw = box.width * vw * s;
+				const bh = box.height * vh * s;
+				let dx = (box.x + box.width / 2 - .5) * vw * s;
+				let dy = (box.y + box.height / 2 - .5) * vh * s;
+				if (rotationDeg !== 0) {
+					const aspect = manifest.viewport.width / Math.max(1, manifest.viewport.height);
+					const rad = rotationDeg * Math.PI / 180;
+					const cos = Math.cos(rad);
+					const sin = Math.sin(rad);
+					const dxA = dx * aspect;
+					dx = (dxA * cos - dy * sin) / aspect;
+					dy = dxA * sin + dy * cos;
+				}
+				const cx = vcx + dx;
+				const cy = vcy + dy;
 				box = {
-					x: vs.box.x + vs.offsetX + box.x * vs.box.width,
-					y: vs.box.y + vs.offsetY + box.y * vs.box.height,
-					width: box.width * vs.box.width,
-					height: box.height * vs.box.height
+					x: cx - bw / 2,
+					y: cy - bh / 2,
+					width: bw,
+					height: bh
 				};
 			}
 		}
@@ -3881,21 +3905,28 @@ function createWebVideoStage(options) {
 			width: box.width * cam.scale,
 			height: box.height * cam.scale
 		};
-		return box;
+		return {
+			box,
+			rotationDeg
+		};
 	}
-	function positionInteractionElement(entry, box) {
+	function positionInteractionElement(entry, geom) {
+		const { box, rotationDeg } = geom;
 		if (entry.isBoxed) {
 			const left = `${box.x * 100}%`;
 			const top = `${box.y * 100}%`;
 			const width = `${box.width * 100}%`;
 			const height = `${box.height * 100}%`;
-			const key = `${left}|${top}|${width}|${height}`;
+			const transform = rotationDeg !== 0 ? `rotate(${rotationDeg}deg)` : "";
+			const key = `${left}|${top}|${width}|${height}|${transform}`;
 			if (key === entry.lastStyleKey) return;
 			entry.lastStyleKey = key;
 			entry.wrap.style.left = left;
 			entry.wrap.style.top = top;
 			entry.wrap.style.width = width;
 			entry.wrap.style.height = height;
+			entry.wrap.style.transformOrigin = transform ? "center center" : "";
+			entry.wrap.style.transform = transform;
 		} else {
 			const left = `${(box.x + box.width / 2) * 100}%`;
 			const top = `${(box.y + box.height / 2) * 100}%`;
@@ -3904,6 +3935,7 @@ function createWebVideoStage(options) {
 			entry.lastStyleKey = key;
 			entry.wrap.style.left = left;
 			entry.wrap.style.top = top;
+			if (entry.wrap.style.transform) entry.wrap.style.transform = "";
 		}
 	}
 	function updateActiveInteractions(nowMs) {
@@ -3931,10 +3963,10 @@ function createWebVideoStage(options) {
 		for (let i = 0; i < activeInteractions.length; i++) {
 			const inter = activeInteractions[i];
 			const existing = renderedInteractions.get(inter.id);
-			const box = resolveInteractionBox(inter, nowMs, cam);
-			const isBoxed = inter.kind === "hotspot" && box.width > 0 && box.height > 0;
+			const geom = resolveInteractionGeometry(inter, nowMs, cam);
+			const isBoxed = inter.kind === "hotspot" && geom.box.width > 0 && geom.box.height > 0;
 			if (existing && existing.isBoxed === isBoxed) {
-				positionInteractionElement(existing, box);
+				positionInteractionElement(existing, geom);
 				continue;
 			}
 			if (existing) {
@@ -4004,7 +4036,7 @@ function createWebVideoStage(options) {
 				isBoxed,
 				lastStyleKey: ""
 			};
-			positionInteractionElement(entry, box);
+			positionInteractionElement(entry, geom);
 			renderedInteractions.set(inter.id, entry);
 			interactionsHost.insertBefore(wrap, interactionsHost.children.item(i));
 		}
@@ -6480,6 +6512,7 @@ async function mountWebVideoPlayer(root) {
 	dividerEl.addEventListener("keydown", (e) => {
 		if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
 		e.preventDefault();
+		e.stopPropagation();
 		setPanelWidth((companionHost.getBoundingClientRect().width || 360) + (e.key === "ArrowLeft" ? 24 : -24));
 	});
 	if (query.panel === "open") setPanelOpen(true);
@@ -7679,6 +7712,20 @@ async function mountWebVideoPlayer(root) {
 		return false;
 	}
 	window.addEventListener("keydown", (e) => {
+		if (e.key !== " " || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+		if (e.isComposing || e.keyCode === 229) return;
+		const el = e.target;
+		if (el && el !== document.body && el !== document.documentElement && !root.contains(el)) return;
+		if (isEditableOrModalTarget(el)) return;
+		e.preventDefault();
+		e.stopPropagation();
+		if (!e.repeat) handleShortcutKey(" ");
+	}, {
+		capture: true,
+		signal: listenerSignal
+	});
+	window.addEventListener("keydown", (e) => {
+		if (e.defaultPrevented || e.key === " ") return;
 		const el = e.target;
 		if (el && el !== document.body && el !== document.documentElement && !root.contains(el)) return;
 		if (e.isComposing || e.keyCode === 229) return;
@@ -7694,20 +7741,12 @@ async function mountWebVideoPlayer(root) {
 		}
 		if (e.metaKey || e.ctrlKey || e.altKey) return;
 		if (isEditableOrModalTarget(el)) return;
-		if (e.repeat) {
-			if (e.key === " " && !e.shiftKey) {
-				e.preventDefault();
-				e.stopPropagation();
-			}
-			return;
-		}
-		if (e.key === " ") {
-			if (e.shiftKey) return;
-			e.preventDefault();
-			e.stopPropagation();
-			handleShortcutKey(" ");
-			return;
-		}
+		if (e.repeat && ![
+			"ArrowLeft",
+			"ArrowRight",
+			"[",
+			"]"
+		].includes(e.key)) return;
 		if ([
 			"ArrowLeft",
 			"ArrowRight",
@@ -7717,10 +7756,7 @@ async function mountWebVideoPlayer(root) {
 			"?"
 		].includes(e.key)) e.preventDefault();
 		handleShortcutKey(e.key);
-	}, {
-		capture: true,
-		signal: listenerSignal
-	});
+	}, { signal: listenerSignal });
 	window.addEventListener("keyup", (e) => {
 		if (e.key !== " " || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
 		const el = e.target;
