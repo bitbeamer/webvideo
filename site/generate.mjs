@@ -107,7 +107,8 @@ const specFrontmatter = `---\ntitle: Format Specification\ndescription: Complete
 await writeFile(join(import.meta.dirname, 'spec.md'), specFrontmatter + spec
   .replaceAll('](schemas/', '](/schemas/')
   .replaceAll('](examples/', '](/examples/'))
-const changelog = await readFile(join(root, 'CHANGELOG.md'), 'utf8')
+const changelog = (await readFile(join(root, 'CHANGELOG.md'), 'utf8'))
+  .replace(/^## Unreleased\r?\n+(?=^## )/m, '')
 const changelogFrontmatter = `---\ntitle: Changelog\ndescription: Release history and notable changes for the WebVideo 1.0 format, @webvideo/player, and @webvideo/play.\n---\n\n`
 await writeFile(join(import.meta.dirname, 'changelog.md'), changelogFrontmatter + changelog)
 const logo = await readFile(join(root, 'assets/logo.svg'), 'utf8')
