@@ -1,0 +1,243 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import Ajv from 'ajv';
+import { validateWebVideoManifest } from '../dist/contracts.js';
+import { parsePlaybackQuery, webVideoUrls } from '../dist/urls.js';
+import { getChapterIndex } from '../dist/motion.js';
+import { button, chapter, cut, manifest, music } from './helpers/fixtures.mjs';
+
+const schema = JSON.parse(await readFile('schemas/webvideo.v1.json', 'utf8'));
+const validate = new Ajv({ allErrors: true }).compile(schema);
+
+function assertValid(value, source) {
+  assert.equal(validate(value), true, source + ' ' + JSON.stringify(validate.errors));
+  assert.equal(validateWebVideoManifest(value), null, source);
+}
+
+test('published examples and localized manifests conform to both validators', async () => {
+  const dirs = (await readdir('examples', { withFileTypes: true })).filter(d => d.isDirectory());
+  assert.ok(dirs.length);
+  for (const dir of dirs) {
+    const folder = join('examples', dir.name);
+    const files = (await readdir(folder)).filter(f => /^webvideo(?:[.][a-z0-9-]+)?[.]json$/i.test(f));
+    assert.ok(files.includes('webvideo.json'), folder);
+    for (const file of files) {
+      const path = join(folder, file);
+      assertValid(JSON.parse(await readFile(path, 'utf8')), path);
+    }
+  }
+});
+
+test('manifest examples in the specification and getting started guide are playable', async () => {
+  for (const path of ['SPEC.md', 'site/start.md']) {
+    const md = await readFile(path, 'utf8');
+    let count = 0;
+    for (const [, raw] of md.matchAll(/`{3}json\n([\s\S]*?)\n`{3}/g)) {
+      const parsed = JSON.parse(raw);
+      if (parsed?.version !== 1) continue;
+      assertValid(parsed, path);
+      count++;
+    }
+    assert.ok(count, path);
+  }
+});
+
+test('src/** and schemas/webvideo.v1.json contain zero authoring-tool leaks', async () => {
+  const srcFiles = (await readdir('src', { recursive: true }))
+    .filter(f => f.endsWith('.ts'))
+    .map(f => join('src', f));
+  const forbidden = /\b(slidevideo|slidev|reveal\.js|marp|html-deck|webapp-keyframes|sceneId)\b|\?scene=/i;
+  for (const file of [...srcFiles, 'schemas/webvideo.v1.json', 'SPEC.md']) {
+    const text = await readFile(file, 'utf8');
+    assert.doesNotMatch(text, forbidden, `${file} contains forbidden vocabulary`);
+  }
+});
+
+function interactiveManifest() {
+  const doc = manifest({
+    duration_ms: 120000,
+    meta: { tags: ['demo'] },
+    audio: [
+      music({ ducking: { gain: 0.25, attack_ms: 150, release_ms: 300 } }),
+      music({ id: 'outro', start_ms: 60000, loop: false }),
+      { id: 'voice', kind: 'speech', src: 'voice.wav', start_ms: 6000, end_ms: 8000, duration_ms: 2000 },
+    ],
+    chapters: [
+      chapter('intro', 0, 5250, { index: 0, meta: { custom: true } }),
+      chapter('ch1', 5250, 15250, {
+        snippets: [{ id: 'snip-1', kind: 'code', code: '{}' }],
+        links: [{ id: 'link-1', label: 'Docs', url: 'https://example.com' }],
+      }),
+      chapter('ch2', 60000, 90000),
+    ],
+    cuts: [cut('ch1', [60000, 90000])],
+    interactions: [
+      { ...button('continue', 1000, 2000, { kind: 'resume' }, 'end'), meta: { analytics: 'cta' } },
+      {
+        id: 'branch', kind: 'choice', start_ms: 5300, end_ms: 15250, pause: 'end',
+        choices: [
+          { id: 'c-seek-ch', label: 'Ch2', action: { kind: 'seek', chapter: 'ch2' } },
+          { id: 'c-seek-ms', label: 'At 70s', action: { kind: 'seek', at_ms: 70000 } },
+          { id: 'c-rev-s', label: 'Code', action: { kind: 'reveal', snippet: 'snip-1' } },
+          { id: 'c-rev-l', label: 'Link', action: { kind: 'reveal', link: 'link-1' } },
+          { id: 'c-rev-t', label: 'Tab', action: { kind: 'reveal', tab: 'chapters' } },
+          { id: 'c-link', label: 'External', action: { kind: 'link', url: 'https://example.com' } },
+          { id: 'c-resume', label: 'Resume', action: { kind: 'resume' } },
+        ],
+      },
+    ],
+  });
+  doc.visuals[0].meta = { source: 'diagram' };
+  return doc;
+}
+
+test('mixed and chapterless cuts, action targets, metadata and chapter numbering are valid', () => {
+  const valid = interactiveManifest();
+  assertValid(valid, 'interactive manifest');
+  assert.deepEqual(valid.chapters.map(getChapterIndex), [0, 2, 3]);
+  assertValid(manifest({ cuts: [cut([0, 500], [1000, 4000])] }), 'chapterless cut');
+});
+
+test('schema and runtime reject ambiguous actions, obsolete fields and invalid audio', () => {
+  const valid = interactiveManifest();
+  const rejectBoth = (label, mutate) => {
+    const m = structuredClone(valid);
+    mutate(m);
+    assert.equal(validate(m), false, `Ajv should reject: ${label}`);
+    assert.notEqual(validateWebVideoManifest(m), null, `Runtime should reject: ${label}`);
+  };
+
+  assert.equal(validate({ ...valid, scenes: [] }), false, 'The schema rejects unknown root fields');
+  rejectBoth('resume with target field', m => { m.interactions[0].action = { kind: 'resume', chapter: 'ch1' }; });
+  rejectBoth('seek with zero targets', m => { m.interactions[0].action = { kind: 'seek' }; });
+  rejectBoth('seek with both chapter and at_ms', m => { m.interactions[0].action = { kind: 'seek', chapter: 'ch1', at_ms: 500 }; });
+  rejectBoth('reveal with zero targets', m => { m.interactions[0].action = { kind: 'reveal' }; });
+  rejectBoth('reveal with two targets', m => { m.interactions[0].action = { kind: 'reveal', snippet: 'snip-1', tab: 'code' }; });
+  rejectBoth('link without url', m => { m.interactions[0].action = { kind: 'link' }; });
+  rejectBoth('legacy action.type', m => { m.interactions[0].action = { type: 'resume' }; });
+  rejectBoth('legacy enter.type', m => { m.visuals[0].enter = { type: 'fade', duration_ms: 200 }; });
+  rejectBoth('legacy soundtrack', m => { m.soundtrack = { src: 'bed.wav', duration_ms: 5000 }; });
+  rejectBoth('legacy cut.chapters', m => { m.cuts = [{ id: 'old', label: 'Old', chapters: ['ch1'] }]; });
+  rejectBoth('hybrid cut segment', m => { m.cuts[0].segments = [{ chapter: 'ch1', start_ms: 0, end_ms: 5000 }]; });
+  rejectBoth('legacy flat choice', m => { m.interactions[1].choices = [{ label: 'Old', chapter: 'ch1' }]; });
+  rejectBoth('ducking on speech', m => { m.audio[2].ducking = { gain: 0.3 }; });
+  rejectBoth('continue_on_pause on speech', m => { m.audio[2].continue_on_pause = true; });
+  rejectBoth('nested webvideo soundtrack prop', m => {
+    m.visuals.push({ id: 'sub', kind: 'webvideo', src: 'child/webvideo.json', start_ms: 0, end_ms: 5000, soundtrack: true });
+  });
+
+  rejectBoth('cta missing action', m => { delete m.interactions[0].action; });
+  rejectBoth('choice with top-level action', m => { m.interactions[1].action = { kind: 'resume' }; });
+  rejectBoth('choice missing choices', m => { delete m.interactions[1].choices; });
+  rejectBoth('cta with choices', m => {
+    m.interactions[0].choices = [{ label: 'Bad', action: { kind: 'resume' } }];
+  });
+
+  rejectBoth('music with null gain entries', m => { m.audio[0].gain = [null, null]; });
+  rejectBoth('music with volume > 2', m => { m.audio[0].volume = 5; });
+  rejectBoth('music with pan > 1', m => { m.audio[0].pan = 2; });
+  rejectBoth('music with speaker', m => { m.audio[0].speaker = 'Narrator'; });
+  rejectBoth('music with duration_ms = 0', m => { m.audio[0].duration_ms = 0; });
+  rejectBoth('speech with duration_ms = 0', m => { m.audio[2].duration_ms = 0; });
+});
+
+test('references, unique IDs and cut order are checked within their declaring manifest', () => {
+  const valid = interactiveManifest();
+  const rejectRuntime = (label, mutate, pattern) => {
+    const m = structuredClone(valid);
+    mutate(m);
+    const err = validateWebVideoManifest(m);
+    assert.ok(err, `Runtime should reject: ${label}`);
+    assert.match(err, pattern, `${label}: got "${err}"`);
+  };
+
+  rejectRuntime('chapter exceeding duration_ms', m => {
+    m.chapters[2].end_ms = 200000;
+  }, /duration_ms/i);
+
+  rejectRuntime('missing snippet ref', m => { m.interactions[0].action = { kind: 'reveal', snippet: 'missing' }; }, /missing snippet/i);
+  rejectRuntime('missing link ref', m => { m.interactions[0].action = { kind: 'reveal', link: 'missing' }; }, /missing link/i);
+  rejectRuntime('missing seek chapter ref', m => { m.interactions[0].action = { kind: 'seek', chapter: 'missing' }; }, /missing chapter/i);
+  rejectRuntime('duplicate snippet id across chapters', m => {
+    m.chapters[2].snippets.push({ id: 'snip-1', kind: 'code', code: 'x' });
+  }, /duplicate snippet id/i);
+  rejectRuntime('duplicate link id across chapters', m => {
+    m.chapters[2].links.push({ id: 'link-1', label: 'Dup', url: 'https://example.com' });
+  }, /duplicate link id/i);
+  rejectRuntime('duplicate choice id within interaction', m => {
+    m.interactions[1].choices[1].id = 'c-seek-ch';
+  }, /duplicate choice id/i);
+  rejectRuntime('out-of-order cut segments', m => {
+    m.cuts[0].segments = [{ chapter: 'ch2' }, { chapter: 'ch1' }];
+  }, /chronological/i);
+  rejectRuntime('overlapping cut segments', m => {
+    m.cuts[0].segments = [{ start_ms: 5000, end_ms: 20000 }, { start_ms: 15000, end_ms: 30000 }];
+  }, /chronological/i);
+  rejectRuntime('cut segment past duration_ms', m => {
+    m.cuts[0].segments = [{ start_ms: 60000, end_ms: 130000 }];
+  }, /duration_ms/i);
+});
+
+test('localized links preserve the manifest path and playback options', () => {
+  const fromDir = webVideoUrls(new URL('https://webvideo.dev/examples/totality'));
+  assert.equal(fromDir.page.href, 'https://webvideo.dev/examples/totality/index.html');
+  assert.equal(fromDir.manifest.href, 'https://webvideo.dev/examples/totality/webvideo.json');
+
+  const fromLocale = webVideoUrls(new URL('https://webvideo.dev/examples/totality/webvideo.de.json?chapter=intro'));
+  assert.equal(fromLocale.page.href, 'https://webvideo.dev/examples/totality/index.html');
+  assert.equal(fromLocale.manifest.href, 'https://webvideo.dev/examples/totality/webvideo.de.json');
+
+  const q = parsePlaybackQuery('?chapter=details&t=4.5&lang=de&cut=overview&panel=1&tab=code&captions=1');
+  assert.deepEqual(q, {
+    chapter: 'details',
+    startSec: 4.5,
+    lang: 'de',
+    cut: 'overview',
+    panel: 'open',
+    tab: 'code',
+    captions: true,
+  });
+});
+
+test('active content and locale sources reject unsupported URL schemes', () => {
+  const baseDoc = { version: 1, viewport: { width: 1280, height: 720 }, duration_ms: 2000 };
+  assert.equal(validate({ ...baseDoc, visuals: [{ id: 'h', kind: 'html', src: 'views/app/index.html', start_ms: 0, end_ms: 2000 }] }), true);
+  assert.equal(validate({ ...baseDoc, visuals: [{ id: 'h', kind: 'html', src: 'javascript:alert(1)', start_ms: 0, end_ms: 2000 }] }), false);
+  assert.equal(validate({ ...baseDoc, visuals: [{ id: 'h', kind: 'html', src: 'data:text/html,hi', start_ms: 0, end_ms: 2000 }] }), false);
+  assert.equal(validate({ ...baseDoc, visuals: [{ id: 'w', kind: 'webvideo', src: 'https://partner.example/webvideo.json', start_ms: 0, end_ms: 2000 }] }), true);
+  assert.equal(validate({ ...baseDoc, visuals: [{ id: 'w', kind: 'webvideo', src: 'data:application/json,{}', start_ms: 0, end_ms: 2000 }] }), false);
+  assert.equal(validate({
+    ...baseDoc,
+    visuals: [{ id: 's', kind: 'svg', src: 'a.svg', start_ms: 0, end_ms: 2000 }],
+    locales: [{ lang: 'de', label: 'Deutsch', src: 'javascript:alert(1)' }],
+  }), false);
+});
+
+test('invalid curve control points cannot change the playback timeline', () => {
+  const doc = manifest({ camera: [{
+    id: 'zoom', start_ms: 0, end_ms: 2500, easing: [0.42, 0, 0.58, 1],
+    target: { box: { x: 0.1, y: 0.1, width: 0.5, height: 0.5 } },
+  }] });
+  assertValid(doc, 'camera');
+  doc.camera[0].easing[0] = 1.5;
+  assert.equal(validate(doc), false);
+});
+
+test('malformed geometry, invalid intervals and dangling visual references are rejected', () => {
+  const visual = manifest().visuals[0];
+  const effect = { id: 'mark', start_ms: 0, end_ms: 1000, opacity: 1, color: '#ff0' };
+  const box = { x: 0.1, y: 0.1, width: 0.2, height: 0.2 };
+  for (const [fields, reason] of [
+    [{ visuals: [visual, visual] }, /duplicate visual id/i],
+    [{ visuals: [{ ...visual, start_ms: 2000, end_ms: 1000 }] }, /end_ms > start_ms/i],
+    [{ visuals: [{ ...visual, parent: 'ghost' }] }, /missing parent/i],
+    [{ chapters: [chapter('intro', 0, 1000)], cuts: [cut('intro', 'missing')] }, /missing chapter/i],
+    [{ effects: [{ ...effect, kind: 'laser', waypoints: [], radius: 5 }] }, /laser.*points/i],
+    [{ effects: [{ ...effect, kind: 'spotlight', target: { box } }] }, /spotlight.*targets/i],
+    [{ effects: [{ ...effect, kind: 'highlight', visual: 'missing', target: { box } }] }, /missing visual/i],
+  ]) {
+    assert.match(validateWebVideoManifest(manifest(fields)) ?? '', reason);
+  }
+});

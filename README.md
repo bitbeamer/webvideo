@@ -148,7 +148,7 @@ Requires Node.js 22+:
 npm ci --ignore-scripts
 npm --prefix site ci --ignore-scripts
 npm run build        # Compile TypeScript (src/) and pack packages/player & packages/play
-npm test             # Run spec, schema, URL, motion, and boundary unit tests
+npm test             # Run manifest, timeline, player, isolation and CLI tests
 npm run site:build   # Generate showcase examples, validate manifests, and build site/
 ```
 
