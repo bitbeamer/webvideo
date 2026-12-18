@@ -7,6 +7,8 @@ description: Make an interactive WebVideo from two files, preview it locally, va
 
 Create a six-second video that pauses for a **Continue** button. The complete bundle contains two files, `webvideo.json` and `title.svg`. Use a text editor to create them and a browser to watch the result. If you already have a video, [choose a way to play it](/player).
 
+[Watch a one-minute walkthrough](/howto/author-basics/) to build a different example. Animate a paper plane over a mountain, then [download the finished flight](/howto/author-basics/flight.zip) and change its path.
+
 ## 1. Create the artwork
 
 Create a folder called `my-video` and save this as `my-video/title.svg`.

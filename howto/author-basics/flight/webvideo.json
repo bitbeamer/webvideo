@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "title": "Over the ridge",
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "background": "#0b0f19",
+  "accent": "#60a5fa",
+  "duration_ms": 6000,
+  "visuals": [
+    {
+      "id": "range",
+      "kind": "svg",
+      "src": "assets/range.svg",
+      "start_ms": 0,
+      "end_ms": 6000,
+      "z": 0,
+      "enter": {
+        "type": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "plane",
+      "kind": "image",
+      "src": "assets/plane.png",
+      "start_ms": 0,
+      "end_ms": 6000,
+      "z": 4,
+      "box": {
+        "x": 0.05,
+        "y": 0.55,
+        "width": 0.14,
+        "height": 0.14
+      },
+      "motion": {
+        "interpolation": "smooth",
+        "keyframes": [
+          {
+            "at_ms": 0,
+            "x": 0.05,
+            "y": 0.55,
+            "scale": 1
+          },
+          {
+            "at_ms": 3000,
+            "x": 0.43,
+            "y": 0.12,
+            "scale": 0.65
+          },
+          {
+            "at_ms": 6000,
+            "x": 1.02,
+            "y": 0.55,
+            "scale": 0.3
+          }
+        ]
+      },
+      "enter": {
+        "type": "slide-up",
+        "duration_ms": 420
+      }
+    }
+  ]
+}

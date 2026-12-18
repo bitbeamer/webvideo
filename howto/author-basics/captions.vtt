@@ -1,0 +1,73 @@
+WEBVTT
+
+00:00:00.550 --> 00:00:03.330
+Can you fly this paper plane over the ridge?
+
+00:00:03.510 --> 00:00:06.530
+You need two pictures and a six-second timeline.
+
+00:00:08.300 --> 00:00:10.360
+Put both pictures in the assets folder.
+
+00:00:10.700 --> 00:00:12.280
+In webvideo.json,
+
+00:00:12.280 --> 00:00:15.340
+set the canvas to 1280 by 720.
+
+00:00:15.960 --> 00:00:18.340
+6000 milliseconds gives you 6 seconds.
+
+00:00:18.980 --> 00:00:20.580
+Place the mountains first.
+
+00:00:20.980 --> 00:00:22.580
+Give the plane a higher z value
+
+00:00:22.580 --> 00:00:23.740
+to bring it forward.
+
+00:00:23.940 --> 00:00:26.280
+Its box sets its position and size.
+
+00:00:27.300 --> 00:00:29.720
+Fly straight across and you hit the mountain.
+
+00:00:29.980 --> 00:00:31.940
+Add a keyframe halfway across.
+
+00:00:32.100 --> 00:00:33.400
+At 3 seconds,
+
+00:00:33.420 --> 00:00:35.940
+set y to 0.12.
+
+00:00:36.440 --> 00:00:38.480
+A smaller y moves the plane higher.
+
+00:00:39.040 --> 00:00:41.020
+Choose smooth to round the turn.
+
+00:00:41.640 --> 00:00:43.720
+Now watch the plane clear the ridge.
+
+00:00:44.000 --> 00:00:46.460
+Reduce this scale as the plane flies away.
+
+00:00:47.400 --> 00:00:48.900
+Validate the manifest,
+
+00:00:49.180 --> 00:00:50.220
+then play the folder
+
+00:00:50.220 --> 00:00:51.640
+to check both pictures.
+
+00:00:52.360 --> 00:00:53.500
+Want a closer pass?
+
+00:00:53.920 --> 00:00:56.500
+Change the middle y to 0.30
+
+00:00:56.500 --> 00:00:57.580
+and fly again.

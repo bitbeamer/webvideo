@@ -17,12 +17,12 @@ export default defineConfig({
   description: DEFAULT_DESCRIPTION,
   markdown: {
     config(md) {
-      // Example bundles and the web launcher are static pages generated outside VitePress.
+      // Examples, How-To videos and the web launcher are static pages generated outside VitePress.
       // Mark their links target="_self" so the SPA router does a full navigation instead of rendering its 404.
       const render = md.renderer.rules.link_open ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options))
       md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
         const href = tokens[idx].attrGet('href') ?? ''
-        if (/^\/(?:examples|play)\//.test(href) && !tokens[idx].attrGet('target')) tokens[idx].attrSet('target', '_self')
+        if (/^\/(?:examples|howto|play)\//.test(href) && !tokens[idx].attrGet('target')) tokens[idx].attrSet('target', '_self')
         return render(tokens, idx, options, env, self)
       }
     },
@@ -105,6 +105,7 @@ export default defineConfig({
         link: '/start',
         activeMatch: '^/(start|format|layers|audio|navigation|effects|html-views|publishing|embed|player|player-api|cli)(?:\\.html)?$',
       },
+      { text: 'How-To', link: '/howto' },
       { text: 'Examples', link: '/examples' },
       { text: 'Reference', link: '/spec' },
       { text: 'Changelog', link: '/changelog' },
@@ -114,6 +115,7 @@ export default defineConfig({
     sidebar: [
       group('Get started', {
         start: 'Quick start',
+        howto: 'How-To guides',
         examples: 'Examples',
       }),
       group('Author', {

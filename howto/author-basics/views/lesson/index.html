@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Build your first WebVideo</title>
+  <link rel="stylesheet" href="theme.css">
+</head>
+<body>
+  <main>
+    <header>
+      <img src="../../assets/logo.svg" width="56" height="35" alt="">
+      HOW-TO <span>/</span> <b>AUTHOR</b>
+      <div><strong id="page">01</strong> / 04</div>
+    </header>
+    <section id="opening">
+      <h1>Build your<br>first <em>WebVideo</em></h1>
+      <p>Fly a paper plane over the ridge.</p>
+    </section>
+    <section id="walkthrough" hidden>
+      <h2></h2>
+      <article>
+        <div class="bar"><span id="filename"></span><span id="context"></span></div>
+        <pre></pre>
+      </article>
+      <p id="hint"></p>
+    </section>
+    <div id="result">
+      <img id="range" alt="Mountain ridge at sunset" src="../../flight/assets/range.svg">
+      <svg viewBox="0 0 1280 720" aria-hidden="true">
+        <path id="previous" d="M153.6 446.4 C234.67 394.8 433.07 136.8 640 136.8 S1269.33 394.8 1395.2 446.4"/>
+        <path id="route"/>
+        <g id="points">
+          <circle cx="153.6" cy="446.4" r="13"/>
+          <circle id="peak" cx="640" cy="136.8" r="13"/>
+        </g>
+      </svg>
+      <img id="plane" alt="Folded paper plane" src="../../flight/assets/plane.png">
+    </div>
+    <div id="ruler"><span>0 ms</span><i></i><span>6000 ms</span></div>
+    <div id="readout"></div>
+  </main>
+  <script src="lesson.js"></script>
+</body>
+</html>

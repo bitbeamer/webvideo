@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module'
-import { access, copyFile, cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { copyFile, cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
+import { validateManifestAndAssets } from '../scripts/validate-bundle.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const output = join(import.meta.dirname, 'public')
@@ -72,30 +73,6 @@ async function playerPage(folder, title, script, manifest, viewport = { width: 1
 <script type="module" src="${script}"></script></body></html>\n`)
 }
 
-async function validateManifestAndAssets(folder, manifest, validate, label) {
-  if (!validate(manifest)) {
-    throw new Error(`Schema validation failed for ${label}: ${JSON.stringify(validate.errors, null, 2)}`)
-  }
-  const refs = new Set()
-  for (const v of manifest.visuals) {
-    if (v.src) refs.add(v.src)
-    if (v.frames) for (const f of v.frames) refs.add(f.src)
-    if (v.mask?.kind === 'svg' && v.mask.src) refs.add(v.mask.src)
-  }
-  for (const a of manifest.audio ?? []) refs.add(a.src)
-  if (manifest.soundtrack) refs.add(manifest.soundtrack.src)
-  for (const c of manifest.captions ?? []) if (c.vtt) refs.add(c.vtt)
-  for (const ch of manifest.chapters ?? []) if (ch.thumbnail) refs.add(ch.thumbnail)
-  for (const loc of manifest.locales ?? []) refs.add(loc.src)
-  if (manifest.poster) refs.add(manifest.poster)
-  if (manifest.fonts) refs.add(manifest.fonts)
-  for (const f of manifest.files ?? []) refs.add(f.path)
-  for (const ref of refs) {
-    if (/^https?:\/\//i.test(ref)) continue
-    await access(join(folder, ref))
-  }
-}
-
 await rm(output, { recursive: true, force: true })
 const runtime = join(output, 'player/v1')
 await mkdir(runtime, { recursive: true })
@@ -126,43 +103,46 @@ for (const name of ['launch.js', 'shell.css']) {
 const schema = await json(join(output, 'schemas/webvideo.v1.json'))
 const validate = new Ajv({ allErrors: true, strict: false }).compile(schema)
 
-const examplesRoot = join(root, 'examples')
-const entries = (await readdir(examplesRoot, { withFileTypes: true }))
-  .filter(entry => entry.isDirectory())
-  .sort((a, b) => a.name.localeCompare(b.name))
+for (const collection of ['examples', 'howto']) {
+  const entries = (await readdir(join(root, collection), { withFileTypes: true }))
+    .filter(entry => entry.isDirectory())
+    .sort((a, b) => a.name.localeCompare(b.name))
 
-for (const entry of entries) {
-  const slug = entry.name
-  await cp(join(examplesRoot, slug), join(output, 'examples', slug), { recursive: true })
+  // Copy siblings before validation so nested bundles can refer to each other.
+  for (const { name } of entries) {
+    await cp(join(root, collection, name), join(output, collection, name), { recursive: true })
+  }
+  for (const { name } of entries) {
+    await publishBundle(collection, name)
+  }
 }
 
-for (const entry of entries) {
-  const slug = entry.name
-  const dstDir = join(output, 'examples', slug)
-
-  const manifestFiles = (await readdir(dstDir))
-    .filter(name => /^webvideo(?:\.[a-z0-9-]+)?\.json$/i.test(name))
+async function publishBundle(collection, slug) {
+  const base = `${collection}/${slug}`
+  const dstDir = join(output, base)
+  const manifestFiles = (await readdir(dstDir, { recursive: true }))
+    .filter(name => /(?:^|[/\\])webvideo(?:\.[a-z0-9-]+)?\.json$/i.test(name))
     .sort()
-  if (manifestFiles.length === 0) {
-    throw new Error(`No webvideo.json found in examples/${slug}`)
+  if (!manifestFiles.includes('webvideo.json')) {
+    throw new Error(`No webvideo.json found in ${base}`)
   }
 
   const primary = await json(join(dstDir, 'webvideo.json'))
-  const exampleBaseUrl = `${SITE_URL}/examples/${slug}/`
+  const bundleUrl = `${SITE_URL}/${base}/`
   const posterUrl = primary.poster
-    ? new URL(primary.poster, exampleBaseUrl).href
+    ? new URL(primary.poster, bundleUrl).href
     : `${SITE_URL}/og-preview.jpg`
   await playerPage(
     dstDir,
     primary.title || slug,
     '/player/v1/player.js',
-    `/examples/${slug}/webvideo.json`,
+    `/${base}/webvideo.json`,
     primary.viewport,
     false,
     {
       description: primary.description,
       posterUrl,
-      canonicalUrl: exampleBaseUrl,
+      canonicalUrl: bundleUrl,
       uploadDate: primary.generated_at,
       durationMs: primary.duration_ms,
     },
@@ -170,7 +150,7 @@ for (const entry of entries) {
 
   for (const mf of manifestFiles) {
     const data = mf === 'webvideo.json' ? primary : await json(join(dstDir, mf))
-    await validateManifestAndAssets(dstDir, data, validate, `examples/${slug}/${mf}`)
+    await validateManifestAndAssets(dirname(join(dstDir, mf)), data, validate, `${base}/${mf}`)
   }
 
   let bytes = 0
@@ -178,5 +158,8 @@ for (const entry of entries) {
     const file = await stat(join(dstDir, rel))
     if (file.isFile()) bytes += file.size
   }
-  console.log(`Validated examples/${slug} (${manifestFiles.length} manifest${manifestFiles.length > 1 ? 's' : ''}, ${bytes} bytes)`)
+  if (collection === 'howto' && bytes > 2_500_000) {
+    throw new Error(`${base} exceeds the 2.5 MB guide limit (${bytes} bytes)`)
+  }
+  console.log(`Validated ${base} (${manifestFiles.length} manifest${manifestFiles.length > 1 ? 's' : ''}, ${bytes} bytes)`)
 }
