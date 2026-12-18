@@ -1,0 +1,603 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { sampleLaserPosition } from '../dist/effects.js';
+import { parseWebVtt } from '../dist/vtt.js';
+import {
+  assertValidSubVideoNesting,
+  collectCrossedCompanionCues,
+  computeLayerStackOrder,
+  evaluateAudioClipGain,
+  evaluateAudioClipPan,
+  evaluateCamera,
+  evaluateMusicClipGain,
+  evaluateSubVideoClock,
+  evaluateVideoSegmentTime,
+  evaluateVisualState,
+  findTriggeredInteractionPause,
+  isAudibleSpeechClip,
+  mapChildTimeToParent,
+  projectChildSpeechWindows,
+  resolveCutIntervals,
+  snapSourceTimeToCut,
+  computeAudioClipBufferOffsetSec,
+  cutToSourceTime,
+  evaluateMusicClipPauseGain,
+  firstIncludedTimeForChapter,
+  getCutTotalDuration,
+  projectParentSpeechToChild,
+  sourceToCutTime,
+  validateVisualParentGraph,
+} from '../dist/motion.js';
+
+test('spring overshoot preserves positive visual dimensions', () => {
+  const shrinkLayer = {
+    id: 'shrink',
+    start_ms: 0,
+    end_ms: 1000,
+    motion: {
+      keyframes: [
+        { at_ms: 0, box: { x: 0, y: 0, width: 1, height: 1 }, scale: 1 },
+        { at_ms: 1000, box: { x: 0.5, y: 0.5, width: 0.01, height: 0.01 }, scale: 0.01, easing: 'spring' },
+      ],
+    },
+  };
+  const midShrink = evaluateVisualState(shrinkLayer, 420);
+  assert.ok(midShrink.box.x > 0.5, `Expected position overshoot > 0.5, got ${midShrink.box.x}`);
+  assert.ok(midShrink.box.width > 0, `Expected positive width, got ${midShrink.box.width}`);
+  assert.ok(midShrink.box.height > 0, `Expected positive height, got ${midShrink.box.height}`);
+  assert.ok(midShrink.scale > 0, `Expected positive scale, got ${midShrink.scale}`);
+});
+
+test('wipe and blur transitions respect entry, exit and keyframes', () => {
+  const wipeLayer = {
+    id: 'wipe',
+    start_ms: 0,
+    end_ms: 2000,
+    enter: { kind: 'wipe-right', duration_ms: 400, easing: 'linear' },
+    exit: { kind: 'wipe-down', duration_ms: 400, easing: 'linear' },
+  };
+  const enterMid = evaluateVisualState(wipeLayer, 200);
+  assert.ok(enterMid.clipInset);
+  assert.ok(Math.abs(enterMid.clipInset.right - 0.5) < 1e-6);
+  assert.equal(enterMid.clipInset.left, 0);
+
+  const settle = evaluateVisualState(wipeLayer, 1000);
+  assert.equal(settle.clipInset, undefined);
+
+  const exitMid = evaluateVisualState(wipeLayer, 1800);
+  assert.ok(exitMid.clipInset);
+  assert.ok(Math.abs(exitMid.clipInset.top - 0.5) < 1e-6);
+
+  // Blur-dissolve enter + keyframed rack-focus blur
+  const blurLayer = {
+    id: 'dof',
+    start_ms: 0,
+    end_ms: 3000,
+    filter: { blur: 2 },
+    enter: { kind: 'blur', duration_ms: 500, easing: 'linear' },
+    motion: {
+      keyframes: [
+        { at_ms: 0, blur: 10 },
+        { at_ms: 2000, blur: 0, easing: [0.25, 0.1, 0.25, 1] },
+      ],
+    },
+  };
+  const atStart = evaluateVisualState(blurLayer, 0);
+  assert.equal(atStart.opacity, 0);
+  assert.ok(atStart.blur > 20, `Expected combined keyframe + transition blur, got ${atStart.blur}`);
+  const atMid = evaluateVisualState(blurLayer, 1000);
+  assert.ok(atMid.blur > 0 && atMid.blur < 10);
+  const atEnd = evaluateVisualState(blurLayer, 2500);
+  assert.equal(atEnd.blur, 0);
+});
+
+test('camera handoffs preserve zoom and resolve animated targets at the transition', () => {
+  const moves = [
+    {
+      id: 'c1',
+      start_ms: 0,
+      end_ms: 2000,
+      transition_ms: 400,
+      easing: 'linear',
+      target: { box: { x: 0.0, y: 0.0, width: 0.4, height: 0.4 } },
+    },
+    {
+      id: 'c2',
+      start_ms: 2000,
+      end_ms: 4000,
+      transition_ms: 400,
+      easing: 'linear',
+      target: { box: { x: 0.6, y: 0.6, width: 0.4, height: 0.4 } },
+    },
+    {
+      id: 'c3',
+      start_ms: 5000,
+      end_ms: 7000,
+      transition_ms: 400,
+      easing: 'linear',
+      target: { box: { x: 0.25, y: 0.25, width: 0.5, height: 0.5 } },
+    },
+  ];
+  const resolveBox = m => m.target.box;
+
+  const endOfC1 = evaluateCamera(moves, 1999, resolveBox);
+  const startOfC2 = evaluateCamera(moves, 2000, resolveBox);
+  const midC2 = evaluateCamera(moves, 2200, resolveBox);
+  const settledC2 = evaluateCamera(moves, 2500, resolveBox);
+
+  // Contiguous handoff starts from c1's resolved transform instead of 1x
+  assert.ok(Math.abs(startOfC2.scale - endOfC1.scale) < 1e-6);
+  assert.ok(Math.abs(startOfC2.tx - endOfC1.tx) < 1e-6);
+  assert.ok(Math.abs(startOfC2.ty - endOfC1.ty) < 1e-6);
+
+  // Mid-handoff stays zoomed in and pans smoothly across center
+  assert.ok(midC2.scale > 1.8);
+  assert.ok(Math.abs(midC2.tx) < 1e-6);
+  assert.ok(Math.abs(midC2.ty) < 1e-6);
+  assert.ok(settledC2.tx < 0 && settledC2.ty < 0);
+
+  // Gap before c3 resets to 1x full stage before easing in
+  const startOfC3 = evaluateCamera(moves, 5000, resolveBox);
+  assert.equal(startOfC3.scale, 1);
+  assert.equal(startOfC3.tx, 0);
+
+  // Overlapping handoff also starts from outgoing camera's resolved state
+  const overlapping = [
+    { ...moves[0], end_ms: 2500 },
+    { ...moves[1], start_ms: 2000 },
+  ];
+  const overlapStart = evaluateCamera(overlapping, 2000, resolveBox);
+  assert.ok(Math.abs(overlapStart.scale - endOfC1.scale) < 1e-6);
+
+  // Outgoing camera targeting an animated visual must freeze its geometry at handoff time (move.start_ms)
+  const animatedResolver = (m, atMs) => m.id === 'c1'
+    ? { x: atMs / 10000, y: 0, width: 0.4, height: 0.4 }
+    : m.target.box;
+  const handoffSeenTimestamps = [];
+  evaluateCamera(moves, 2200, (m, atMs) => {
+    handoffSeenTimestamps.push([m.id, atMs]);
+    return animatedResolver(m, atMs);
+  });
+  assert.deepEqual(handoffSeenTimestamps, [['c2', 2200], ['c1', 2000]]);
+});
+
+test('child transforms follow the parent and reject cycles and cross-space parents', () => {
+  const parent = {
+    id: 'card',
+    start_ms: 0,
+    end_ms: 4000,
+    box: { x: 0.1, y: 0.2, width: 0.4, height: 0.4 },
+    motion: {
+      keyframes: [
+        { at_ms: 0, x: 0.1, y: 0.2, scale: 1, rotation_deg: 0 },
+        { at_ms: 2000, x: 0.4, y: 0.3, scale: 2, rotation_deg: 90 },
+      ],
+    },
+  };
+  const callout = {
+    id: 'badge',
+    parent: 'card',
+    start_ms: 0,
+    end_ms: 4000,
+    // Placed 0.1 to the right of card's base center (0.3, 0.4) => center at (0.4, 0.4)
+    box: { x: 0.35, y: 0.35, width: 0.1, height: 0.1 },
+  };
+  const all = [parent, callout];
+  validateVisualParentGraph(all);
+
+  // At t=2000: card center moved to (0.6, 0.5), scaled 2x, rotated 90deg CW.
+  // Relative vector (0.1, 0) scaled 2x => (0.2, 0), rotated 90deg => (0, 0.2) => new badge center (0.6, 0.7)
+  const st = evaluateVisualState(callout, 2000, all);
+  const badgeCx = st.box.x + st.offsetX + st.box.width / 2;
+  const badgeCy = st.box.y + st.offsetY + st.box.height / 2;
+  assert.ok(Math.abs(badgeCx - 0.6) < 1e-6, `Expected badgeCx=0.6, got ${badgeCx}`);
+  assert.ok(Math.abs(badgeCy - 0.7) < 1e-6, `Expected badgeCy=0.7, got ${badgeCy}`);
+  assert.equal(st.scale, 2);
+  assert.equal(st.rotationDeg, 90);
+
+  // Non-square stage (1280x720): 0.1 stage-width right (128px) rotated 90deg CW with scale 2 moves 256px (256/720) down
+  const st16x9 = evaluateVisualState(callout, 2000, all, 1280 / 720);
+  const badgeCx16x9 = st16x9.box.x + st16x9.offsetX + st16x9.box.width / 2;
+  const badgeCy16x9 = st16x9.box.y + st16x9.offsetY + st16x9.box.height / 2;
+  assert.ok(Math.abs(badgeCx16x9 - 0.6) < 1e-6);
+  assert.ok(Math.abs(badgeCy16x9 - (0.5 + 0.2 * (1280 / 720))) < 1e-6);
+
+  // Cycle rejection (direct & indirect)
+  const cyclic = [
+    { id: 'a', parent: 'b', start_ms: 0, end_ms: 1000 },
+    { id: 'b', parent: 'a', start_ms: 0, end_ms: 1000 },
+  ];
+  assert.throws(() => validateVisualParentGraph(cyclic), /cycle/i);
+  assert.throws(() => evaluateVisualState(cyclic[0], 500, cyclic), /cycle/i);
+  // Cross-space parent rejection
+  const crossSpace = [
+    { id: 'stage-a', space: 'stage', start_ms: 0, end_ms: 1000 },
+    { id: 'frame-b', space: 'frame', parent: 'stage-a', start_ms: 0, end_ms: 1000 },
+  ];
+  assert.throws(() => validateVisualParentGraph(crossSpace), /space/i);
+});
+
+test('audio fades combine with gain automation and stereo pan', () => {
+  const clip = {
+    id: 'sfx-1',
+    kind: 'sfx',
+    src: 'assets/whoosh.wav',
+    start_ms: 1000,
+    end_ms: 5000,
+    duration_ms: 4000,
+    volume: 0.8,
+    fade_in_ms: 500,
+    fade_out_ms: 1000,
+    pan: -0.6,
+    gain: [
+      { at_ms: 1000, value: 1.0 },
+      { at_ms: 3000, value: 0.5 },
+      { at_ms: 5000, value: 1.0 },
+    ],
+  };
+  // At start: fade-in = 0
+  assert.equal(evaluateAudioClipGain(clip, 1000), 0);
+  // Halfway into fade-in (t=1250): fadeIn=0.5, env=0.9375, vol=0.8 => 0.375
+  assert.ok(Math.abs(evaluateAudioClipGain(clip, 1250) - 0.8 * 0.9375 * 0.5) < 1e-6);
+  // Midpoint (t=3000): no fade, env=0.5, vol=0.8 => 0.4
+  assert.ok(Math.abs(evaluateAudioClipGain(clip, 3000) - 0.4) < 1e-6);
+  // Halfway into fade-out (t=4500): fadeOut=0.5, env=0.875, vol=0.8 => 0.35
+  assert.ok(Math.abs(evaluateAudioClipGain(clip, 4500) - 0.8 * 0.875 * 0.5) < 1e-6);
+  // Pan clamped to [-1, 1]
+  assert.equal(evaluateAudioClipPan(clip), -0.6);
+  assert.equal(evaluateAudioClipPan({ ...clip, pan: 2.5 }), 1);
+});
+
+test('nested kind: "webvideo" clock/cut mapping, cycle rejection, depth cap, and child speech ducking', () => {
+  // Cycle rejection & depth cap
+  const rootUrl = 'https://example.test/root/webvideo.json';
+  const childUrl = 'https://example.test/child/webvideo.json';
+  const grandUrl = 'https://example.test/grand/webvideo.json';
+  const ancestors = new Set([rootUrl]);
+  assert.equal(assertValidSubVideoNesting(childUrl, ancestors, 1), childUrl);
+  assert.throws(() => assertValidSubVideoNesting(rootUrl + '#hash', ancestors, 1), /Circular webvideo nesting/i);
+  ancestors.add(childUrl);
+  assert.equal(assertValidSubVideoNesting(grandUrl, ancestors, 2), grandUrl);
+  assert.throws(() => assertValidSubVideoNesting('https://example.test/deep/webvideo.json', ancestors, 3), /Maximum webvideo nesting depth/i);
+
+  // Child clock + segment rate + cut interval mapping
+  const layer = {
+    start_ms: 2000,
+    end_ms: 10000,
+    segments: [{ start_ms: 2000, end_ms: 10000, trim_start_ms: 1000, rate: 2 }],
+    muted: false,
+    volume: 0.8,
+  };
+  const cutIntervals = [
+    { chapterId: 'a', startMs: 1000, endMs: 4000 }, // 3000ms
+    { chapterId: 'c', startMs: 8000, endMs: 12000 }, // 4000ms
+  ];
+  // At parent t=2000: local = 1000ms -> inside interval 'a' at 1000 + 1000 = 2000ms
+  const c0 = evaluateSubVideoClock(layer, 2000, true, 1, 15000, cutIntervals);
+  assert.equal(c0.active, true);
+  assert.equal(c0.playing, true);
+  assert.equal(c0.timeMs, 2000);
+  assert.equal(c0.rate, 2);
+
+  // At parent t=3500: local = 1000 + 1500*2 = 4000ms -> 1000ms into interval 'c' => 9000ms
+  const c1 = evaluateSubVideoClock(layer, 3500, true, 1, 15000, cutIntervals);
+  assert.equal(c1.active, true);
+  assert.equal(c1.timeMs, 9000);
+
+  // Beyond total cut duration (7000ms): holds final frame of last interval (11999ms) and stops playing
+  const cEnd = evaluateSubVideoClock(layer, 8000, true, 1, 15000, cutIntervals);
+  assert.equal(cEnd.active, false);
+  assert.equal(cEnd.playing, false);
+  assert.equal(cEnd.timeMs, 11999);
+
+  // Reverse mapping child time -> parent time (for interactions & webvideo:navigate)
+  assert.equal(mapChildTimeToParent(layer, 2000, cutIntervals), 2000);
+  assert.equal(mapChildTimeToParent(layer, 9000, cutIntervals), 3500);
+  assert.equal(mapChildTimeToParent(layer, 6000, cutIntervals), undefined);
+  // Repeated source ranges resolve against the active parent segment when referenceParentMs is supplied
+  const repeatedSegLayer = {
+    start_ms: 0,
+    end_ms: 5000,
+    segments: [
+      { start_ms: 0, end_ms: 2000, trim_start_ms: 0, rate: 1 },
+      { start_ms: 3000, end_ms: 5000, trim_start_ms: 0, rate: 1 },
+    ],
+  };
+  assert.equal(mapChildTimeToParent(repeatedSegLayer, 1000, undefined, 3500), 4000);
+
+  // Unmuted child speech ducks parent music; muted child does not
+  const childAudio = [
+    { id: 'cs1', kind: 'speech', src: 's.wav', start_ms: 2000, end_ms: 4000, duration_ms: 2000 },
+    { id: 'sfx1', kind: 'sfx', src: 'x.wav', start_ms: 0, end_ms: 1000, duration_ms: 1000 },
+  ];
+  const speechWins = projectChildSpeechWindows(layer, childAudio, 15000, cutIntervals);
+  // Child speech [2000..4000] maps to cut-local [1000..3000], and with trim=1000 rate=2 -> parent [2000..3000]
+  assert.deepEqual(speechWins, [{ start_ms: 2000, end_ms: 3000 }]);
+
+  const parentTrack = { id: 'score', kind: 'music', src: 'bed.wav', duration_ms: 12000, volume: 1, ducking: { gain: 0.25, attack_ms: 100, release_ms: 200 } };
+  const duckedByChild = evaluateMusicClipGain(parentTrack, [], 2500, 12000, speechWins);
+  assert.ok(Math.abs(duckedByChild - 0.25) < 1e-6);
+
+  const mutedWins = projectChildSpeechWindows({ ...layer, muted: true }, childAudio, 15000, cutIntervals);
+  assert.deepEqual(mutedWins, []);
+  const unducked = evaluateMusicClipGain(parentTrack, [], 2500, 12000, mutedWins);
+  assert.equal(unducked, 1);
+});
+
+test('looping and non-looping music recover the correct source offset and ducked gain', () => {
+  const musicClip = {
+    id: 'score',
+    kind: 'music',
+    src: 'bed.wav',
+    duration_ms: 16000,
+    volume: 0.5,
+    ducking: { gain: 0.4, attack_ms: 100, release_ms: 200 },
+    continue_on_pause: true,
+  };
+  const speech = { id: 'sp', kind: 'speech', src: 'sp.wav', start_ms: 10000, end_ms: 15000, duration_ms: 5000 };
+
+  // Deterministic master-clock offset: 16s loop at 38.6s -> 6.6s
+  const offset = computeAudioClipBufferOffsetSec(musicClip, 38600, 16, 120000);
+  assert.ok(Math.abs(offset - 6.6) < 1e-6);
+
+  // Non-looping music returns undefined after source end
+  const nonLoop = { ...musicClip, loop: false };
+  assert.equal(computeAudioClipBufferOffsetSec(nonLoop, 20000, 16, 120000), undefined);
+
+  // Pause gain applies ducking.gain * clip volume
+  assert.ok(Math.abs(evaluateMusicClipPauseGain(musicClip, undefined, 38600, 120000) - 0.2) < 1e-6);
+  // Active speech ducks playback gain; outside speech returns full volume
+  assert.ok(Math.abs(evaluateMusicClipGain(musicClip, [speech], 12000, 120000) - 0.2) < 1e-6);
+  assert.ok(Math.abs(evaluateMusicClipGain(musicClip, [speech], 20000, 120000) - 0.5) < 1e-6);
+});
+
+test('cut projection, gap seeking and chapter jumps agree on included source time', () => {
+  const intervals = resolveCutIntervals(
+    undefined,
+    { id: 'c', label: '40s', segments: [{ start_ms: 5250, end_ms: 15250 }, { start_ms: 60000, end_ms: 90000 }] },
+  );
+  assert.equal(getCutTotalDuration(intervals), 40000);
+  assert.equal(sourceToCutTime(intervals, 5250), 0);
+  assert.equal(sourceToCutTime(intervals, 62000), 12000);
+  assert.equal(cutToSourceTime(intervals, 12000), 62000);
+  assert.deepEqual(snapSourceTimeToCut(intervals, 25000), { timeMs: 60000, ended: false });
+  assert.deepEqual(snapSourceTimeToCut(intervals, 95000), { timeMs: 89999, ended: true });
+  assert.equal(firstIncludedTimeForChapter(intervals, { start_ms: 0, end_ms: 15250 }), 5250);
+  assert.equal(firstIncludedTimeForChapter(intervals, { start_ms: 20000, end_ms: 40000 }), undefined);
+});
+
+test('parent speech ducks only the matching occurrence of a child segment', () => {
+  const parentSpeech = [{ start_ms: 2000, end_ms: 4000 }];
+  const childWins = projectParentSpeechToChild(
+    { start_ms: 0, end_ms: 10000, segments: [{ start_ms: 0, end_ms: 10000, trim_start_ms: 0, rate: 1 }] },
+    parentSpeech,
+    10000,
+    [{ startMs: 1000, endMs: 4000 }, { startMs: 6000, endMs: 9000 }],
+  );
+  // Cut-local [2000..4000] splits across [1000..4000) -> [3000..4000] and [6000..9000) -> [6000..7000]
+  assert.deepEqual(childWins, [{ start_ms: 3000, end_ms: 4000 }, { start_ms: 6000, end_ms: 7000 }]);
+
+  // repeated child segment only ducks during active parent segment
+  const repSegs = [
+    { start_ms: 0, end_ms: 3000, trim_start_ms: 0, rate: 1 },
+    { start_ms: 5000, end_ms: 8000, trim_start_ms: 0, rate: 1 },
+  ];
+  const repSpeech = [{ start_ms: 1000, end_ms: 2000 }];
+  assert.deepEqual(
+    projectParentSpeechToChild({ start_ms: 0, end_ms: 8000, segments: repSegs }, repSpeech, 3000, undefined, 1500),
+    [{ start_ms: 1000, end_ms: 2000 }],
+  );
+  assert.deepEqual(
+    projectParentSpeechToChild({ start_ms: 0, end_ms: 8000, segments: repSegs }, repSpeech, 3000, undefined, 6500),
+    [],
+  );
+});
+
+test('parseWebVtt parses cues, timestamps, voice speakers, notes, and skips malformed entries', () => {
+  const vtt = `\uFEFFWEBVTT - Demo captions
+
+NOTE This comment is ignored
+
+STYLE
+::cue { color: white; }
+
+1
+00:00.500 --> 00:02.250 align:center
+<v Alice>Hello <b>world</b> &amp; friends</v>
+
+00:01:03.000 --> 00:01:05.500
+Line one
+Line two
+
+NOTE1
+00:01:06.000 --> 00:01:07.000
+Identifier starting with NOTE
+
+STYLES
+00:01:07.000 --> 00:01:08.000
+Identifier starting with STYLE
+
+REGION1
+00:01:08.000 --> 00:01:09.000
+Identifier starting with REGION
+
+bad --> timestamp
+Ignored cue
+`;
+  const cues = parseWebVtt(vtt);
+  assert.equal(cues.length, 5);
+  assert.deepEqual(cues[0], {
+    index: 1,
+    start_ms: 500,
+    end_ms: 2250,
+    text: 'Hello world & friends',
+    speaker: 'Alice',
+  });
+  assert.deepEqual(cues[1], {
+    index: 2,
+    start_ms: 63000,
+    end_ms: 65500,
+    text: 'Line one\nLine two',
+  });
+  assert.deepEqual(cues.slice(2).map(c => c.text), [
+    'Identifier starting with NOTE',
+    'Identifier starting with STYLE',
+    'Identifier starting with REGION',
+  ]);
+});
+
+test('sampleLaserPosition honors point dwell_ms and scales overlong holds proportionally', () => {
+  const pts = [
+    { x: 0.1, y: 0.2, dwell_ms: 500 },
+    { x: 0.9, y: 0.2, dwell_ms: 0 },
+  ];
+  // During the 500 ms dwell on point 0, head stays at point 0
+  assert.deepEqual(sampleLaserPosition(pts, 0, 1000, 0), { x: 0.1, y: 0.2 });
+  assert.deepEqual(sampleLaserPosition(pts, 0, 1000, 250), { x: 0.1, y: 0.2 });
+  assert.deepEqual(sampleLaserPosition(pts, 0, 1000, 500), { x: 0.1, y: 0.2 });
+  // After dwell, moves across remaining 500 ms
+  const mid = sampleLaserPosition(pts, 0, 1000, 750);
+  assert.ok(Math.abs(mid.x - 0.5) < 1e-6);
+  assert.deepEqual(sampleLaserPosition(pts, 0, 1000, 1000), { x: 0.9, y: 0.2 });
+
+  // Overlong holds (total dwell 2000 ms > 1000 ms duration) scale proportionally: 1500/2000 = 750ms at p0, 250ms at p1
+  const overlong = [
+    { x: 0.2, y: 0.2, dwell_ms: 1500 },
+    { x: 0.8, y: 0.8, dwell_ms: 500 },
+  ];
+  assert.deepEqual(sampleLaserPosition(overlong, 0, 1000, 700), { x: 0.2, y: 0.2 });
+  assert.deepEqual(sampleLaserPosition(overlong, 0, 1000, 800), { x: 0.8, y: 0.8 });
+});
+
+test('interaction pauses clamp inside the half-open interval even when frames skip past end_ms', () => {
+  const interactions = [
+    { id: 'i1', kind: 'cta', start_ms: 1000, end_ms: 2000, pause: 'end', label: 'Continue' },
+    { id: 'i2', kind: 'cta', start_ms: 2000, end_ms: 3000, pause: 'start', label: 'Next' },
+  ];
+  const triggered = new Set();
+
+  // Frame skips from 1800ms to 2200ms (e.g., 4x rate): must pause at 1999ms (still inside i1)
+  const hit1 = findTriggeredInteractionPause(interactions, 1800, 2200, triggered);
+  assert.ok(hit1);
+  assert.equal(hit1.key, 'i1:end');
+  assert.equal(hit1.pauseAtMs, 1999);
+  assert.ok(hit1.pauseAtMs >= interactions[0].start_ms && hit1.pauseAtMs < interactions[0].end_ms);
+
+  // After marking i1:end triggered and advancing past 2000ms, i2:start pauses at 2000ms
+  triggered.add(hit1.key);
+  const hit2 = findTriggeredInteractionPause(interactions, 1999, 2050, triggered);
+  assert.ok(hit2);
+  assert.equal(hit2.key, 'i2:start');
+  assert.equal(hit2.pauseAtMs, 2000);
+});
+
+test('collectCrossedCompanionCues fires crossed cues in timeline order across large frame steps and loops', () => {
+  const cues = [
+    { at_ms: 1200, open: true, tab: 'links' },
+    { at_ms: 950, open: true, tab: 'code' },
+    { at_ms: 2500, open: false },
+  ];
+  const triggered = new Set();
+
+  // 4x frame jump from 900ms to 1300ms crosses both 950ms and 1200ms in chronological order
+  const crossed = collectCrossedCompanionCues(cues, 900, 1300, triggered);
+  assert.deepEqual(crossed.map(c => c.cue.at_ms), [950, 1200]);
+  for (const item of crossed) triggered.add(item.index);
+
+  // Already-triggered cues do not fire again
+  assert.deepEqual(collectCrossedCompanionCues(cues, 900, 1300, triggered), []);
+
+  // After loop reset (clearing triggered), cues fire again
+  triggered.clear();
+  const replayed = collectCrossedCompanionCues(cues, 900, 1300, triggered);
+  assert.deepEqual(replayed.map(c => c.cue.at_ms), [950, 1200]);
+
+  // Outgoing cut flush excludes the half-open end boundary (1000ms) while incoming start includes 3000ms
+  const cutCues = [
+    { at_ms: 995, open: true, tab: 'code' },
+    { at_ms: 1000, open: false },
+    { at_ms: 3000, open: true, tab: 'links' },
+  ];
+  const cutTriggered = new Set();
+  assert.deepEqual(
+    collectCrossedCompanionCues(cutCues, 990, 1000, cutTriggered, false, true).map(c => c.cue.at_ms),
+    [995],
+  );
+  assert.deepEqual(
+    collectCrossedCompanionCues(cutCues, 3000, 3000, cutTriggered, true).map(c => c.cue.at_ms),
+    [3000],
+  );
+});
+
+test('computeLayerStackOrder preserves fractional z, equal-z order, and keeps stage effects above high-z visuals', () => {
+  const order = computeLayerStackOrder([
+    { id: 'high', space: 'stage', z: 1000 },
+    { id: 'frac-b', space: 'stage', z: 1.5 },
+    { id: 'frac-a', space: 'stage', z: 1.2 },
+    { id: 'tie-1', space: 'stage', z: 1.2 },
+    { id: 'frame-hud', space: 'frame', z: 0.5 },
+  ]);
+  const zFracA = order.byId.get('frac-a');
+  const zTie1 = order.byId.get('tie-1');
+  const zFracB = order.byId.get('frac-b');
+  const zHigh = order.byId.get('high');
+  assert.ok(zFracA && zTie1 && zFracB && zHigh);
+  assert.ok(Number.isInteger(zFracA.wrapperZ) && Number.isInteger(zFracB.wrapperZ));
+  assert.ok(zFracA.wrapperZ < zFracA.effectZ);
+  assert.ok(zFracA.effectZ < zTie1.wrapperZ);
+  assert.ok(zTie1.effectZ < zFracB.wrapperZ);
+  assert.ok(zFracB.effectZ < zHigh.wrapperZ);
+  assert.ok(zHigh.effectZ < order.stageEffectsZ);
+});
+
+test('zero-volume and all-zero-gain speech clips do not duck music on root or nested timelines', () => {
+  const track = { id: 'score', kind: 'music', src: 'bed.wav', duration_ms: 10000, volume: 1, ducking: { gain: 0.2, attack_ms: 100, release_ms: 200 } };
+  const silentVol = { id: 's0', kind: 'speech', src: 's.wav', start_ms: 1000, end_ms: 3000, duration_ms: 2000, volume: 0 };
+  const silentGain = {
+    id: 'sg0',
+    kind: 'speech',
+    src: 's.wav',
+    start_ms: 1000,
+    end_ms: 3000,
+    duration_ms: 2000,
+    volume: 1,
+    gain: [{ at_ms: 1000, value: 0 }, { at_ms: 3000, value: 0 }],
+  };
+  const audible = { id: 's1', kind: 'speech', src: 's.wav', start_ms: 1000, end_ms: 3000, duration_ms: 2000, volume: 0.8 };
+
+  assert.equal(isAudibleSpeechClip(silentVol), false);
+  assert.equal(isAudibleSpeechClip(silentGain), false);
+  assert.equal(isAudibleSpeechClip(audible), true);
+
+  // Root music ignores silent speech
+  assert.equal(evaluateMusicClipGain(track, [silentVol, silentGain], 2000, 10000), 1);
+  // Audible overlapping speech still ducks
+  assert.ok(Math.abs(evaluateMusicClipGain(track, [silentVol, audible], 2000, 10000) - 0.2) < 1e-6);
+
+  // Child projection matches root eligibility
+  const layer = { start_ms: 0, end_ms: 10000, muted: false, volume: 1 };
+  assert.deepEqual(projectChildSpeechWindows(layer, [silentVol, silentGain], 10000), []);
+  assert.deepEqual(projectChildSpeechWindows(layer, [silentVol, audible], 10000), [{ start_ms: 1000, end_ms: 3000 }]);
+});
+
+test('evaluateVideoSegmentTime holds the nearest source boundary in segment gaps with tie going to previous end', () => {
+  const segments = [
+    { start_ms: 0, end_ms: 1000, trim_start_ms: 0, rate: 1 },
+    { start_ms: 2000, end_ms: 3000, trim_start_ms: 7000, rate: 1 },
+  ];
+  // Closer to previous end (1000ms) -> holds 1.0s
+  const nearPrev = evaluateVideoSegmentTime(segments, 0, 1200, true, 1, false, 1);
+  assert.equal(nearPrev.active, false);
+  assert.equal(nearPrev.timeSec, 1);
+  // Exact midpoint tie (1500ms) -> holds preceding end (1.0s)
+  const midTie = evaluateVideoSegmentTime(segments, 0, 1500, true, 1, false, 1);
+  assert.equal(midTie.timeSec, 1);
+  // Closer to next start (2000ms) -> holds 7.0s
+  const nearNext = evaluateVideoSegmentTime(segments, 0, 1999, true, 1, false, 1);
+  assert.equal(nearNext.active, false);
+  assert.equal(nearNext.timeSec, 7);
+  // Nested sub-video clock inherits the same nearest-boundary hold
+  const subHold = evaluateSubVideoClock({ start_ms: 0, end_ms: 4000, segments }, 1999, true, 1, 10000);
+  assert.equal(subHold.active, false);
+  assert.equal(subHold.timeMs, 7000);
+});

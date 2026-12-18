@@ -1,180 +1,144 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { spawn } from 'node:child_process';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { listen } from './helpers/server.mjs';
+import { findBrowser, launchCdp, waitFor } from './helpers/chromium.mjs';
 
-function findBrowser() {
-  const candidates = [
-    process.env.CHROME_PATH,
-    '/usr/bin/chromium',
-    '/usr/bin/chromium-browser',
-    '/usr/bin/google-chrome',
-    '/usr/bin/google-chrome-stable',
-  ].filter(Boolean);
-  return candidates.find(p => existsSync(p));
-}
+test('bridge origin, command, state patch, and HTML view payload validation', async () => {
+  const {
+    parseExpectedOrigin,
+    isAllowedMessageOrigin,
+    parseHostCommand,
+    sanitizePlayerStatePatch,
+    parseViewApplied,
+    parseViewNavigate,
+    parseViewKey,
+    parseViewGeometry,
+  } = await import('../dist/bridge.js');
 
-function listen(server) {
-  return new Promise(r => server.listen(0, '127.0.0.1', () => r(server.address().port)));
-}
+  assert.equal(parseExpectedOrigin('https://publisher.example/views/app/index.html'), 'https://publisher.example');
+  assert.equal(parseExpectedOrigin('javascript:alert(1)'), undefined);
+  assert.equal(parseExpectedOrigin('not-a-url'), undefined);
 
-async function launchCdp(browserPath) {
-  const userDataDir = mkdtempSync(join(tmpdir(), 'wv-isolation-'));
-  const env = { ...process.env };
-  delete env.DBUS_SESSION_BUS_ADDRESS;
-  const proc = spawn(browserPath, [
-    '--headless=new',
-    '--no-sandbox',
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--disable-background-networking',
-    '--disable-component-update',
-    '--disable-default-apps',
-    '--disable-extensions',
-    '--disable-sync',
-    '--disable-gpu',
-    '--disable-dev-shm-usage',
-    '--mute-audio',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${userDataDir}`,
-    'about:blank',
-  ], { stdio: ['ignore', 'pipe', 'pipe'], env, detached: true });
+  assert.equal(isAllowedMessageOrigin('https://publisher.example', 'https://publisher.example'), true);
+  assert.equal(isAllowedMessageOrigin('https://other.example', 'https://publisher.example'), false);
+  assert.equal(isAllowedMessageOrigin('null', 'https://publisher.example', { allowOpaque: true }), true);
+  assert.equal(isAllowedMessageOrigin('null', 'https://publisher.example', { allowOpaque: false }), false);
+  assert.equal(isAllowedMessageOrigin('https://any.example', undefined), true);
 
-  function killBrowserGroup(signal) {
-    if (proc.pid) {
-      try { process.kill(-proc.pid, signal); return; } catch {}
-    }
-    try { proc.kill(signal); } catch {}
-  }
+  assert.deepEqual(parseHostCommand({ type: 'webvideo:cmd', command: 'seek', ms: 1500 }), { command: 'seek', ms: 1500 });
+  assert.equal(parseHostCommand({ type: 'webvideo:cmd', command: 'seek', ms: -1 }), undefined);
+  assert.equal(parseHostCommand({ type: 'webvideo:cmd', command: 'seek', ms: Number.NaN }), undefined);
+  assert.equal(parseHostCommand({ type: 'webvideo:cmd', command: 'setRate', rate: 10 }), undefined);
+  assert.deepEqual(parseHostCommand({ type: 'webvideo:cmd', command: 'setRate', rate: 1.5 }), { command: 'setRate', rate: 1.5 });
+  assert.equal(parseHostCommand({ type: 'webvideo:cmd', command: 'setVolume', volume: 2 }), undefined);
+  assert.deepEqual(parseHostCommand({ type: 'webvideo:cmd', command: 'setAppearance', theme: null }), { command: 'setAppearance', theme: 'dark' });
+  assert.equal(parseHostCommand({ type: 'webvideo:cmd', command: 'setAppearance', theme: 'neon' }), undefined);
+  assert.equal(parseHostCommand({ type: 'webvideo:cmd', command: 'eval', code: '1+1' }), undefined);
 
-  let ws;
-  const pending = new Map();
-  function rejectAllPending(reason) {
-    for (const { timer, reject: rej } of pending.values()) {
-      clearTimeout(timer);
-      rej(reason);
-    }
-    pending.clear();
-  }
-
-  async function cleanup() {
-    rejectAllPending(new Error('CDP session closed'));
-    try { ws?.close(); } catch {}
-    if (proc.exitCode === null && proc.signalCode === null) {
-      killBrowserGroup('SIGTERM');
-      await new Promise(resolveExit => {
-        const killTimer = setTimeout(() => {
-          if (proc.exitCode === null && proc.signalCode === null) {
-            killBrowserGroup('SIGKILL');
-          }
-          resolveExit();
-        }, 2000);
-        killTimer.unref();
-        proc.once('exit', () => {
-          clearTimeout(killTimer);
-          resolveExit();
-        });
-      });
-    }
-    killBrowserGroup('SIGKILL');
-    proc.stdout?.destroy();
-    proc.stderr?.destroy();
-    proc.unref();
-    try {
-      rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-    } catch {
-      // Ignore transient ENOTEMPTY/EBUSY from exiting browser helper processes
-    }
-  }
-
-  try {
-    const wsUrl = await new Promise((resolveUrl, rejectUrl) => {
-      let stderr = '';
-      const timer = setTimeout(() => rejectUrl(new Error(`Timed out waiting for Chromium CDP: ${stderr}`)), 30000);
-      timer.unref();
-      proc.stderr.on('data', chunk => {
-        stderr += chunk.toString('utf8');
-        const match = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/);
-        if (match) {
-          clearTimeout(timer);
-          resolveUrl(match[1]);
-        }
-      });
-      proc.once('error', err => {
-        clearTimeout(timer);
-        rejectUrl(err);
-      });
-      proc.once('exit', code => {
-        clearTimeout(timer);
-        rejectUrl(new Error(`Chromium exited early (${code}): ${stderr}`));
-      });
-    });
-
-    ws = new WebSocket(wsUrl);
-    await new Promise((res, rej) => {
-      const timer = setTimeout(() => rej(new Error('Timed out opening Chromium CDP WebSocket')), 10000);
-      timer.unref();
-      ws.addEventListener('open', () => { clearTimeout(timer); res(); }, { once: true });
-      ws.addEventListener('error', err => { clearTimeout(timer); rej(err); }, { once: true });
-    });
-  } catch (err) {
-    await cleanup();
-    throw err;
-  }
-
-  let nextId = 1;
-  ws.addEventListener('close', () => rejectAllPending(new Error('Chromium CDP WebSocket closed')));
-  ws.addEventListener('error', () => rejectAllPending(new Error('Chromium CDP WebSocket error')));
-  proc.once('exit', code => rejectAllPending(new Error(`Chromium exited (${code})`)));
-  ws.addEventListener('message', ev => {
-    const msg = JSON.parse(String(ev.data));
-    if (msg.id && pending.has(msg.id)) {
-      const { timer, resolve: res, reject: rej } = pending.get(msg.id);
-      clearTimeout(timer);
-      pending.delete(msg.id);
-      if (msg.error) rej(new Error(`CDP ${msg.error.code}: ${msg.error.message}`));
-      else res(msg.result);
-    }
+  const patch = sanitizePlayerStatePatch({
+    status: 'playing',
+    elapsedMs: 1200,
+    durationMs: 4000,
+    playbackRate: 1.25,
+    muted: true,
+    unexpected: 'ignored',
   });
+  assert.deepEqual(patch, { status: 'playing', elapsedMs: 1200, durationMs: 4000, playbackRate: 1.25, muted: true });
 
-  function send(method, params = {}, sessionId, timeoutMs = 10000) {
-    if (ws.readyState !== WebSocket.OPEN) {
-      return Promise.reject(new Error(`CDP WebSocket not open for ${method}`));
+  assert.deepEqual(parseViewApplied({ type: 'webvideo:applied', view: 'v1', step: 0 }), { view: 'v1', step: 0 });
+  assert.equal(parseViewApplied({ type: 'webvideo:applied', view: {} }), undefined);
+  assert.deepEqual(parseViewNavigate({ type: 'webvideo:navigate', view: 'v2', step: 1 }), { view: 'v2', step: 1 });
+  assert.deepEqual(parseViewKey({ type: 'webvideo:key', key: 'Space' }), { key: ' ' });
+  assert.equal(parseViewKey({ type: 'webvideo:key', key: 'a' }), undefined);
+
+  const parsedGeom = parseViewGeometry({
+    type: 'webvideo:geometry',
+    requestId: 'm-0-1',
+    geometry: {
+      hl1: { box: { x: 0.1, y: 0.2, width: 0.3, height: 0.1 } },
+      unrequested: { box: { x: 0, y: 0, width: 1, height: 1 } },
+      badBox: { box: { x: 99, y: 0, width: 1, height: 1 } },
+    },
+  }, new Set(['hl1', 'badBox']));
+  assert.ok(parsedGeom);
+  assert.deepEqual(Object.keys(parsedGeom.geometry), ['hl1']);
+  assert.deepEqual(parsedGeom.geometry.hl1, { box: { x: 0.1, y: 0.2, width: 0.3, height: 0.1 } });
+});
+
+test('URL helpers distinguish external HTTP(S) media from same-origin HTML execution', async () => {
+  const { resolveHttpUrl, resolveSameOriginHtmlUrl } = await import('../dist/urls.js');
+  const base = new URL('https://publisher.example/videos/demo/webvideo.json');
+
+  // Passive media / nested / locale references allow HTTP(S) including external origins
+  assert.equal(resolveHttpUrl('assets/clip.mp4', base)?.href, 'https://publisher.example/videos/demo/assets/clip.mp4');
+  assert.equal(resolveHttpUrl('https://cdn.example/media/clip.mp4', base)?.href, 'https://cdn.example/media/clip.mp4');
+  assert.equal(resolveHttpUrl('javascript:alert(1)', base), undefined);
+  assert.equal(resolveHttpUrl('data:text/html,hi', base), undefined);
+  assert.equal(resolveHttpUrl('file:///etc/passwd', base), undefined);
+
+  // Active kind: "html" views must stay on the declaring manifest's own HTTP(S) origin
+  assert.equal(resolveSameOriginHtmlUrl('views/app/index.html', base)?.href, 'https://publisher.example/videos/demo/views/app/index.html');
+  assert.equal(resolveSameOriginHtmlUrl('https://publisher.example/shared/view.html', base)?.href, 'https://publisher.example/shared/view.html');
+  assert.equal(resolveSameOriginHtmlUrl('https://host.example/internal.html', base), undefined);
+  assert.equal(resolveSameOriginHtmlUrl('https://other.example/view.html', base), undefined);
+  assert.equal(resolveSameOriginHtmlUrl('javascript:alert(1)', base), undefined);
+  assert.equal(resolveSameOriginHtmlUrl('data:text/html,<script>1</script>', base), undefined);
+  assert.equal(resolveSameOriginHtmlUrl('blob:https://publisher.example/123', base), undefined);
+
+  // Local CLI remote-proxy preview preserves the upstream publisher origin without relaxing other origins
+  const localProxyBase = new URL('http://127.0.0.1:4173/webvideo.json');
+  assert.equal(
+    resolveSameOriginHtmlUrl('https://publisher.example/video/views/app/index.html?variant=de', localProxyBase, 'https://publisher.example')?.href,
+    'https://publisher.example/video/views/app/index.html?variant=de',
+  );
+  assert.equal(resolveSameOriginHtmlUrl('https://other.example/view.html', localProxyBase, 'https://publisher.example'), undefined);
+  assert.equal(resolveSameOriginHtmlUrl('javascript:alert(1)', localProxyBase, 'https://publisher.example'), undefined);
+});
+
+function createPlayerServer() {
+  const playerJs = readFileSync(resolve('packages/player/player.js'), 'utf8');
+  const embedJs = readFileSync(resolve('packages/player/embed.js'), 'utf8');
+  const indexHtml = readFileSync(resolve('packages/player/index.html'), 'utf8');
+
+  return createServer((req, res) => {
+    const url = new URL(req.url, 'http://player.localhost');
+    if (url.pathname === '/index.html' || url.pathname === '/') {
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Set-Cookie': 'host_secret=player_cookie_val; Path=/',
+      });
+      res.end(indexHtml);
+      return;
     }
-    const id = nextId++;
-    const payload = sessionId ? { id, method, params, sessionId } : { id, method, params };
-    return new Promise((res, rej) => {
-      const timer = setTimeout(() => {
-        pending.delete(id);
-        rej(new Error(`CDP ${method} timed out after ${timeoutMs}ms`));
-      }, timeoutMs);
-      timer.unref();
-      pending.set(id, { timer, resolve: res, reject: rej });
-      ws.send(JSON.stringify(payload));
-    });
-  }
-
-  await send('Target.setDiscoverTargets', { discover: true });
-
-  return { send, close: cleanup };
-}
-
-async function waitFor(fn, timeoutMs = 8000, intervalMs = 80) {
-  const deadline = Date.now() + timeoutMs;
-  let lastErr;
-  while (Date.now() < deadline) {
-    try {
-      const val = await fn();
-      if (val) return val;
-    } catch (err) {
-      lastErr = err;
+    if (url.pathname === '/plain-embed.html') {
+      const target = url.searchParams.get('target');
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Set-Cookie': 'host_secret=player_cookie_val; Path=/',
+      });
+      res.end(`<!doctype html><title>Plain Embed</title><iframe id="f" src="${target}" style="width:600px;height:400px"></iframe>`);
+      return;
     }
-    await new Promise(r => setTimeout(r, intervalMs));
-  }
-  throw lastErr ?? new Error(`Timed out after ${timeoutMs}ms`);
+    if (url.pathname === '/player.js') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
+      res.end(playerJs);
+      return;
+    }
+    if (url.pathname === '/embed.js') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Access-Control-Allow-Origin': '*' });
+      res.end(embedJs);
+      return;
+    }
+    if (url.pathname === '/secret') {
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end('TOP_SECRET_PLAYER_DATA');
+      return;
+    }
+    res.writeHead(404); res.end('not found');
+  });
 }
 
 const pubViewHtml = `<!doctype html>
@@ -280,16 +244,13 @@ const pubManifest = {
   ],
 };
 
-test('#48: third-party HTML keeps publisher origin isolation and normal interactions across load, seek, reuse, navigation, and replay', { timeout: 60000 }, async t => {
+test('third-party HTML keeps publisher origin isolation and normal interactions across load, seek, reuse, navigation, and replay', { timeout: 60000 }, async t => {
   const browserPath = findBrowser();
   if (!browserPath) {
     t.skip('No local Chromium/Chrome binary available');
     return;
   }
 
-  const playerJs = readFileSync(resolve('packages/player/player.js'), 'utf8');
-  const embedJs = readFileSync(resolve('packages/player/embed.js'), 'utf8');
-  const indexHtml = readFileSync(resolve('packages/player/index.html'), 'utf8');
 
   const pubServer = createServer((req, res) => {
     const url = new URL(req.url, 'http://publisher.localhost');
@@ -322,42 +283,7 @@ test('#48: third-party HTML keeps publisher origin isolation and normal interact
     res.writeHead(404); res.end('not found');
   });
 
-  const playerServer = createServer((req, res) => {
-    const url = new URL(req.url, 'http://player.localhost');
-    if (url.pathname === '/index.html' || url.pathname === '/') {
-      res.writeHead(200, {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Set-Cookie': 'host_secret=player_cookie_val; Path=/',
-      });
-      res.end(indexHtml);
-      return;
-    }
-    if (url.pathname === '/plain-embed.html') {
-      const target = url.searchParams.get('target');
-      res.writeHead(200, {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Set-Cookie': 'host_secret=player_cookie_val; Path=/',
-      });
-      res.end(`<!doctype html><title>Plain Embed</title><iframe id="f" src="${target}" style="width:600px;height:400px"></iframe>`);
-      return;
-    }
-    if (url.pathname === '/player.js') {
-      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
-      res.end(playerJs);
-      return;
-    }
-    if (url.pathname === '/embed.js') {
-      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Access-Control-Allow-Origin': '*' });
-      res.end(embedJs);
-      return;
-    }
-    if (url.pathname === '/secret') {
-      res.writeHead(200, { 'Content-Type': 'text/plain' });
-      res.end('TOP_SECRET_PLAYER_DATA');
-      return;
-    }
-    res.writeHead(404); res.end('not found');
-  });
+  const playerServer = createPlayerServer();
 
   let pubPort, playerPort, hostPort;
   const hostServer = createServer((req, res) => {
@@ -393,36 +319,7 @@ test('#48: third-party HTML keeps publisher origin isolation and normal interact
 
     cdp = await launchCdp(browserPath);
 
-    async function openIsolatedTab(url) {
-      const { browserContextId } = await cdp.send('Target.createBrowserContext');
-      const { targetId } = await cdp.send('Target.createTarget', { url, browserContextId });
-      const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
-      await cdp.send('Page.enable', {}, sessionId);
-      await cdp.send('Runtime.enable', {}, sessionId);
-      return { browserContextId, targetId, sessionId };
-    }
-
-    async function evalInSession(sessionId, expression) {
-      const res = await cdp.send('Runtime.evaluate', {
-        expression,
-        awaitPromise: true,
-        returnByValue: true,
-      }, sessionId);
-      if (res.exceptionDetails) {
-        throw new Error(res.exceptionDetails.exception?.description ?? res.exceptionDetails.text);
-      }
-      return res.result.value;
-    }
-
-    async function attachToFrameTarget(urlPrefix) {
-      const target = await waitFor(async () => {
-        const { targetInfos } = await cdp.send('Target.getTargets');
-        return targetInfos.find(t => t.url.startsWith(urlPrefix));
-      });
-      const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
-      await cdp.send('Runtime.enable', {}, sessionId);
-      return sessionId;
-    }
+    const { openTab, evaluate, attachFrame } = cdp;
 
     function assertIsolated(result, expectedOrigin, label) {
       assert.equal(result.viewOrigin, expectedOrigin, `${label}: viewOrigin`);
@@ -437,14 +334,14 @@ test('#48: third-party HTML keeps publisher origin isolation and normal interact
 
     // 1. Baseline: ordinary cross-origin iframe embed (playerOrigin -> pubOrigin)
     {
-      const tab = await openIsolatedTab(`${playerOrigin}/plain-embed.html?target=${encodeURIComponent(pubOrigin + '/views/app/index.html')}`);
-      await waitFor(() => evalInSession(tab.sessionId, `document.readyState === 'complete'`));
-      await evalInSession(tab.sessionId, `localStorage.setItem('player_secret', 'p-secret')`);
-      const pubSession = await attachToFrameTarget(`${pubOrigin}/views/app/index.html`);
-      await waitFor(() => evalInSession(pubSession, `Boolean(window.__probe)`));
-      await evalInSession(pubSession, `document.getElementById('pub-btn').click(); document.getElementById('pub-submit').click();`);
-      await waitFor(() => evalInSession(pubSession, `window.__probe.formSinkLoaded`));
-      const baseline = await evalInSession(pubSession, `window.__probe.checkIsolation([${JSON.stringify(playerOrigin)}])`);
+      const tab = await openTab(`${playerOrigin}/plain-embed.html?target=${encodeURIComponent(pubOrigin + '/views/app/index.html')}`);
+      await waitFor(() => evaluate(tab.sessionId, `document.readyState === 'complete'`));
+      await evaluate(tab.sessionId, `localStorage.setItem('player_secret', 'p-secret')`);
+      const pubSession = await attachFrame(`${pubOrigin}/views/app/index.html`);
+      await waitFor(() => evaluate(pubSession, `Boolean(window.__probe)`));
+      await evaluate(pubSession, `document.getElementById('pub-btn').click(); document.getElementById('pub-submit').click();`);
+      await waitFor(() => evaluate(pubSession, `window.__probe.formSinkLoaded`));
+      const baseline = await evaluate(pubSession, `window.__probe.checkIsolation([${JSON.stringify(playerOrigin)}])`);
       assertIsolated(baseline, pubOrigin, 'ordinary iframe embed');
       assert.equal(baseline.buttonClicks, 1);
       assert.equal(baseline.formSubmitEventFired, true);
@@ -454,36 +351,36 @@ test('#48: third-party HTML keeps publisher origin isolation and normal interact
 
     // 2. Hosted WebVideo player (playerOrigin -> remote pubOrigin/webvideo.json)
     {
-      const tab = await openIsolatedTab(`${playerOrigin}/index.html?url=${encodeURIComponent(pubOrigin + '/webvideo.json')}`);
-      await waitFor(() => evalInSession(tab.sessionId, `Boolean(document.getElementById('wv-hero'))`));
-      await evalInSession(tab.sessionId, `localStorage.setItem('player_secret', 'p-secret')`);
-      const pubSession = await attachToFrameTarget(`${pubOrigin}/views/app/index.html`);
-      await waitFor(() => evalInSession(pubSession, `Boolean(window.__probe) && window.__probe.stepsReceived >= 1`));
+      const tab = await openTab(`${playerOrigin}/index.html?url=${encodeURIComponent(pubOrigin + '/webvideo.json')}`);
+      await waitFor(() => evaluate(tab.sessionId, `Boolean(document.getElementById('wv-hero'))`));
+      await evaluate(tab.sessionId, `localStorage.setItem('player_secret', 'p-secret')`);
+      const pubSession = await attachFrame(`${pubOrigin}/views/app/index.html`);
+      await waitFor(() => evaluate(pubSession, `Boolean(window.__probe) && window.__probe.stepsReceived >= 1`));
 
       // First load / preload isolation check
-      const onLoad = await evalInSession(pubSession, `window.__probe.checkIsolation([${JSON.stringify(playerOrigin)}])`);
+      const onLoad = await evaluate(pubSession, `window.__probe.checkIsolation([${JSON.stringify(playerOrigin)}])`);
       assertIsolated(onLoad, pubOrigin, 'hosted player on load');
 
       // Interactive click, form submit, and in-frame hash navigation
-      await evalInSession(pubSession, `document.getElementById('pub-btn').click(); document.getElementById('pub-submit').click(); window.location.hash = '#nav';`);
-      await waitFor(() => evalInSession(pubSession, `window.__probe.formSinkLoaded && window.__probe.hashNavigated`));
+      await evaluate(pubSession, `document.getElementById('pub-btn').click(); document.getElementById('pub-submit').click(); window.location.hash = '#nav';`);
+      await waitFor(() => evaluate(pubSession, `window.__probe.formSinkLoaded && window.__probe.hashNavigated`));
 
       // Drive the timeline scrubber (role="slider") into v2 (frame reuse) and back to v1 (replay)
-      await evalInSession(tab.sessionId, `(() => {
+      await evaluate(tab.sessionId, `(() => {
         const scrub = document.querySelector('.wv-scrub[role="slider"]');
         if (!scrub) throw new Error('Missing timeline scrubber');
         for (let i = 0; i < 3; i++) {
           scrub.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
         }
       })()`);
-      await waitFor(() => evalInSession(pubSession, `window.__probe.viewsSeen.includes('v2')`));
-      await evalInSession(tab.sessionId, `(() => {
+      await waitFor(() => evaluate(pubSession, `window.__probe.viewsSeen.includes('v2')`));
+      await evaluate(tab.sessionId, `(() => {
         const scrub = document.querySelector('.wv-scrub[role="slider"]');
         scrub.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
       })()`);
-      await waitFor(() => evalInSession(pubSession, `window.__probe.viewsSeen[window.__probe.viewsSeen.length - 1] === 'v1'`));
+      await waitFor(() => evaluate(pubSession, `window.__probe.viewsSeen[window.__probe.viewsSeen.length - 1] === 'v1'`));
 
-      const afterReplay = await evalInSession(pubSession, `window.__probe.checkIsolation([${JSON.stringify(playerOrigin)}])`);
+      const afterReplay = await evaluate(pubSession, `window.__probe.checkIsolation([${JSON.stringify(playerOrigin)}])`);
       assertIsolated(afterReplay, pubOrigin, 'hosted player after seek, reuse, navigation, and replay');
       assert.equal(afterReplay.instanceId, onLoad.instanceId, 'pooled iframe reused without losing isolation');
       assert.deepEqual(afterReplay.viewsSeen, ['v1', 'v2', 'v1']);
@@ -496,26 +393,26 @@ test('#48: third-party HTML keeps publisher origin isolation and normal interact
 
     // 3. Embedded <webvideo-player> (hostOrigin -> playerOrigin -> pubOrigin)
     {
-      const tab = await openIsolatedTab(`${hostOrigin}/embed-test.html`);
-      await waitFor(() => evalInSession(tab.sessionId, `document.readyState === 'complete'`));
-      await evalInSession(tab.sessionId, `localStorage.setItem('host_secret', 'h-secret')`);
-      const pubSession = await attachToFrameTarget(`${pubOrigin}/views/app/index.html`);
-      await waitFor(() => evalInSession(pubSession, `Boolean(window.__probe) && window.__probe.stepsReceived >= 1`));
+      const tab = await openTab(`${hostOrigin}/embed-test.html`);
+      await waitFor(() => evaluate(tab.sessionId, `document.readyState === 'complete'`));
+      await evaluate(tab.sessionId, `localStorage.setItem('host_secret', 'h-secret')`);
+      const pubSession = await attachFrame(`${pubOrigin}/views/app/index.html`);
+      await waitFor(() => evaluate(pubSession, `Boolean(window.__probe) && window.__probe.stepsReceived >= 1`));
 
-      const initial = await evalInSession(pubSession, `window.__probe.checkIsolation([${JSON.stringify(hostOrigin)}, ${JSON.stringify(playerOrigin)}])`);
+      const initial = await evaluate(pubSession, `window.__probe.checkIsolation([${JSON.stringify(hostOrigin)}, ${JSON.stringify(playerOrigin)}])`);
       assertIsolated(initial, pubOrigin, 'embedded player on load');
 
       // Normal JS click + HTML form submission inside sandboxed <webvideo-player>
-      await evalInSession(pubSession, `document.getElementById('pub-btn').click(); document.getElementById('pub-submit').click();`);
-      await waitFor(() => evalInSession(pubSession, `window.__probe.formSinkLoaded`));
+      await evaluate(pubSession, `document.getElementById('pub-btn').click(); document.getElementById('pub-submit').click();`);
+      await waitFor(() => evaluate(pubSession, `window.__probe.formSinkLoaded`));
 
       // Seek to v2 (frame reuse) and restart (replay) via <webvideo-player> host API
-      await evalInSession(tab.sessionId, `document.getElementById('wv').seek(2500)`);
-      await waitFor(() => evalInSession(pubSession, `window.__probe.viewsSeen.includes('v2')`));
-      await evalInSession(tab.sessionId, `document.getElementById('wv').restart()`);
-      await waitFor(() => evalInSession(pubSession, `window.__probe.viewsSeen[window.__probe.viewsSeen.length - 1] === 'v1'`));
+      await evaluate(tab.sessionId, `document.getElementById('wv').seek(2500)`);
+      await waitFor(() => evaluate(pubSession, `window.__probe.viewsSeen.includes('v2')`));
+      await evaluate(tab.sessionId, `document.getElementById('wv').restart()`);
+      await waitFor(() => evaluate(pubSession, `window.__probe.viewsSeen[window.__probe.viewsSeen.length - 1] === 'v1'`));
 
-      const afterReplay = await evalInSession(pubSession, `window.__probe.checkIsolation([${JSON.stringify(hostOrigin)}, ${JSON.stringify(playerOrigin)}])`);
+      const afterReplay = await evaluate(pubSession, `window.__probe.checkIsolation([${JSON.stringify(hostOrigin)}, ${JSON.stringify(playerOrigin)}])`);
       assertIsolated(afterReplay, pubOrigin, 'embedded player after seek, reuse, and replay');
       assert.equal(afterReplay.instanceId, initial.instanceId, 'pooled iframe reused across v1 -> v2 -> v1');
       assert.deepEqual(afterReplay.viewsSeen, ['v1', 'v2', 'v1']);
@@ -536,16 +433,13 @@ test('#48: third-party HTML keeps publisher origin isolation and normal interact
   }
 });
 
-test('#50: host/player/view bridges allow controls, choices, and active geometry while rejecting spoofed or stale messages', { timeout: 60000 }, async t => {
+test('host/player/view bridges allow controls, choices, and active geometry while rejecting spoofed or stale messages', { timeout: 60000 }, async t => {
   const browserPath = findBrowser();
   if (!browserPath) {
     t.skip('No local Chromium/Chrome binary available');
     return;
   }
 
-  const playerJs = readFileSync(resolve('packages/player/player.js'), 'utf8');
-  const embedJs = readFileSync(resolve('packages/player/embed.js'), 'utf8');
-  const indexHtml = readFileSync(resolve('packages/player/index.html'), 'utf8');
 
   const bridgeViewHtml = `<!doctype html>
 <html lang="en">
@@ -630,25 +524,7 @@ test('#50: host/player/view bridges allow controls, choices, and active geometry
     res.writeHead(404); res.end('not found');
   });
 
-  const playerServer = createServer((req, res) => {
-    const url = new URL(req.url, 'http://player.localhost');
-    if (url.pathname === '/index.html' || url.pathname === '/') {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(indexHtml);
-      return;
-    }
-    if (url.pathname === '/player.js') {
-      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
-      res.end(playerJs);
-      return;
-    }
-    if (url.pathname === '/embed.js') {
-      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Access-Control-Allow-Origin': '*' });
-      res.end(embedJs);
-      return;
-    }
-    res.writeHead(404); res.end('not found');
-  });
+  const playerServer = createPlayerServer();
 
   let pubPort, playerPort, hostPort;
   const hostServer = createServer((req, res) => {
@@ -682,27 +558,8 @@ test('#50: host/player/view bridges allow controls, choices, and active geometry
     const hostOrigin = `http://host.localhost:${hostPort}`;
 
     cdp = await launchCdp(browserPath);
-    const { browserContextId } = await cdp.send('Target.createBrowserContext');
-    const { targetId } = await cdp.send('Target.createTarget', { url: `${hostOrigin}/host.html`, browserContextId });
-    const { sessionId: hostSession } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
-    await cdp.send('Page.enable', {}, hostSession);
-    await cdp.send('Runtime.enable', {}, hostSession);
-
-    const evalIn = async (sid, expr) => {
-      const r = await cdp.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }, sid);
-      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
-      return r.result.value;
-    };
-
-    const attachFrame = async prefix => {
-      const target = await waitFor(async () => {
-        const { targetInfos } = await cdp.send('Target.getTargets');
-        return targetInfos.find(x => x.url.startsWith(prefix));
-      });
-      const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
-      await cdp.send('Runtime.enable', {}, sessionId);
-      return sessionId;
-    };
+    const { browserContextId, sessionId: hostSession } = await cdp.openTab(`${hostOrigin}/host.html`);
+    const { evaluate: evalIn, attachFrame } = cdp;
 
     await waitFor(() => evalIn(hostSession, `window.__ready === true`));
     const playerSession = await attachFrame(`${playerOrigin}/index.html`);
@@ -719,7 +576,9 @@ test('#50: host/player/view bridges allow controls, choices, and active geometry
     // 3. Unrelated / forged messages leave playback state unchanged
     await evalIn(hostSession, `window.postMessage({ type: 'webvideo:state', detail: { status: 'spoofed', elapsedMs: 9999, playbackRate: 4 } }, '*')`);
     await evalIn(pubSession, `window.parent.postMessage({ type: 'webvideo:cmd', command: 'seek', ms: 3500 }, '*')`);
-    await new Promise(r => setTimeout(r, 150));
+    // A legitimate state change sent after the forged messages acts as a barrier.
+    await evalIn(hostSession, "document.getElementById('wv').setMuted(false)");
+    await waitFor(() => evalIn(hostSession, "document.getElementById('wv').state.muted === false"));
     const stateAfterSpoof = await evalIn(hostSession, `document.getElementById('wv').state`);
     assert.notEqual(stateAfterSpoof.status, 'spoofed');
     assert.equal(stateAfterSpoof.playbackRate, 1.5);
@@ -733,7 +592,8 @@ test('#50: host/player/view bridges allow controls, choices, and active geometry
 
     // 5. Replaying stale measurement reply from v1 after frame reuse to v2 leaves playback state unchanged
     await evalIn(pubSession, `window.parent.postMessage({ type: 'webvideo:geometry', requestId: ${JSON.stringify(firstMeasureId)}, geometry: { hl1: { box: { x: 0.9, y: 0.9, width: 0.1, height: 0.1 } } } }, '*')`);
-    await new Promise(r => setTimeout(r, 100));
+    await evalIn(hostSession, "document.getElementById('wv').setMuted(true)");
+    await waitFor(() => evalIn(hostSession, "document.getElementById('wv').state.muted === true"));
     const finalState = await evalIn(hostSession, `document.getElementById('wv').state`);
     assert.ok(finalState.elapsedMs >= 2000, 'player stays on v2 after stale geometry replay');
     assert.equal(finalState.playbackRate, 1.5);
@@ -751,16 +611,13 @@ test('#50: host/player/view bridges allow controls, choices, and active geometry
   }
 });
 
-test('#51: nested, localized, and mixed-origin fixtures preserve origin boundaries, external media, and broken-child resilience', { timeout: 60000 }, async t => {
+test('nested, localized, and mixed-origin fixtures preserve origin boundaries, external media, and broken-child resilience', { timeout: 60000 }, async t => {
   const browserPath = findBrowser();
   if (!browserPath) {
     t.skip('No local Chromium/Chrome binary available');
     return;
   }
 
-  const playerJs = readFileSync(resolve('packages/player/player.js'), 'utf8');
-  const embedJs = readFileSync(resolve('packages/player/embed.js'), 'utf8');
-  const indexHtml = readFileSync(resolve('packages/player/index.html'), 'utf8');
 
   let pubAPort, pubBPort, mediaPort, playerPort, hostPort;
   let hostSecretViewHits = 0;
@@ -866,7 +723,7 @@ test('#51: nested, localized, and mixed-origin fixtures preserve origin boundari
         ],
         visuals: [
           { id: 'parent-html', kind: 'html', src: 'views/app/index.html', view: 'parent', start_ms: 0, end_ms: 4000, z: 1 },
-          // Passive cross-origin media under #45 must load normally
+          // Passive cross-origin media must load normally
           { id: 'ext-media', kind: 'svg', src: `http://media.localhost:${mediaPort}/badge.svg`, start_ms: 0, end_ms: 4000, z: 2, box: { x: 0.02, y: 0.02, width: 0.15, height: 0.08 } },
           // Disallowed cross-origin & javascript: HTML execution must be rejected without crashing playback
           { id: 'forbidden-cross-html', kind: 'html', src: `http://host.localhost:${hostPort}/secret-view.html`, start_ms: 0, end_ms: 4000, z: 3 },
@@ -907,33 +764,7 @@ test('#51: nested, localized, and mixed-origin fixtures preserve origin boundari
     res.writeHead(404); res.end('not found');
   });
 
-  const playerServer = createServer((req, res) => {
-    const url = new URL(req.url, 'http://player.localhost');
-    if (url.pathname === '/index.html' || url.pathname === '/') {
-      res.writeHead(200, {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Set-Cookie': 'host_secret=player_cookie_val; Path=/',
-      });
-      res.end(indexHtml);
-      return;
-    }
-    if (url.pathname === '/player.js') {
-      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
-      res.end(playerJs);
-      return;
-    }
-    if (url.pathname === '/embed.js') {
-      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Access-Control-Allow-Origin': '*' });
-      res.end(embedJs);
-      return;
-    }
-    if (url.pathname === '/secret') {
-      res.writeHead(200, { 'Content-Type': 'text/plain' });
-      res.end('PLAYER_SECRET');
-      return;
-    }
-    res.writeHead(404); res.end('not found');
-  });
+  const playerServer = createPlayerServer();
 
   const hostServer = createServer((req, res) => {
     const url = new URL(req.url, 'http://host.localhost');
@@ -984,27 +815,8 @@ test('#51: nested, localized, and mixed-origin fixtures preserve origin boundari
     const hostOrigin = `http://host.localhost:${hostPort}`;
 
     cdp = await launchCdp(browserPath);
-    const { browserContextId } = await cdp.send('Target.createBrowserContext');
-    const { targetId } = await cdp.send('Target.createTarget', { url: `${hostOrigin}/host.html`, browserContextId });
-    const { sessionId: hostSession } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
-    await cdp.send('Page.enable', {}, hostSession);
-    await cdp.send('Runtime.enable', {}, hostSession);
-
-    const evalIn = async (sid, expr) => {
-      const r = await cdp.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }, sid);
-      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
-      return r.result.value;
-    };
-
-    const attachFrame = async prefix => {
-      const target = await waitFor(async () => {
-        const { targetInfos } = await cdp.send('Target.getTargets');
-        return targetInfos.find(x => x.url.startsWith(prefix));
-      });
-      const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
-      await cdp.send('Runtime.enable', {}, sessionId);
-      return sessionId;
-    };
+    const { browserContextId, sessionId: hostSession } = await cdp.openTab(`${hostOrigin}/host.html`);
+    const { evaluate: evalIn, attachFrame } = cdp;
 
     await waitFor(() => evalIn(hostSession, `window.__ready === true`));
     await evalIn(hostSession, `localStorage.setItem('host_secret', 'h-secret')`);
@@ -1030,7 +842,7 @@ test('#51: nested, localized, and mixed-origin fixtures preserve origin boundari
     })()`);
     assert.equal(iframeAudit.srcs.length, 2, 'only pubA view and pubB nested view iframes exist');
     assert.equal(iframeAudit.allCrossOriginSandboxed, true, 'cross-origin HTML iframes preserve sandbox and do not transfer host allow permissions');
-    assert.equal(iframeAudit.extMediaLoaded, true, 'external passive SVG media under #45 loads normally');
+    assert.equal(iframeAudit.extMediaLoaded, true, 'external passive SVG media loads normally');
     assert.equal(iframeAudit.captionText, 'Parent caption intro', 'parent captions render despite broken sibling child');
 
     // 2. Parent view (pubA) and nested child view (pubB) are isolated in their own origins and support normal interactions
