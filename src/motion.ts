@@ -12,7 +12,7 @@ import type {
   WebVideoCompanionCue,
   WebVideoCut,
   WebVideoInteraction,
-  WebVideoSoundtrack,
+  WebVideoMusicClip,
   WebVideoSubVisual,
 } from './contracts.js';
 
@@ -334,7 +334,7 @@ export function evaluateOwnVisualStateWithKeyframes(
     if (enterElapsed >= 0 && enterElapsed < layer.enter.duration_ms) {
       const p = applyEasing(enterElapsed / layer.enter.duration_ms, layer.enter.easing ?? 'ease-out');
       const cp = clamp(p, 0, 1);
-      switch (layer.enter.type) {
+      switch (layer.enter.kind) {
         case 'fade':
           opacity *= cp;
           break;
@@ -383,7 +383,7 @@ export function evaluateOwnVisualStateWithKeyframes(
     if (exitRemaining >= 0 && exitRemaining < layer.exit.duration_ms) {
       const p = applyEasing(exitRemaining / layer.exit.duration_ms, layer.exit.easing ?? 'ease-in');
       const cp = clamp(p, 0, 1);
-      switch (layer.exit.type) {
+      switch (layer.exit.kind) {
         case 'fade':
           opacity *= cp;
           break;
@@ -773,11 +773,45 @@ export function evaluateVideoSegmentTime(
   return evaluateVideoSegmentTimeSorted(sorted, layerStartMs, elapsedMs, isPlaying, masterRate, defaultMuted, defaultVolume);
 }
 
+export function resolveAudioClipBounds(
+  clip: WebVideoAudioClip,
+  totalDurationMs = 0,
+): { startMs: number; endMs: number; loop: boolean; isMusic: boolean } {
+  const isMusic = clip.kind === 'music';
+  const startMs = clip.start_ms ?? 0;
+  const endMs = clip.end_ms ?? totalDurationMs;
+  const loop = clip.loop ?? isMusic;
+  return { startMs, endMs, loop, isMusic };
+}
+
+export function computeAudioClipBufferOffsetSec(
+  clip: WebVideoAudioClip,
+  elapsedMs: number,
+  bufferDurationSec: number,
+  totalDurationMs = 0,
+): number | undefined {
+  const { startMs, endMs, loop } = resolveAudioClipBounds(clip, totalDurationMs);
+  if (elapsedMs < startMs || elapsedMs >= endMs) return undefined;
+  const safeDur = Math.max(0.001, bufferDurationSec);
+  const trimSec = Math.max(0, (clip.trim_start_ms ?? 0) / 1000);
+  if (trimSec >= safeDur) return undefined;
+  const intoSec = Math.max(0, (elapsedMs - startMs) / 1000);
+  if (loop) {
+    const loopSpan = Math.max(0.001, safeDur - trimSec);
+    return trimSec + (intoSec % loopSpan);
+  }
+  const offset = trimSec + intoSec;
+  if (offset >= safeDur) return undefined;
+  return offset;
+}
+
 export function evaluateAudioClipGainSorted(
   clip: WebVideoAudioClip,
   sortedGain: readonly { at_ms: number; value: number }[] | undefined,
   elapsedMs: number,
+  totalDurationMs = 0,
 ): number {
+  const { startMs, endMs } = resolveAudioClipBounds(clip, totalDurationMs);
   let gain = clamp(clip.volume ?? 1, 0, 2);
 
   if (sortedGain && sortedGain.length > 0) {
@@ -799,7 +833,7 @@ export function evaluateAudioClipGainSorted(
 
   const fadeIn = clip.fade_in_ms ?? 0;
   if (fadeIn > 0) {
-    const into = elapsedMs - clip.start_ms;
+    const into = elapsedMs - startMs;
     if (into < fadeIn) {
       gain *= clamp(into / fadeIn, 0, 1);
     }
@@ -807,7 +841,7 @@ export function evaluateAudioClipGainSorted(
 
   const fadeOut = clip.fade_out_ms ?? 0;
   if (fadeOut > 0) {
-    const remaining = clip.end_ms - elapsedMs;
+    const remaining = endMs - elapsedMs;
     if (remaining < fadeOut) {
       gain *= clamp(remaining / fadeOut, 0, 1);
     }
@@ -816,11 +850,15 @@ export function evaluateAudioClipGainSorted(
   return clamp(gain, 0, 2);
 }
 
-export function evaluateAudioClipGain(clip: WebVideoAudioClip, elapsedMs: number): number {
+export function evaluateAudioClipGain(
+  clip: WebVideoAudioClip,
+  elapsedMs: number,
+  totalDurationMs = 0,
+): number {
   const sorted = clip.gain && clip.gain.length > 0
     ? [...clip.gain].sort((a, b) => a.at_ms - b.at_ms)
     : undefined;
-  return evaluateAudioClipGainSorted(clip, sorted, elapsedMs);
+  return evaluateAudioClipGainSorted(clip, sorted, elapsedMs, totalDurationMs);
 }
 
 export function evaluateAudioClipPan(clip: WebVideoAudioClip): number {
@@ -857,6 +895,7 @@ export function assertValidSubVideoNesting(
 
 export interface EvaluatedSubVideoClock {
   active: boolean;
+  ended: boolean;
   timeMs: number;
   playing: boolean;
   rate: number;
@@ -908,6 +947,7 @@ export function evaluateSubVideoClock(
   const mapped = mapCutLocalTime(seg.timeSec * 1000, cutIntervals, childDurationMs);
   return {
     active: seg.active && !mapped.ended,
+    ended: mapped.ended,
     timeMs: mapped.timeMs,
     playing: seg.playing && !mapped.ended,
     rate: seg.rate,
@@ -961,7 +1001,7 @@ export function mapChildTimeToParent(
     for (const seg of segments) {
       const segStart = Math.max(layer.start_ms, seg.start_ms);
       const segEnd = Math.min(layer.end_ms, seg.end_ms);
-      if (referenceParentMs >= segStart && referenceParentMs <= segEnd) {
+      if (referenceParentMs >= segStart && referenceParentMs < segEnd) {
         const hit = mapInSegment(seg);
         if (hit !== undefined) return hit;
       }
@@ -981,7 +1021,7 @@ export interface SpeechWindow {
 }
 
 export function isAudibleSpeechClip(clip: WebVideoAudioClip): boolean {
-  if ((clip.kind ?? 'speech') !== 'speech') return false;
+  if (clip.kind === 'music' || clip.kind === 'sfx') return false;
   if (clip.end_ms <= clip.start_ms) return false;
   if ((clip.volume ?? 1) <= 0) return false;
   if (clip.gain && clip.gain.length > 0 && clip.gain.every(k => k.value <= 0)) return false;
@@ -999,7 +1039,7 @@ export function projectChildSpeechWindows(
   const baseVolume = layer.volume ?? 1;
   const rawSpeech: SpeechWindow[] = [];
   for (const clip of childAudio ?? []) {
-    if (!isAudibleSpeechClip(clip)) continue;
+    if (!isAudibleSpeechClip(clip) || clip.kind === 'music') continue;
     rawSpeech.push({ start_ms: clip.start_ms, end_ms: clip.end_ms });
   }
   for (const win of childExtraSpeechWindows ?? []) {
@@ -1067,38 +1107,108 @@ export function projectChildSpeechWindows(
   return projected;
 }
 
-export function evaluateSoundtrackGainWithWindows(
-  soundtrack: WebVideoSoundtrack,
+export function projectParentSpeechToChild(
+  layer: Pick<WebVideoSubVisual, 'start_ms' | 'end_ms' | 'segments'>,
+  parentSpeechWindows: readonly SpeechWindow[] | undefined,
+  childDurationMs: number,
+  cutIntervals?: readonly CutInterval[],
+  activeParentMs?: number,
+): SpeechWindow[] {
+  if (!parentSpeechWindows || parentSpeechWindows.length === 0) return [];
+  const allSegments: VideoPlaybackSegment[] = layer.segments && layer.segments.length > 0
+    ? layer.segments
+    : [{ start_ms: layer.start_ms, end_ms: layer.end_ms, trim_start_ms: 0, rate: 1 }];
+
+  // When activeParentMs is provided, only project from the currently active parent segment
+  // so repeated source occurrences do not inherit ducking from a different occurrence.
+  const segments = activeParentMs !== undefined
+    ? allSegments.filter(seg => {
+        const s = Math.max(layer.start_ms, seg.start_ms);
+        const e = Math.min(layer.end_ms, seg.end_ms);
+        return activeParentMs >= s && activeParentMs < e;
+      })
+    : allSegments;
+  if (segments.length === 0) return [];
+
+  // Step 1: map parent speech intervals into child cut-local coordinates
+  const localWindows: SpeechWindow[] = [];
+  for (const seg of segments) {
+    const rate = seg.rate ?? 1;
+    if (rate <= 0) continue;
+    const trim = seg.trim_start_ms ?? 0;
+    const segStart = Math.max(layer.start_ms, seg.start_ms);
+    const segEnd = Math.min(layer.end_ms, seg.end_ms);
+    if (segEnd <= segStart) continue;
+    for (const pw of parentSpeechWindows) {
+      const lo = Math.max(pw.start_ms, segStart);
+      const hi = Math.min(pw.end_ms, segEnd);
+      if (hi > lo) {
+        localWindows.push({
+          start_ms: trim + (lo - seg.start_ms) * rate,
+          end_ms: trim + (hi - seg.start_ms) * rate,
+        });
+      }
+    }
+  }
+  if (localWindows.length === 0) return [];
+
+  // Step 2: map cut-local coordinates into child source-clock intervals
+  const childWindows: SpeechWindow[] = [];
+  if (cutIntervals && cutIntervals.length > 0) {
+    let cursor = 0;
+    for (const ci of cutIntervals) {
+      const span = Math.max(0, ci.endMs - ci.startMs);
+      const segEndCursor = cursor + span;
+      for (const lw of localWindows) {
+        const lo = Math.max(lw.start_ms, cursor);
+        const hi = Math.min(lw.end_ms, segEndCursor);
+        if (hi > lo) {
+          childWindows.push({
+            start_ms: ci.startMs + (lo - cursor),
+            end_ms: ci.startMs + (hi - cursor),
+          });
+        }
+      }
+      cursor = segEndCursor;
+    }
+  } else {
+    const cap = childDurationMs > 0 ? childDurationMs : Number.POSITIVE_INFINITY;
+    for (const lw of localWindows) {
+      const lo = Math.max(0, lw.start_ms);
+      const hi = Math.min(cap, lw.end_ms);
+      if (hi > lo) childWindows.push({ start_ms: lo, end_ms: hi });
+    }
+  }
+  return childWindows;
+}
+
+export function evaluateMusicClipGainWithWindows(
+  clip: WebVideoMusicClip,
+  sortedGain: readonly { at_ms: number; value: number }[] | undefined,
   speechWindows: readonly SpeechWindow[],
   elapsedMs: number,
   totalDurationMs: number,
   extraSpeechWindows?: readonly SpeechWindow[],
 ): number {
-  let gain = clamp(soundtrack.volume ?? 1, 0, 2);
+  const { startMs, endMs } = resolveAudioClipBounds(clip, totalDurationMs);
+  if (elapsedMs < startMs || elapsedMs >= endMs) return 0;
 
-  const fadeIn = soundtrack.fade_in_ms ?? 0;
-  if (fadeIn > 0 && elapsedMs < fadeIn) {
-    gain *= clamp(elapsedMs / fadeIn, 0, 1);
-  }
-  const fadeOut = soundtrack.fade_out_ms ?? 0;
-  if (fadeOut > 0 && elapsedMs > totalDurationMs - fadeOut) {
-    gain *= clamp((totalDurationMs - elapsedMs) / fadeOut, 0, 1);
-  }
+  let gain = evaluateAudioClipGainSorted(clip, sortedGain, elapsedMs, totalDurationMs);
 
   const hasSpeech = speechWindows.length > 0 || (extraSpeechWindows && extraSpeechWindows.length > 0);
-  if (soundtrack.ducking && hasSpeech) {
-    const duckGain = clamp(soundtrack.ducking.gain, 0, 1);
-    const attack = Math.max(1, soundtrack.ducking.attack_ms ?? 180);
-    const release = Math.max(1, soundtrack.ducking.release_ms ?? 420);
+  if (clip.ducking && hasSpeech) {
+    const duckGain = clamp(clip.ducking.gain, 0, 1);
+    const attack = Math.max(1, clip.ducking.attack_ms ?? 180);
+    const release = Math.max(1, clip.ducking.release_ms ?? 420);
     let duckFactor = 1;
-    const applyWindow = (startMs: number, endMs: number): void => {
-      if (elapsedMs >= startMs && elapsedMs <= endMs) {
+    const applyWindow = (winStartMs: number, winEndMs: number): void => {
+      if (elapsedMs >= winStartMs && elapsedMs <= winEndMs) {
         duckFactor = Math.min(duckFactor, duckGain);
-      } else if (elapsedMs >= startMs - attack && elapsedMs < startMs) {
-        const p = (elapsedMs - (startMs - attack)) / attack;
+      } else if (elapsedMs >= winStartMs - attack && elapsedMs < winStartMs) {
+        const p = (elapsedMs - (winStartMs - attack)) / attack;
         duckFactor = Math.min(duckFactor, lerp(1, duckGain, clamp(p, 0, 1)));
-      } else if (elapsedMs > endMs && elapsedMs <= endMs + release) {
-        const p = (elapsedMs - endMs) / release;
+      } else if (elapsedMs > winEndMs && elapsedMs <= winEndMs + release) {
+        const p = (elapsedMs - winEndMs) / release;
         duckFactor = Math.min(duckFactor, lerp(duckGain, 1, clamp(p, 0, 1)));
       }
     };
@@ -1110,51 +1220,182 @@ export function evaluateSoundtrackGainWithWindows(
   return clamp(gain, 0, 2);
 }
 
-export function evaluateSoundtrackGain(
-  soundtrack: WebVideoSoundtrack,
+export function evaluateMusicClipPauseGain(
+  clip: WebVideoMusicClip,
+  sortedGain: readonly { at_ms: number; value: number }[] | undefined,
+  elapsedMs: number,
+  totalDurationMs: number,
+): number {
+  const { startMs, endMs } = resolveAudioClipBounds(clip, totalDurationMs);
+  if (elapsedMs < startMs || elapsedMs >= endMs) return 0;
+  const base = evaluateAudioClipGainSorted(clip, sortedGain, elapsedMs, totalDurationMs);
+  const pauseDuck = clip.ducking ? clamp(clip.ducking.gain, 0, 1) : 1;
+  return clamp(base * pauseDuck, 0, 2);
+}
+
+export function evaluateMusicClipGain(
+  clip: WebVideoMusicClip,
   audioClips: WebVideoAudioClip[] | undefined,
   elapsedMs: number,
   totalDurationMs: number,
   extraSpeechWindows?: readonly SpeechWindow[],
 ): number {
+  const sorted = clip.gain && clip.gain.length > 0
+    ? [...clip.gain].sort((a, b) => a.at_ms - b.at_ms)
+    : undefined;
   const speechWindows: SpeechWindow[] = [];
-  for (const clip of audioClips ?? []) {
-    if (isAudibleSpeechClip(clip)) speechWindows.push({ start_ms: clip.start_ms, end_ms: clip.end_ms });
+  for (const item of audioClips ?? []) {
+    if (isAudibleSpeechClip(item) && item.kind !== 'music') {
+      speechWindows.push({ start_ms: item.start_ms, end_ms: item.end_ms });
+    }
   }
-  return evaluateSoundtrackGainWithWindows(soundtrack, speechWindows, elapsedMs, totalDurationMs, extraSpeechWindows);
+  return evaluateMusicClipGainWithWindows(clip, sorted, speechWindows, elapsedMs, totalDurationMs, extraSpeechWindows);
+}
+
+export function getChapterIndex(chapter: Pick<WebVideoChapter, 'index'>, arrayIndex: number): number {
+  return chapter.index ?? (arrayIndex + 1);
 }
 
 export interface CutInterval {
-  chapterId: string;
+  chapterId?: string;
   startMs: number;
   endMs: number;
 }
 
 export function resolveCutIntervals(
-  chapters: WebVideoChapter[] | undefined,
+  chapters: readonly WebVideoChapter[] | undefined,
   cut: WebVideoCut | undefined,
 ): CutInterval[] {
-  if (!chapters || !cut) return [];
-  const byId = new Map(chapters.map(ch => [ch.id, ch]));
+  if (!cut || !Array.isArray(cut.segments)) return [];
+  const byId = new Map((chapters ?? []).map(ch => [ch.id, ch]));
   const intervals: CutInterval[] = [];
-  for (const id of cut.chapters) {
-    const ch = byId.get(id);
-    if (ch) intervals.push({ chapterId: ch.id, startMs: ch.start_ms, endMs: ch.end_ms });
+  for (const seg of cut.segments) {
+    if ('chapter' in seg && typeof seg.chapter === 'string') {
+      const ch = byId.get(seg.chapter);
+      if (ch && ch.end_ms > ch.start_ms) {
+        intervals.push({ chapterId: ch.id, startMs: ch.start_ms, endMs: ch.end_ms });
+      }
+    } else if (typeof seg.start_ms === 'number' && typeof seg.end_ms === 'number' && seg.end_ms > seg.start_ms) {
+      intervals.push({ startMs: seg.start_ms, endMs: seg.end_ms });
+    }
   }
-  return intervals.sort((a, b) => a.startMs - b.startMs);
+  return intervals;
 }
 
-export function nextCutTimestamp(intervals: CutInterval[], elapsedMs: number): { timeMs: number; ended: boolean } {
-  if (intervals.length === 0) return { timeMs: elapsedMs, ended: false };
+export function getCutTotalDuration(intervals: readonly CutInterval[]): number {
+  let total = 0;
   for (const seg of intervals) {
-    if (elapsedMs >= seg.startMs && elapsedMs < seg.endMs) {
-      return { timeMs: elapsedMs, ended: false };
+    total += Math.max(0, seg.endMs - seg.startMs);
+  }
+  return total;
+}
+
+export function isTimeInCutIntervals(intervals: readonly CutInterval[], sourceMs: number): boolean {
+  for (const seg of intervals) {
+    if (sourceMs >= seg.startMs && sourceMs < seg.endMs) return true;
+  }
+  return false;
+}
+
+export function getCutIntervalContaining(intervals: readonly CutInterval[], sourceMs: number): CutInterval | undefined {
+  for (const seg of intervals) {
+    if (sourceMs >= seg.startMs && sourceMs < seg.endMs) return seg;
+  }
+  return undefined;
+}
+
+export function sourceToCutTime(intervals: readonly CutInterval[], sourceMs: number): number {
+  if (intervals.length === 0) return Math.max(0, sourceMs);
+  let cursor = 0;
+  for (const seg of intervals) {
+    const span = Math.max(0, seg.endMs - seg.startMs);
+    if (sourceMs <= seg.startMs) return cursor;
+    if (sourceMs < seg.endMs) return cursor + (sourceMs - seg.startMs);
+    cursor += span;
+  }
+  return cursor;
+}
+
+export function cutToSourceTime(intervals: readonly CutInterval[], cutMs: number): number {
+  if (intervals.length === 0) return Math.max(0, cutMs);
+  let remaining = Math.max(0, cutMs);
+  for (const seg of intervals) {
+    const span = Math.max(0, seg.endMs - seg.startMs);
+    if (remaining < span) return seg.startMs + remaining;
+    remaining -= span;
+  }
+  const last = intervals[intervals.length - 1];
+  return Math.max(last.startMs, last.endMs - 1);
+}
+
+export function snapSourceTimeToCut(
+  intervals: readonly CutInterval[],
+  sourceMs: number,
+): { timeMs: number; ended: boolean } {
+  if (intervals.length === 0) return { timeMs: sourceMs, ended: false };
+  for (const seg of intervals) {
+    if (sourceMs >= seg.startMs && sourceMs < seg.endMs) {
+      return { timeMs: sourceMs, ended: false };
     }
-    if (elapsedMs < seg.startMs) {
+    if (sourceMs < seg.startMs) {
       return { timeMs: seg.startMs, ended: false };
     }
   }
-  return { timeMs: intervals[intervals.length - 1].endMs, ended: true };
+  const last = intervals[intervals.length - 1];
+  return { timeMs: Math.max(last.startMs, last.endMs - 1), ended: true };
+}
+
+export function firstIncludedTimeForChapter(
+  intervals: readonly CutInterval[],
+  chapter: Pick<WebVideoChapter, 'start_ms' | 'end_ms'>,
+): number | undefined {
+  if (intervals.length === 0) return chapter.start_ms;
+  for (const seg of intervals) {
+    if (seg.endMs > chapter.start_ms && seg.startMs < chapter.end_ms) {
+      return Math.max(seg.startMs, chapter.start_ms);
+    }
+  }
+  return undefined;
+}
+
+export interface ProjectedCutChapterSlice {
+  chapter: WebVideoChapter;
+  startMs: number;
+  endMs: number;
+  sourceStartMs: number;
+}
+
+export function projectChapterSlicesForCut(
+  chapters: readonly WebVideoChapter[],
+  intervals: readonly CutInterval[],
+): ProjectedCutChapterSlice[] {
+  if (intervals.length === 0) {
+    return chapters.map(chapter => ({
+      chapter,
+      startMs: chapter.start_ms,
+      endMs: chapter.end_ms,
+      sourceStartMs: chapter.start_ms,
+    }));
+  }
+  const slices: ProjectedCutChapterSlice[] = [];
+  let cursor = 0;
+  for (const seg of intervals) {
+    const span = Math.max(0, seg.endMs - seg.startMs);
+    for (const ch of chapters) {
+      const lo = Math.max(ch.start_ms, seg.startMs);
+      const hi = Math.min(ch.end_ms, seg.endMs);
+      if (hi > lo) {
+        slices.push({
+          chapter: ch,
+          startMs: cursor + (lo - seg.startMs),
+          endMs: cursor + (hi - seg.startMs),
+          sourceStartMs: lo,
+        });
+      }
+    }
+    cursor += span;
+  }
+  return slices;
 }
 
 export interface LayerStackEntry {

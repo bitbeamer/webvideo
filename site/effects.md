@@ -54,11 +54,18 @@ Set `visual` on an effect to bind it to a specific layer's local `0..1` coordina
 
 Schedule a clickable overlay with `start_ms` and `end_ms`. Set `pause` to `"start"` or `"end"` to wait for input. See the [quick start](/start) for a working button.
 
-- **`cta`** — Action button (`resume`, `seek` to chapter or `at_ms`, or external `link`).
-- **`hotspot`** — Pulsing target marker positioned on stage or bound to a `visual`.
-- **`choice`** — Multi-branch prompt card (`choices: [{ label, chapter?, at_ms?, url? }]`) letting viewers jump to different chapters, timestamps, or URLs.
+Every `cta`, `hotspot`, and `choices[]` item uses the same mutually exclusive `kind`-discriminated `action` model:
 
-For the [two-chapter example](/examples#explore-webvideo), add this property to the manifest. Each choice targets a [chapter ID](/navigation). A hotspot or button uses `action` instead, for example `{ "type": "seek", "chapter": "link" }`.
+- `{ "kind": "resume" }` — Resume playback (no target fields).
+- `{ "kind": "seek", "chapter": "<chapter-id>" }` **or** `{ "kind": "seek", "at_ms": 45100 }` — Jump to a chapter or source-clock millisecond.
+- `{ "kind": "reveal", "snippet": "<snippet-id>" }` **or** `{ "kind": "reveal", "link": "<link-id>" }` **or** `{ "kind": "reveal", "tab": "code" }` — Pause playback for reading and surface the requested Companion card or tab.
+- `{ "kind": "link", "url": "https://example.com" }` — Open an external URL.
+
+- **`cta`** — Action button with `label` and `action`.
+- **`hotspot`** — Pulsing target marker positioned on stage or bound to a `visual`, with `action`.
+- **`choice`** — Multi-branch prompt card (`choices: [{ id?, label, action }]`) letting viewers branch, inspect Companion snippets, or open URLs. Optional `id` is emitted as `choiceId` in `webvideo:interaction` host events.
+
+For the [two-chapter example](/examples#explore-webvideo), add this property to the manifest. A hotspot or button uses the same `action` object directly, for example `{ "kind": "seek", "chapter": "link" }`:
 
 ```json
 "interactions": [
@@ -66,8 +73,9 @@ For the [two-chapter example](/examples#explore-webvideo), add this property to 
     "id": "next", "kind": "choice", "label": "Where next?",
     "start_ms": 3000, "end_ms": 4500, "pause": "start",
     "choices": [
-      { "label": "Replay", "chapter": "intro" },
-      { "label": "Show code", "chapter": "link" }
+      { "id": "replay", "label": "Replay", "action": { "kind": "seek", "chapter": "intro" } },
+      { "id": "show-code", "label": "Inspect code", "action": { "kind": "reveal", "snippet": "share-url" } },
+      { "id": "continue", "label": "Continue", "action": { "kind": "resume" } }
     ]
   }
 ]

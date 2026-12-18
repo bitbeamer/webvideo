@@ -36,7 +36,7 @@ Save this as `my-video/webvideo.json`. The manifest uses milliseconds, so the bu
       "src": "title.svg",
       "start_ms": 0,
       "end_ms": 6000,
-      "enter": { "type": "fade", "duration_ms": 400 }
+      "enter": { "kind": "fade", "duration_ms": 400 }
     }
   ],
   "interactions": [
@@ -47,7 +47,7 @@ Save this as `my-video/webvideo.json`. The manifest uses milliseconds, so the bu
       "start_ms": 2000,
       "end_ms": 3000,
       "pause": "start",
-      "action": { "type": "resume" }
+      "action": { "kind": "resume" }
     }
   ]
 }

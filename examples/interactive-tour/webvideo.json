@@ -161,17 +161,25 @@
     {
       "id": "overview",
       "label": "Overview (6s)",
-      "chapters": [
-        "overview",
-        "alerts"
+      "segments": [
+        {
+          "chapter": "overview"
+        },
+        {
+          "chapter": "alerts"
+        }
       ]
     },
     {
       "id": "metrics",
       "label": "Metrics Only",
-      "chapters": [
-        "latency",
-        "throughput"
+      "segments": [
+        {
+          "chapter": "latency"
+        },
+        {
+          "chapter": "throughput"
+        }
       ]
     }
   ],
@@ -193,7 +201,7 @@
         }
       },
       "action": {
-        "type": "seek",
+        "kind": "seek",
         "chapter": "latency"
       }
     },
@@ -214,12 +222,20 @@
       },
       "choices": [
         {
+          "id": "continue-to-alert-routing",
           "label": "Continue to Alert Routing",
-          "chapter": "alerts"
+          "action": {
+            "kind": "seek",
+            "chapter": "alerts"
+          }
         },
         {
+          "id": "revisit-cluster-summary",
           "label": "Revisit Cluster Summary",
-          "chapter": "overview"
+          "action": {
+            "kind": "seek",
+            "chapter": "overview"
+          }
         }
       ]
     },
@@ -238,7 +254,7 @@
         }
       },
       "action": {
-        "type": "link",
+        "kind": "link",
         "url": "https://webvideo.dev/spec.html"
       }
     }

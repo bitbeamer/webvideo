@@ -73,7 +73,7 @@
       "end_ms": 9000,
       "z": 1,
       "exit": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 950
       },
       "motion": {
@@ -100,7 +100,7 @@
       "z": 10,
       "space": "frame",
       "exit": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 400
       }
     },
@@ -113,11 +113,11 @@
       "z": 10,
       "space": "frame",
       "enter": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 360
       },
       "exit": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 400
       }
     },
@@ -129,11 +129,11 @@
       "end_ms": 40500,
       "z": 1,
       "enter": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 680
       },
       "exit": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 850
       },
       "opacity": 0.93
@@ -147,11 +147,11 @@
       "z": 10,
       "space": "frame",
       "enter": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 360
       },
       "exit": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 400
       }
     },
@@ -163,7 +163,7 @@
       "end_ms": 29500,
       "z": 3,
       "enter": {
-        "type": "wipe-down",
+        "kind": "wipe-down",
         "duration_ms": 650,
         "easing": [
           0.22,
@@ -173,7 +173,7 @@
         ]
       },
       "exit": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 420
       },
       "blend": "screen"
@@ -187,11 +187,11 @@
       "z": 10,
       "space": "frame",
       "enter": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 360
       },
       "exit": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 400
       }
     },
@@ -215,11 +215,11 @@
       ],
       "interactive_on_pause": true,
       "enter": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 320
       },
       "exit": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 460
       }
     },
@@ -240,12 +240,12 @@
       "radius": 0.5,
       "shadow": true,
       "enter": {
-        "type": "scale",
+        "kind": "scale",
         "duration_ms": 480,
         "easing": "spring"
       },
       "exit": {
-        "type": "blur",
+        "kind": "blur",
         "duration_ms": 580,
         "easing": [
           0.4,
@@ -286,11 +286,11 @@
       "z": 10,
       "space": "frame",
       "enter": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 360
       },
       "exit": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 400
       }
     },
@@ -303,7 +303,7 @@
       "z": 12,
       "space": "frame",
       "enter": {
-        "type": "wipe-up",
+        "kind": "wipe-up",
         "duration_ms": 520,
         "easing": [
           0.22,
@@ -313,7 +313,7 @@
         ]
       },
       "exit": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 520
       }
     },
@@ -326,11 +326,11 @@
       "z": 10,
       "space": "frame",
       "enter": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 360
       },
       "exit": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 400
       }
     },
@@ -444,7 +444,7 @@
       "end_ms": 64600,
       "z": 1,
       "enter": {
-        "type": "blur",
+        "kind": "blur",
         "duration_ms": 1450,
         "easing": [
           0.22,
@@ -454,7 +454,7 @@
         ]
       },
       "exit": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 630
       },
       "opacity": 0.9,
@@ -480,11 +480,11 @@
       "z": 10,
       "space": "frame",
       "enter": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 360
       },
       "exit": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 400
       }
     },
@@ -497,11 +497,11 @@
       "z": 10,
       "space": "frame",
       "enter": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 360
       },
       "exit": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 400
       }
     },
@@ -514,7 +514,7 @@
       "z": 12,
       "space": "frame",
       "enter": {
-        "type": "slide-up",
+        "kind": "slide-up",
         "duration_ms": 460,
         "easing": [
           0.22,
@@ -524,7 +524,7 @@
         ]
       },
       "exit": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 400
       }
     },
@@ -536,7 +536,7 @@
       "end_ms": 82500,
       "z": 1,
       "enter": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 630
       },
       "opacity": 0.96
@@ -550,11 +550,11 @@
       "z": 10,
       "space": "frame",
       "enter": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 360
       },
       "exit": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 400
       }
     },
@@ -567,7 +567,7 @@
       "z": 10,
       "space": "frame",
       "enter": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 360
       }
     }
@@ -745,20 +745,22 @@
       "duration_ms": 6920,
       "text": "One file tells the browser when to play every layer. That's WebVideo.",
       "speaker": "Kore"
+    },
+    {
+      "id": "score",
+      "kind": "music",
+      "src": "assets/score.mp3",
+      "duration_ms": 24000,
+      "volume": 0.46,
+      "fade_in_ms": 1800,
+      "fade_out_ms": 2400,
+      "ducking": {
+        "gain": 0.23,
+        "attack_ms": 230,
+        "release_ms": 580
+      }
     }
   ],
-  "soundtrack": {
-    "src": "assets/score.mp3",
-    "duration_ms": 24000,
-    "volume": 0.46,
-    "fade_in_ms": 1800,
-    "fade_out_ms": 2400,
-    "ducking": {
-      "gain": 0.23,
-      "attack_ms": 230,
-      "release_ms": 580
-    }
-  },
   "effects": [
     {
       "id": "trace",
@@ -1341,7 +1343,7 @@
           "kind": "code",
           "language": "json",
           "label": "Image and vector layers",
-          "code": "[\n  {\n    \"id\": \"nettle\",\n    \"kind\": \"image\",\n    \"src\": \"assets/cover.jpg\",\n    \"start_ms\": 15730,\n    \"end_ms\": 40500,\n    \"z\": 1,\n    \"enter\": {\n      \"type\": \"fade\",\n      \"duration_ms\": 680\n    },\n    \"exit\": {\n      \"type\": \"fade\",\n      \"duration_ms\": 850\n    },\n    \"opacity\": 0.93\n  },\n  {\n    \"id\": \"bell\",\n    \"kind\": \"svg\",\n    \"src\": \"assets/outline.svg\",\n    \"start_ms\": 17120,\n    \"end_ms\": 29500,\n    \"z\": 3,\n    \"enter\": {\n      \"type\": \"fade\",\n      \"duration_ms\": 500\n    },\n    \"exit\": {\n      \"type\": \"fade\",\n      \"duration_ms\": 420\n    }\n  }\n]"
+          "code": "[\n  {\n    \"id\": \"nettle\",\n    \"kind\": \"image\",\n    \"src\": \"assets/cover.jpg\",\n    \"start_ms\": 15730,\n    \"end_ms\": 40500,\n    \"z\": 1,\n    \"enter\": {\n      \"kind\": \"fade\",\n      \"duration_ms\": 680\n    },\n    \"exit\": {\n      \"kind\": \"fade\",\n      \"duration_ms\": 850\n    },\n    \"opacity\": 0.93\n  },\n  {\n    \"id\": \"bell\",\n    \"kind\": \"svg\",\n    \"src\": \"assets/outline.svg\",\n    \"start_ms\": 17120,\n    \"end_ms\": 29500,\n    \"z\": 3,\n    \"enter\": {\n      \"kind\": \"fade\",\n      \"duration_ms\": 500\n    },\n    \"exit\": {\n      \"kind\": \"fade\",\n      \"duration_ms\": 420\n    }\n  }\n]"
         }
       ],
       "links": []
@@ -1453,7 +1455,7 @@
           "kind": "code",
           "language": "json",
           "label": "Selectable HTML",
-          "code": "{\n  \"id\": \"labels\",\n  \"kind\": \"html\",\n  \"src\": \"views/notes/index.html\",\n  \"start_ms\": 21000,\n  \"end_ms\": 29500,\n  \"z\": 5,\n  \"view\": \"field-notes\",\n  \"steps\": [\n    {\n      \"at_ms\": 21000,\n      \"step\": 0\n    },\n    {\n      \"at_ms\": 24710,\n      \"step\": 1\n    }\n  ],\n  \"interactive_on_pause\": true,\n  \"enter\": {\n    \"type\": \"fade\",\n    \"duration_ms\": 320\n  },\n  \"exit\": {\n    \"type\": \"fade\",\n    \"duration_ms\": 460\n  }\n}"
+          "code": "{\n  \"id\": \"labels\",\n  \"kind\": \"html\",\n  \"src\": \"views/notes/index.html\",\n  \"start_ms\": 21000,\n  \"end_ms\": 29500,\n  \"z\": 5,\n  \"view\": \"field-notes\",\n  \"steps\": [\n    {\n      \"at_ms\": 21000,\n      \"step\": 0\n    },\n    {\n      \"at_ms\": 24710,\n      \"step\": 1\n    }\n  ],\n  \"interactive_on_pause\": true,\n  \"enter\": {\n    \"kind\": \"fade\",\n    \"duration_ms\": 320\n  },\n  \"exit\": {\n    \"kind\": \"fade\",\n    \"duration_ms\": 460\n  }\n}"
         },
         {
           "kind": "code",
@@ -1602,13 +1604,13 @@
           "kind": "code",
           "language": "json",
           "label": "Camera and fixed gauge",
-          "code": "[\n  {\n    \"id\": \"push\",\n    \"start_ms\": 32500,\n    \"end_ms\": 40500,\n    \"transition_ms\": 2650,\n    \"target\": {\n      \"box\": {\n        \"x\": 0.52,\n        \"y\": 0.12,\n        \"width\": 0.43,\n        \"height\": 0.46\n      }\n    },\n    \"easing\": \"ease-in-out\"\n  },\n  {\n    \"id\": \"depth\",\n    \"kind\": \"svg\",\n    \"src\": \"assets/gauge.svg\",\n    \"start_ms\": 29500,\n    \"end_ms\": 40500,\n    \"z\": 12,\n    \"space\": \"frame\",\n    \"enter\": {\n      \"type\": \"fade\",\n      \"duration_ms\": 500\n    },\n    \"exit\": {\n      \"type\": \"fade\",\n      \"duration_ms\": 520\n    }\n  }\n]"
+          "code": "[\n  {\n    \"id\": \"push\",\n    \"start_ms\": 32500,\n    \"end_ms\": 40500,\n    \"transition_ms\": 2650,\n    \"target\": {\n      \"box\": {\n        \"x\": 0.52,\n        \"y\": 0.12,\n        \"width\": 0.43,\n        \"height\": 0.46\n      }\n    },\n    \"easing\": \"ease-in-out\"\n  },\n  {\n    \"id\": \"depth\",\n    \"kind\": \"svg\",\n    \"src\": \"assets/gauge.svg\",\n    \"start_ms\": 29500,\n    \"end_ms\": 40500,\n    \"z\": 12,\n    \"space\": \"frame\",\n    \"enter\": {\n      \"kind\": \"fade\",\n      \"duration_ms\": 500\n    },\n    \"exit\": {\n      \"kind\": \"fade\",\n      \"duration_ms\": 520\n    }\n  }\n]"
         },
         {
           "kind": "code",
           "language": "json",
           "label": "Macro lens",
-          "code": "{\n  \"id\": \"detail\",\n  \"kind\": \"image\",\n  \"src\": \"assets/detail.jpg\",\n  \"start_ms\": 29500,\n  \"end_ms\": 33600,\n  \"z\": 4,\n  \"box\": {\n    \"x\": 0.69,\n    \"y\": 0.58,\n    \"width\": 0.155,\n    \"height\": 0.276\n  },\n  \"fit\": \"cover\",\n  \"radius\": 0.5,\n  \"shadow\": true,\n  \"enter\": {\n    \"type\": \"fade\",\n    \"duration_ms\": 400\n  },\n  \"exit\": {\n    \"type\": \"fade\",\n    \"duration_ms\": 580\n  },\n  \"motion\": {\n    \"interpolation\": \"smooth\",\n    \"keyframes\": [\n      {\n        \"at_ms\": 29500,\n        \"x\": 0.53,\n        \"y\": 0.57\n      },\n      {\n        \"at_ms\": 31500,\n        \"x\": 0.65,\n        \"y\": 0.49,\n        \"scale\": 1.35\n      },\n      {\n        \"at_ms\": 33600,\n        \"x\": 0.75,\n        \"y\": 0.3,\n        \"scale\": 0.82\n      }\n    ]\n  }\n}"
+          "code": "{\n  \"id\": \"detail\",\n  \"kind\": \"image\",\n  \"src\": \"assets/detail.jpg\",\n  \"start_ms\": 29500,\n  \"end_ms\": 33600,\n  \"z\": 4,\n  \"box\": {\n    \"x\": 0.69,\n    \"y\": 0.58,\n    \"width\": 0.155,\n    \"height\": 0.276\n  },\n  \"fit\": \"cover\",\n  \"radius\": 0.5,\n  \"shadow\": true,\n  \"enter\": {\n    \"kind\": \"fade\",\n    \"duration_ms\": 400\n  },\n  \"exit\": {\n    \"kind\": \"fade\",\n    \"duration_ms\": 580\n  },\n  \"motion\": {\n    \"interpolation\": \"smooth\",\n    \"keyframes\": [\n      {\n        \"at_ms\": 29500,\n        \"x\": 0.53,\n        \"y\": 0.57\n      },\n      {\n        \"at_ms\": 31500,\n        \"x\": 0.65,\n        \"y\": 0.49,\n        \"scale\": 1.35\n      },\n      {\n        \"at_ms\": 33600,\n        \"x\": 0.75,\n        \"y\": 0.3,\n        \"scale\": 0.82\n      }\n    ]\n  }\n}"
         }
       ],
       "links": []
@@ -1743,7 +1745,7 @@
           "kind": "code",
           "language": "json",
           "label": "Music and speech ducking",
-          "code": "{\n  \"src\": \"assets/score.mp3\",\n  \"duration_ms\": 24000,\n  \"volume\": 0.46,\n  \"fade_in_ms\": 1800,\n  \"fade_out_ms\": 2400,\n  \"ducking\": {\n    \"gain\": 0.23,\n    \"attack_ms\": 230,\n    \"release_ms\": 580\n  }\n}"
+          "code": "{\n  \"id\": \"score\",\n  \"kind\": \"music\",\n  \"src\": \"assets/score.mp3\",\n  \"duration_ms\": 24000,\n  \"volume\": 0.46,\n  \"fade_in_ms\": 1800,\n  \"fade_out_ms\": 2400,\n  \"ducking\": {\n    \"gain\": 0.23,\n    \"attack_ms\": 230,\n    \"release_ms\": 580\n  }\n}"
         },
         {
           "kind": "code",
@@ -1868,10 +1870,11 @@
       ],
       "snippets": [
         {
+          "id": "viewer-choice",
           "kind": "code",
           "language": "json",
           "label": "Viewer choice",
-          "code": "{\n  \"id\": \"choose\",\n  \"kind\": \"choice\",\n  \"label\": \"Explore a layer\",\n  \"start_ms\": 56500,\n  \"end_ms\": 64220,\n  \"target\": {\n    \"box\": {\n      \"x\": 0.68,\n      \"y\": 0.44,\n      \"width\": 0.02,\n      \"height\": 0.02\n    }\n  },\n  \"choices\": [\n    {\n      \"label\": \"Trace the bell\",\n      \"at_ms\": 17120\n    },\n    {\n      \"label\": \"Replay the sound\",\n      \"chapter\": \"audio\"\n    },\n    {\n      \"label\": \"See the code\",\n      \"chapter\": \"code\"\n    }\n  ]\n}"
+          "code": "{\n  \"id\": \"choose\",\n  \"kind\": \"choice\",\n  \"label\": \"Explore a layer\",\n  \"start_ms\": 56500,\n  \"end_ms\": 64220,\n  \"target\": {\n    \"box\": {\n      \"x\": 0.68,\n      \"y\": 0.44,\n      \"width\": 0.02,\n      \"height\": 0.02\n    }\n  },\n  \"choices\": [\n    {\n      \"id\": \"trace-the-bell\",\n      \"label\": \"Trace the bell\",\n      \"action\": {\n        \"kind\": \"seek\",\n        \"at_ms\": 17120\n      }\n    },\n    {\n      \"id\": \"replay-the-sound\",\n      \"label\": \"Replay the sound\",\n      \"action\": {\n        \"kind\": \"seek\",\n        \"chapter\": \"audio\"\n      }\n    },\n    {\n      \"id\": \"see-the-code\",\n      \"label\": \"See the code\",\n      \"action\": {\n        \"kind\": \"seek\",\n        \"chapter\": \"code\"\n      }\n    },\n    {\n      \"id\": \"inspect-json\",\n      \"label\": \"Inspect manifest JSON\",\n      \"action\": {\n        \"kind\": \"reveal\",\n        \"snippet\": \"viewer-choice\"\n      }\n    }\n  ]\n}"
         }
       ],
       "links": []
@@ -2141,7 +2144,7 @@
         }
       },
       "action": {
-        "type": "seek",
+        "kind": "seek",
         "chapter": "camera"
       },
       "start_ms": 21850,
@@ -2163,16 +2166,36 @@
       },
       "choices": [
         {
+          "id": "trace-the-bell",
           "label": "Trace the bell",
-          "at_ms": 17120
+          "action": {
+            "kind": "seek",
+            "at_ms": 17120
+          }
         },
         {
+          "id": "replay-the-sound",
           "label": "Replay the sound",
-          "chapter": "audio"
+          "action": {
+            "kind": "seek",
+            "chapter": "audio"
+          }
         },
         {
+          "id": "see-the-code",
           "label": "See the code",
-          "chapter": "code"
+          "action": {
+            "kind": "seek",
+            "chapter": "code"
+          }
+        },
+        {
+          "id": "inspect-json",
+          "label": "Inspect manifest JSON",
+          "action": {
+            "kind": "reveal",
+            "snippet": "viewer-choice"
+          }
         }
       ]
     },
@@ -2191,7 +2214,7 @@
         }
       },
       "action": {
-        "type": "link",
+        "kind": "link",
         "url": "https://webvideo.dev/spec.html"
       }
     }
@@ -2556,20 +2579,34 @@
     {
       "id": "short",
       "label": "Highlights",
-      "chapters": [
-        "surface",
-        "layers",
-        "camera",
-        "finale"
+      "segments": [
+        {
+          "chapter": "surface"
+        },
+        {
+          "chapter": "layers"
+        },
+        {
+          "chapter": "camera"
+        },
+        {
+          "chapter": "finale"
+        }
       ]
     },
     {
       "id": "build",
       "label": "Developer cut",
-      "chapters": [
-        "labels",
-        "audio",
-        "code"
+      "segments": [
+        {
+          "chapter": "labels"
+        },
+        {
+          "chapter": "audio"
+        },
+        {
+          "chapter": "code"
+        }
       ]
     }
   ],

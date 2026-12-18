@@ -161,7 +161,7 @@
         }
       },
       "action": {
-        "type": "link",
+        "kind": "link",
         "url": "https://webvideo.dev/"
       }
     },
@@ -180,7 +180,7 @@
         }
       },
       "action": {
-        "type": "link",
+        "kind": "link",
         "url": "https://webvideo.dev/start"
       }
     },
@@ -200,7 +200,7 @@
         }
       },
       "action": {
-        "type": "resume"
+        "kind": "resume"
       }
     },
     {
@@ -219,12 +219,20 @@
       },
       "choices": [
         {
+          "id": "yes-i-like-it",
           "label": "Yes, I like it",
-          "chapter": "ending-thumbs"
+          "action": {
+            "kind": "seek",
+            "chapter": "ending-thumbs"
+          }
         },
         {
+          "id": "nope",
           "label": "Nope",
-          "chapter": "ending-blast"
+          "action": {
+            "kind": "seek",
+            "chapter": "ending-blast"
+          }
         }
       ]
     },
@@ -245,16 +253,28 @@
       },
       "choices": [
         {
+          "id": "yes-i-like-it-3d-thumbs-up-fireworks",
           "label": "Yes, I like it (3D Thumbs Up + Fireworks)",
-          "chapter": "ending-thumbs"
+          "action": {
+            "kind": "seek",
+            "chapter": "ending-thumbs"
+          }
         },
         {
+          "id": "replay-show",
           "label": "Replay Show",
-          "chapter": "drone-formation"
+          "action": {
+            "kind": "seek",
+            "chapter": "drone-formation"
+          }
         },
         {
+          "id": "explore-webvideo-dev",
           "label": "Explore webvideo.dev →",
-          "url": "https://webvideo.dev/"
+          "action": {
+            "kind": "link",
+            "url": "https://webvideo.dev/"
+          }
         }
       ]
     },
@@ -275,16 +295,28 @@
       },
       "choices": [
         {
+          "id": "see-what-nope-does-meltdown",
           "label": "See what Nope does (Meltdown)",
-          "chapter": "ending-blast"
+          "action": {
+            "kind": "seek",
+            "chapter": "ending-blast"
+          }
         },
         {
+          "id": "replay-show",
           "label": "Replay Show",
-          "chapter": "drone-formation"
+          "action": {
+            "kind": "seek",
+            "chapter": "drone-formation"
+          }
         },
         {
+          "id": "explore-webvideo-dev",
           "label": "Explore webvideo.dev →",
-          "url": "https://webvideo.dev/"
+          "action": {
+            "kind": "link",
+            "url": "https://webvideo.dev/"
+          }
         }
       ]
     }

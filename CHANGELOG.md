@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Breaking spec cleanup (WebVideo 1.0):**
+  - Unify `action` across `cta`, `hotspot`, and `choices[]` with mutually exclusive `kind`-discriminated branches (`resume`, `seek`, `reveal`, `link`), add optional unique `id` on `choices[]`, `snippets[]`, and `links[]`, and emit `choiceId` on `webvideo:interaction` events.
+  - Add Companion `reveal` support (pausing playback, clearing search filters, scrolling/highlighting target cards, rendering stateful `↩ Return` controls and derived scene-jump chips) and suppress child `reveal` actions inside nested `kind: "webvideo"` stages.
+  - Replace top-level `soundtrack` with unified `audio[]` clips supporting `kind: "music"` (optional `start_ms`/`end_ms`, `loop`, `ducking`, `continue_on_pause` with deterministic master-clock recovery and ~150 ms crossfade on resume) and rename nested `webvideo` `soundtrack` to `music`.
+  - Standardize `kind` on `enter` / `exit` transitions and `action` across `webvideo.json` (keeping `type` for `postMessage` frames).
+  - Make `chapters[].index` optional (derived 1-based when omitted) and add optional `meta` extension objects ignored by conforming players.
+  - Replace `cuts[].chapters[]` with mutually exclusive chronological `cuts[].segments[]` (`{ chapter }` or `{ start_ms, end_ms }`), cut-projected scrubber and time readouts, sub-second `?t=` sharing, gap-seek snapping, and last-included-millisecond pause and Companion cue flushing.
 - Fill the browser viewport when native fullscreen is unavailable, such as in Brave on iPad, including inside embedded `<webvideo-player>` frames.
 - Add `--watch` to `@webvideo/play` for local hot reload at the current playback position with safe invalid-save recovery.
 - Open the default browser automatically when `@webvideo/play` starts on interactive desktops, with `--open` and `--no-open` overrides.
