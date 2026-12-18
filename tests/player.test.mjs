@@ -452,4 +452,228 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
       [['shared'], true], [['shared', 'second'], true], [['shared'], true], [['first', 'shared'], true], [[], false],
     ]);
   });
+
+  test('boxed hotspot tracks moving visual during playback and reveal preserves playback unless playback:"pause"', async t => {
+    const run = await openPlayer(t, browser, {
+      video: manifest({
+        duration_ms: 6000,
+        visuals: [
+          {
+            id: 'card',
+            kind: 'svg',
+            src: 'slide.svg',
+            start_ms: 0,
+            end_ms: 6000,
+            box: { x: 0.1, y: 0.2, width: 0.4, height: 0.3 },
+            motion: { keyframes: [{ at_ms: 0, x: 0, y: 0 }, { at_ms: 2000, x: 0.3, y: 0.2 }] },
+          },
+        ],
+        chapters: [chapter('ch1', 0, 6000, {
+          snippets: [
+            { id: 'scale-code', kind: 'code', label: 'Scale', code: 'scale(2)' },
+            { id: 'pause-code', kind: 'code', label: 'Pause', code: 'pause()' },
+          ],
+        })],
+        interactions: [
+          {
+            id: 'scale-box',
+            kind: 'hotspot',
+            label: 'Scale code',
+            visual: 'card',
+            start_ms: 0,
+            end_ms: 3000,
+            target: { box: { x: 0.1, y: 0.1, width: 0.8, height: 0.8 } },
+            action: { kind: 'reveal', snippet: 'scale-code' },
+          },
+          {
+            id: 'read-break',
+            kind: 'cta',
+            label: 'Continue',
+            start_ms: 1400,
+            end_ms: 1700,
+            pause: 'start',
+            action: { kind: 'resume' },
+          },
+          {
+            id: 'pause-reveal',
+            kind: 'hotspot',
+            label: 'Pause on inspect',
+            start_ms: 2000,
+            end_ms: 5000,
+            target: { box: { x: 0.5, y: 0.5, width: 0.3, height: 0.2 } },
+            action: { kind: 'reveal', snippet: 'pause-code', playback: 'pause' },
+          },
+        ],
+      }),
+      query: 'panel=0',
+    });
+
+    const result = await run(async ({ play, advance, playing, get, share }) => {
+      const btn = get('[data-interaction-id="scale-box"] button.wv-inter-hotspot-box');
+      const rect0 = btn.getBoundingClientRect();
+      await play();
+      advance(5); // 500ms -> visual moved along motion path
+      const rect500 = btn.getBoundingClientRect();
+      const moved = rect500.left > rect0.left + 10 && rect500.top > rect0.top + 5;
+
+      // Click near top-left corner of the boxed hotspot via elementFromPoint
+      const cornerEl = document.elementFromPoint(rect500.left + 4, rect500.top + 4);
+      const hitBoxAtCorner = cornerEl === btn || btn.contains(cornerEl);
+      cornerEl.click();
+      const afterRevealPlaying = playing();
+      const revealedOpen = get('#wv-workspace').classList.contains('panel-open')
+        && Boolean(get('[data-snippet-id="scale-code"].wv-reveal-highlight'));
+      const returnText = get('.wv-reveal-return')?.textContent?.trim() ?? '';
+
+      // Advance to scheduled reading pause at 1400ms
+      advance(10);
+      const hitScheduledPause = !playing() && Number(share().t) === 1.4;
+
+      // Repeat clicking hotspot while paused -> stays paused (never auto-resumes)
+      btn.click();
+      const stayedPausedOnReveal = !playing();
+
+      // Resume past 2000ms and click playback:"pause" reveal -> pauses playback
+      get('[data-interaction-id="read-break"] button').click();
+      advance(8);
+      const playingBeforeOptIn = playing();
+      get('[data-interaction-id="pause-reveal"] button.wv-inter-hotspot-box').click();
+      const pausedAfterOptIn = !playing() && Boolean(get('[data-snippet-id="pause-code"].wv-reveal-highlight'));
+
+      // Empty stage click toggles playback once
+      get('#wv-stage').click();
+      const playingAfterStageClick = playing();
+      get('#wv-stage').click();
+      const pausedAfterSecondStageClick = !playing();
+
+      return {
+        moved,
+        hitBoxAtCorner,
+        afterRevealPlaying,
+        revealedOpen,
+        hasReturn: returnText.includes('Return'),
+        hitScheduledPause,
+        stayedPausedOnReveal,
+        playingBeforeOptIn,
+        pausedAfterOptIn,
+        playingAfterStageClick,
+        pausedAfterSecondStageClick,
+      };
+    });
+
+    assert.deepEqual(result, {
+      moved: true,
+      hitBoxAtCorner: true,
+      afterRevealPlaying: true,
+      revealedOpen: true,
+      hasReturn: true,
+      hitScheduledPause: true,
+      stayedPausedOnReveal: true,
+      playingBeforeOptIn: true,
+      pausedAfterOptIn: true,
+      playingAfterStageClick: true,
+      pausedAfterSecondStageClick: true,
+    });
+  });
+
+  test('Space toggles play/pause across focused controls while Enter activates them and inputs stay native', async t => {
+    const run = await openPlayer(t, browser, {
+      video: manifest({
+        duration_ms: 15000,
+        chapters: [chapter('ch1', 0, 15000, {
+          transcript: [
+            { id: 't1', start_ms: 4000, end_ms: 6000, text: 'Jump target line', words: [] },
+          ],
+          snippets: [{ id: 's1', kind: 'code', code: 'x = 1' }],
+        })],
+        interactions: [
+          {
+            id: 'seek-spot',
+            kind: 'hotspot',
+            label: 'Jump to 12s',
+            start_ms: 0,
+            end_ms: 10000,
+            target: { box: { x: 0.1, y: 0.1, width: 0.25, height: 0.2 } },
+            action: { kind: 'seek', at_ms: 12000 },
+          },
+        ],
+      }),
+      query: 'panel=1',
+    });
+
+    const result = await run(async ({ play, advance, playing, get, share }) => {
+      const dispatchKey = (target, key, opts = {}) => {
+        const down = new KeyboardEvent('keydown', { key, code: key === ' ' ? 'Space' : key, bubbles: true, cancelable: true, ...opts });
+        const notCanceled = target.dispatchEvent(down);
+        const up = new KeyboardEvent('keyup', { key, code: key === ' ' ? 'Space' : key, bubbles: true, cancelable: true, ...opts });
+        target.dispatchEvent(up);
+        // Simulate browser synthesized click when Enter is pressed on a native button
+        if (key === 'Enter' && notCanceled && target.tagName === 'BUTTON') target.click();
+        return { defaultPrevented: down.defaultPrevented };
+      };
+
+      await play();
+      advance(2); // ~200ms
+
+      // 1. Focus hotspot that seeks to 12s -> Space pauses/resumes once without seeking to 12s
+      const hotspotBtn = get('[data-interaction-id="seek-spot"] button');
+      hotspotBtn.focus();
+      const sp1 = dispatchKey(hotspotBtn, ' ');
+      const pausedOnHotspotSpace = !playing() && Number(share().t) < 1;
+      // Repeat Space is ignored
+      dispatchKey(hotspotBtn, ' ', { repeat: true });
+      const repeatIgnored = !playing();
+      dispatchKey(hotspotBtn, ' ');
+      const resumedOnHotspotSpace = playing() && Number(share().t) < 1;
+
+      // 2. Focus transcript entry -> Space toggles play/pause without seeking to 4s; Enter seeks to 4s
+      const para = get('.wv-para');
+      para.focus();
+      dispatchKey(para, ' ');
+      const pausedOnTranscriptSpace = !playing() && Number(share().t) < 1;
+      dispatchKey(para, 'Enter');
+      const seekedOnTranscriptEnter = Number(share().t) === 4;
+
+      // 3. Focus Companion tab button -> Space toggles play/pause without switching tab
+      const codeTab = get('.wv-tab[data-tab="code"]');
+      codeTab.focus();
+      dispatchKey(codeTab, ' ');
+      const playingOnTabSpace = playing() && codeTab.getAttribute('aria-selected') === 'false';
+
+      // 4. Focus search input -> Space does NOT toggle playback
+      const search = get('.wv-search');
+      search.focus();
+      const spSearch = dispatchKey(search, ' ');
+      const searchPreserved = playing() && !spSearch.defaultPrevented;
+
+      // 5. Enter on focused hotspot activates seek to 12s
+      hotspotBtn.focus();
+      dispatchKey(hotspotBtn, 'Enter');
+      const seekedOnHotspotEnter = Number(share().t) === 12;
+
+      return {
+        spacePrevented: sp1.defaultPrevented,
+        pausedOnHotspotSpace,
+        repeatIgnored,
+        resumedOnHotspotSpace,
+        pausedOnTranscriptSpace,
+        seekedOnTranscriptEnter,
+        playingOnTabSpace,
+        searchPreserved,
+        seekedOnHotspotEnter,
+      };
+    });
+
+    assert.deepEqual(result, {
+      spacePrevented: true,
+      pausedOnHotspotSpace: true,
+      repeatIgnored: true,
+      resumedOnHotspotSpace: true,
+      pausedOnTranscriptSpace: true,
+      seekedOnTranscriptEnter: true,
+      playingOnTabSpace: true,
+      searchPreserved: true,
+      seekedOnHotspotEnter: true,
+    });
+  });
 });

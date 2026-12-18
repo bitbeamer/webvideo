@@ -960,7 +960,8 @@
           "required": ["kind", "snippet"],
           "properties": {
             "kind": { "const": "reveal" },
-            "snippet": { "type": "string", "minLength": 1 }
+            "snippet": { "type": "string", "minLength": 1 },
+            "playback": { "type": "string", "enum": ["pause"] }
           }
         },
         {
@@ -969,7 +970,8 @@
           "required": ["kind", "link"],
           "properties": {
             "kind": { "const": "reveal" },
-            "link": { "type": "string", "minLength": 1 }
+            "link": { "type": "string", "minLength": 1 },
+            "playback": { "type": "string", "enum": ["pause"] }
           }
         },
         {
@@ -978,7 +980,8 @@
           "required": ["kind", "tab"],
           "properties": {
             "kind": { "const": "reveal" },
-            "tab": { "type": "string", "enum": ["all", "chapters", "code", "links"] }
+            "tab": { "type": "string", "enum": ["all", "chapters", "code", "links"] },
+            "playback": { "type": "string", "enum": ["pause"] }
           }
         },
         {

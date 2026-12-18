@@ -102,16 +102,24 @@ html.wv-pseudo-fs, html.wv-pseudo-fs body { overflow:hidden; overscroll-behavior
 #wv-hero-meta { font:500 12px/1.3 system-ui,sans-serif; padding:5px 12px; border-radius:999px; background:rgba(11,15,25,0.72); border:1px solid rgba(148,163,184,0.28); color:#e2e8f0; backdrop-filter:blur(6px) }
 #wv-hero-title:empty, #wv-hero-meta:empty { display:none }
 .wv-inter-item { position:absolute; pointer-events:auto; z-index:46 }
+.wv-inter-item-box { box-sizing:border-box }
 .wv-inter-cta { border:0; border-radius:999px; padding:10px 18px; background:var(--wv-accent); color:var(--wv-accent-ink); font:700 14px/1.2 system-ui,sans-serif; cursor:pointer; box-shadow:0 8px 24px rgba(0,0,0,0.4); transform:translate(-50%,-50%) }
 .wv-inter-cta:hover { filter:brightness(1.08) }
+.wv-inter-cta:focus-visible { outline:2px solid #fff; outline-offset:3px }
 .wv-inter-hotspot { width:38px; height:38px; border-radius:50%; border:2px solid var(--wv-accent); background:color-mix(in srgb,var(--wv-accent) 22%,transparent); color:#fff; cursor:pointer; transform:translate(-50%,-50%); display:flex; align-items:center; justify-content:center; box-shadow:0 0 0 6px color-mix(in srgb,var(--wv-accent) 20%,transparent); animation:wv-pulse 1.6s infinite }
-.wv-inter-hotspot span { position:absolute; top:calc(100% + 6px); white-space:nowrap; padding:4px 9px; border-radius:6px; background:rgba(11,15,25,0.9); color:#f8fafc; font:600 12px/1.2 system-ui,sans-serif }
+.wv-inter-hotspot:focus-visible { outline:2px solid #fff; outline-offset:3px }
+.wv-inter-hotspot span { position:absolute; top:calc(100% + 6px); white-space:nowrap; padding:4px 9px; border-radius:6px; background:rgba(11,15,25,0.9); color:#f8fafc; font:600 12px/1.2 system-ui,sans-serif; pointer-events:none }
+.wv-inter-hotspot-box { position:relative; width:100%; height:100%; padding:0; border-radius:10px; border:2px solid color-mix(in srgb,var(--wv-accent) 72%,transparent); background:color-mix(in srgb,var(--wv-accent) 10%,transparent); color:#fff; cursor:pointer; transform:none; display:block; box-shadow:inset 0 0 0 1px rgba(255,255,255,0.22); animation:none; transition:background-color .15s ease,border-color .15s ease,box-shadow .15s ease }
+.wv-inter-hotspot-box:hover { border-color:var(--wv-accent); background:color-mix(in srgb,var(--wv-accent) 22%,transparent); box-shadow:0 0 0 2px color-mix(in srgb,var(--wv-accent) 32%,transparent), inset 0 0 0 1px rgba(255,255,255,0.35) }
+.wv-inter-hotspot-box:focus-visible { outline:2px solid var(--wv-accent); outline-offset:3px; border-color:#fff; background:color-mix(in srgb,var(--wv-accent) 20%,transparent) }
+.wv-inter-hotspot-box .wv-inter-hotspot-label { position:absolute; top:8px; right:8px; bottom:auto; max-width:calc(100% - 16px); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:4px 9px; border-radius:999px; background:rgba(11,15,25,0.88); border:1px solid color-mix(in srgb,var(--wv-accent) 65%,transparent); color:#f8fafc; font:600 11px/1.2 system-ui,sans-serif; box-shadow:0 4px 12px rgba(0,0,0,0.35); pointer-events:none }
 @keyframes wv-pulse { 0%,100% { box-shadow:0 0 0 4px color-mix(in srgb,var(--wv-accent) 25%,transparent) } 50% { box-shadow:0 0 0 12px color-mix(in srgb,var(--wv-accent) 5%,transparent) } }
 .wv-inter-choice { transform:translate(-50%,-50%); min-width:220px; max-width:340px; padding:14px; border-radius:14px; background:rgba(15,23,42,0.94); color:#f8fafc; border:1px solid rgba(148,163,184,0.35); box-shadow:0 14px 36px rgba(0,0,0,0.5) }
 .wv-inter-choice-title { font:700 14px/1.3 system-ui,sans-serif; margin:0 0 10px }
 .wv-inter-choice-list { display:flex; flex-direction:column; gap:7px }
 .wv-inter-choice-btn { border:1px solid rgba(148,163,184,0.3); background:rgba(30,41,59,0.9); color:#f8fafc; padding:8px 12px; border-radius:8px; cursor:pointer; font:600 13px/1.3 system-ui,sans-serif; text-align:left }
 .wv-inter-choice-btn:hover { background:var(--wv-accent); color:var(--wv-accent-ink); border-color:var(--wv-accent) }
+.wv-inter-choice-btn:focus-visible { outline:2px solid var(--wv-accent); outline-offset:2px }
 #wv-footer { min-width:0; position:relative; padding:0 12px 8px; background:var(--wv-surface); color:var(--wv-ink); border-top:1px solid var(--wv-line); z-index:60 }
 #wv-footer[hidden] { display:none }
 #wv-bar { display:flex; overflow-x:auto; align-items:center; gap:4px; flex-wrap:nowrap }
@@ -389,7 +397,8 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
   <dialog id="wv-guide" aria-label="Keyboard shortcuts">
     <h2><span>Keyboard shortcuts</span><button id="wv-guide-close" type="button" aria-label="Close">×</button></h2>
     <dl>
-      <dt><kbd>Space</kbd></dt><dd>Play / pause</dd>
+      <dt><kbd>Space</kbd></dt><dd>Play / pause (across player controls)</dd>
+      <dt><kbd>Enter</kbd></dt><dd>Activate focused control</dd>
       <dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Seek 5 seconds</dd>
       <dt><kbd>[</kbd><kbd>]</kbd></dt><dd>Previous / next chapter</dd>
       <dt><kbd>M</kbd></dt><dd>Mute / unmute</dd>
@@ -953,7 +962,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
             if (isFullscreenActive() && stageOnlyFullscreen) return;
             const returnMs = elapsedMs;
             savedReturnPauses = rootStage?.getTriggeredPauses();
-            if (playing) pause('user');
+            if (effectiveAction.playback === 'pause' && playing) pause('user');
             setPanelOpen(true);
             companion.reveal({
               snippet: effectiveAction.snippet,
@@ -981,6 +990,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
         },
         onShortcutKey: key => {
           if (buildRev !== revisionId) return;
+          if (guideDialog.open && key !== 'Escape') return;
           handleShortcutKey(key);
         },
         onSubStageLoaded: () => {
@@ -2056,20 +2066,61 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
     }
   }
 
+  function isEditableOrModalTarget(el: HTMLElement | null): boolean {
+    if (!el) return false;
+    if (guideDialog.open && guideDialog.contains(el)) return true;
+    if (el.closest('dialog[open], [role="dialog"], [role="alertdialog"]')) return true;
+    if (el.isContentEditable) return true;
+    const tag = el.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    if (el.closest('[contenteditable=""], [contenteditable="true"], [role="textbox"], [role="combobox"], [role="searchbox"], .monaco-editor, .cm-editor, .CodeMirror')) {
+      return true;
+    }
+    return false;
+  }
+
   window.addEventListener('keydown', (e: KeyboardEvent) => {
     const el = e.target as HTMLElement | null;
-    const tag = el?.tagName;
+    if (el && el !== document.body && el !== document.documentElement && !root.contains(el)) return;
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape' && pseudoFullscreen && !guideDialog.open && !e.metaKey && !e.ctrlKey && !e.altKey) {
       closeMenus();
       setPseudoFullscreen(false);
       return;
     }
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (e.key === 'Escape' && guideDialog.open && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      closeMenus();
+      guideDialog.close();
+      return;
+    }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key === ' ' && el?.closest('button, a, summary, [role="button"], [role="tab"]')) return;
-    if ([' ', 'ArrowLeft', 'ArrowRight', '[', ']', '/', '?'].includes(e.key)) e.preventDefault();
+    if (isEditableOrModalTarget(el)) return;
+    if (e.repeat) {
+      if (e.key === ' ' && !e.shiftKey) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      return;
+    }
+    if (e.key === ' ') {
+      if (e.shiftKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      handleShortcutKey(' ');
+      return;
+    }
+    if (['ArrowLeft', 'ArrowRight', '[', ']', '/', '?'].includes(e.key)) e.preventDefault();
     handleShortcutKey(e.key);
-  }, { signal: listenerSignal });
+  }, { capture: true, signal: listenerSignal });
+
+  window.addEventListener('keyup', (e: KeyboardEvent) => {
+    if (e.key !== ' ' || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+    const el = e.target as HTMLElement | null;
+    if (el && el !== document.body && el !== document.documentElement && !root.contains(el)) return;
+    if (isEditableOrModalTarget(el)) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, { capture: true, signal: listenerSignal });
 
   // Initialize layers, apply initial deep link (?chapter= / ?t=), and render
   buildLayers(query.cut);

@@ -62,8 +62,10 @@ Every `cta`, `hotspot`, and `choices[]` item uses the same mutually exclusive `k
 - `{ "kind": "link", "url": "https://example.com" }` — Open an external URL.
 
 - **`cta`** — Action button with `label` and `action`.
-- **`hotspot`** — Pulsing target marker positioned on stage or bound to a `visual`, with `action`.
+- **`hotspot`** — Interactive region positioned on stage or bound to a `visual`, with `action`. A `target.box` with positive `width` and `height` uses the full box as the clickable hit area (staying aligned during motion, camera moves, resizing, and fullscreen); a point target renders a pulsing marker.
 - **`choice`** — Multi-branch prompt card (`choices: [{ id?, label, action }]`) letting viewers branch, inspect Companion snippets, or open URLs. Optional `id` is emitted as `choiceId` in `webvideo:interaction` host events.
+
+`reveal` actions preserve playback by default so viewers can inspect snippets or links while listening, and never auto-resume when paused. Add `"playback": "pause"` to a `reveal` action when activation itself should pause playback, or use `"pause": "start" | "end"` on the interaction for scheduled reading breaks.
 
 For the [two-chapter example](/examples#explore-webvideo), add this property to the manifest. A hotspot or button uses the same `action` object directly, for example `{ "kind": "seek", "chapter": "link" }`:
 

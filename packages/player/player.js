@@ -176,17 +176,18 @@ function validateAction(label, value, chapterIds, snippetIds, linkIds) {
 	const hasSnippet = value.snippet !== void 0;
 	const hasLink = value.link !== void 0;
 	const hasTab = value.tab !== void 0;
+	const hasPlayback = value.playback !== void 0;
 	const hasUrl = value.url !== void 0;
 	switch (kind) {
 		case "resume":
-			if (hasChapter || hasAtMs || hasSnippet || hasLink || hasTab || hasUrl) return `${label} resume action must not specify any target fields`;
+			if (hasChapter || hasAtMs || hasSnippet || hasLink || hasTab || hasPlayback || hasUrl) return `${label} resume action must not specify any target fields`;
 			return null;
 		case "link":
-			if (hasChapter || hasAtMs || hasSnippet || hasLink || hasTab) return `${label} link action must only specify url`;
+			if (hasChapter || hasAtMs || hasSnippet || hasLink || hasTab || hasPlayback) return `${label} link action must only specify url`;
 			if (!isNonEmptyString(value.url)) return `${label} link action requires a non-empty url`;
 			return null;
 		case "seek":
-			if (hasSnippet || hasLink || hasTab || hasUrl) return `${label} seek action may only specify chapter or at_ms`;
+			if (hasSnippet || hasLink || hasTab || hasPlayback || hasUrl) return `${label} seek action may only specify chapter or at_ms`;
 			if ((hasChapter ? 1 : 0) + (hasAtMs ? 1 : 0) !== 1) return `${label} seek action must specify exactly one of chapter or at_ms`;
 			if (hasChapter) {
 				if (!isNonEmptyString(value.chapter) || !chapterIds.has(value.chapter)) return `${label} seek action references missing chapter "${String(value.chapter)}"`;
@@ -200,6 +201,7 @@ function validateAction(label, value, chapterIds, snippetIds, linkIds) {
 			} else if (hasLink) {
 				if (!isNonEmptyString(value.link) || !linkIds.has(value.link)) return `${label} reveal action references missing link "${String(value.link)}"`;
 			} else if (!isNonEmptyString(value.tab) || !VALID_COMPANION_TABS.has(value.tab)) return `${label} reveal action has invalid tab "${String(value.tab)}"`;
+			if (hasPlayback && value.playback !== "pause") return `${label} reveal action playback must be "pause"`;
 			return null;
 		default: return `${label} action has unsupported kind "${String(kind)}"`;
 	}
@@ -3008,6 +3010,11 @@ function createWebVideoStage(options) {
 	const visualsWithEffects = timeline.visualsWithEffects;
 	const triggeredPauses = /* @__PURE__ */ new Set();
 	const renderedInteractions = /* @__PURE__ */ new Map();
+	let lastCam = {
+		scale: 1,
+		tx: 0,
+		ty: 0
+	};
 	const audioBufferCache = /* @__PURE__ */ new Map();
 	const failedAudioUrls = /* @__PURE__ */ new Set();
 	const rawAudioCache = /* @__PURE__ */ new Map();
@@ -3845,15 +3852,65 @@ function createWebVideoStage(options) {
 		rebuildSurfaceInteractions();
 		renderedInteractions.clear();
 		interactionsHost.innerHTML = "";
-		syncInteractions(lastRenderedNowMs, false);
+		syncInteractions(lastRenderedNowMs, false, lastCam);
 	}
-	function syncInteractions(nowMs, playing) {
-		lastInteractionPlayMs = playing ? nowMs : void 0;
-		includeInteractionStartNext = false;
+	function resolveInteractionBox(inter, nowMs, cam) {
+		let box = (inter.target ? resolveGeometry(inter.id, inter.target, inter.visual)?.box : void 0) ?? inter.target?.box ?? {
+			x: .5,
+			y: .5,
+			width: 0,
+			height: 0
+		};
+		let isFrameSpace = false;
+		if (inter.visual) {
+			const pv = timeline.visualsById.get(inter.visual);
+			if (pv) {
+				isFrameSpace = pv.visual.space === "frame";
+				const vs = evaluatePreparedVisualState(timeline, pv, nowMs);
+				box = {
+					x: vs.box.x + vs.offsetX + box.x * vs.box.width,
+					y: vs.box.y + vs.offsetY + box.y * vs.box.height,
+					width: box.width * vs.box.width,
+					height: box.height * vs.box.height
+				};
+			}
+		}
+		if (!isFrameSpace && (cam.scale !== 1 || cam.tx !== 0 || cam.ty !== 0)) box = {
+			x: .5 + (box.x - .5 + cam.tx) * cam.scale,
+			y: .5 + (box.y - .5 + cam.ty) * cam.scale,
+			width: box.width * cam.scale,
+			height: box.height * cam.scale
+		};
+		return box;
+	}
+	function positionInteractionElement(entry, box) {
+		if (entry.isBoxed) {
+			const left = `${box.x * 100}%`;
+			const top = `${box.y * 100}%`;
+			const width = `${box.width * 100}%`;
+			const height = `${box.height * 100}%`;
+			const key = `${left}|${top}|${width}|${height}`;
+			if (key === entry.lastStyleKey) return;
+			entry.lastStyleKey = key;
+			entry.wrap.style.left = left;
+			entry.wrap.style.top = top;
+			entry.wrap.style.width = width;
+			entry.wrap.style.height = height;
+		} else {
+			const left = `${(box.x + box.width / 2) * 100}%`;
+			const top = `${(box.y + box.height / 2) * 100}%`;
+			const key = `${left}|${top}`;
+			if (key === entry.lastStyleKey) return;
+			entry.lastStyleKey = key;
+			entry.wrap.style.left = left;
+			entry.wrap.style.top = top;
+		}
+	}
+	function updateActiveInteractions(nowMs) {
 		if (nowMs >= activeFromMs && nowMs < activeUntilMs) return;
 		for (const inter of activeInteractions) {
 			if (nowMs >= inter.start_ms && nowMs < inter.end_ms) continue;
-			renderedInteractions.get(inter.id)?.remove();
+			renderedInteractions.get(inter.id)?.wrap.remove();
 			renderedInteractions.delete(inter.id);
 		}
 		activeInteractions.length = 0;
@@ -3866,97 +3923,91 @@ function createWebVideoStage(options) {
 			activeUntilMs = Math.min(activeUntilMs, inter.end_ms);
 			activeInteractions.push(inter);
 		}
+	}
+	function syncInteractions(nowMs, playing, cam = lastCam) {
+		lastInteractionPlayMs = playing ? nowMs : void 0;
+		includeInteractionStartNext = false;
+		updateActiveInteractions(nowMs);
 		for (let i = 0; i < activeInteractions.length; i++) {
 			const inter = activeInteractions[i];
-			let wrap = renderedInteractions.get(inter.id);
-			if (!wrap) {
-				wrap = createInteractionElement(inter);
-				renderedInteractions.set(inter.id, wrap);
-				interactionsHost.insertBefore(wrap, interactionsHost.children.item(i));
+			const existing = renderedInteractions.get(inter.id);
+			const box = resolveInteractionBox(inter, nowMs, cam);
+			const isBoxed = inter.kind === "hotspot" && box.width > 0 && box.height > 0;
+			if (existing && existing.isBoxed === isBoxed) {
+				positionInteractionElement(existing, box);
+				continue;
 			}
-			let box = inter.target?.box ?? {
-				x: .5,
-				y: .5,
-				width: 0,
-				height: 0
+			if (existing) {
+				existing.wrap.remove();
+				renderedInteractions.delete(inter.id);
+			}
+			const wrap = document.createElement("div");
+			wrap.className = isBoxed ? "wv-inter-item wv-inter-item-box" : "wv-inter-item";
+			wrap.dataset.interactionId = inter.id;
+			const runAction = (action, choice) => {
+				host.onInteractionAction?.(inter, action, choice);
 			};
-			if (inter.visual) {
-				const pv = timeline.visualsById.get(inter.visual);
-				if (pv) {
-					const vs = evaluatePreparedVisualState(timeline, pv, nowMs);
-					box = {
-						x: vs.box.x + vs.offsetX + box.x * vs.box.width,
-						y: vs.box.y + vs.offsetY + box.y * vs.box.height,
-						width: box.width * vs.box.width,
-						height: box.height * vs.box.height
-					};
-				}
-			}
-			const cx = (box.x + box.width / 2) * 100;
-			const cy = (box.y + box.height / 2) * 100;
-			wrap.style.left = `${cx}%`;
-			wrap.style.top = `${cy}%`;
-		}
-	}
-	function createInteractionElement(inter) {
-		const wrap = document.createElement("div");
-		wrap.className = "wv-inter-item";
-		wrap.dataset.interactionId = inter.id;
-		const runAction = (action, choice) => {
-			host.onInteractionAction?.(inter, action, choice);
-		};
-		if (inter.kind === "cta") {
-			const btn = document.createElement("button");
-			btn.type = "button";
-			btn.className = "wv-inter-cta";
-			btn.textContent = inter.label || "Continue";
-			btn.addEventListener("click", (e) => {
-				e.stopPropagation();
-				runAction(inter.action);
-			});
-			wrap.appendChild(btn);
-		} else if (inter.kind === "hotspot") {
-			const btn = document.createElement("button");
-			btn.type = "button";
-			btn.className = "wv-inter-hotspot";
-			btn.setAttribute("aria-label", inter.label || "Interactive hotspot");
-			if (inter.label) {
-				const lbl = document.createElement("span");
-				lbl.textContent = inter.label;
-				btn.appendChild(lbl);
-			}
-			btn.addEventListener("click", (e) => {
-				e.stopPropagation();
-				runAction(inter.action);
-			});
-			wrap.appendChild(btn);
-		} else if (inter.kind === "choice") {
-			const card = document.createElement("div");
-			card.className = "wv-inter-choice";
-			if (inter.label) {
-				const h = document.createElement("p");
-				h.className = "wv-inter-choice-title";
-				h.textContent = inter.label;
-				card.appendChild(h);
-			}
-			const list = document.createElement("div");
-			list.className = "wv-inter-choice-list";
-			for (const ch of inter.choices ?? []) {
+			if (inter.kind === "cta") {
 				const btn = document.createElement("button");
 				btn.type = "button";
-				btn.className = "wv-inter-choice-btn";
-				if (ch.id) btn.dataset.choiceId = ch.id;
-				btn.textContent = ch.label;
+				btn.className = "wv-inter-cta";
+				btn.textContent = inter.label || "Continue";
 				btn.addEventListener("click", (e) => {
 					e.stopPropagation();
-					runAction(ch.action, ch);
+					runAction(inter.action);
 				});
-				list.appendChild(btn);
+				wrap.appendChild(btn);
+			} else if (inter.kind === "hotspot") {
+				const btn = document.createElement("button");
+				btn.type = "button";
+				btn.className = isBoxed ? "wv-inter-hotspot wv-inter-hotspot-box" : "wv-inter-hotspot";
+				btn.setAttribute("aria-label", inter.label || "Interactive hotspot");
+				if (inter.label) {
+					const lbl = document.createElement("span");
+					if (isBoxed) lbl.className = "wv-inter-hotspot-label";
+					lbl.textContent = inter.label;
+					btn.appendChild(lbl);
+				}
+				btn.addEventListener("click", (e) => {
+					e.stopPropagation();
+					runAction(inter.action);
+				});
+				wrap.appendChild(btn);
+			} else if (inter.kind === "choice") {
+				const card = document.createElement("div");
+				card.className = "wv-inter-choice";
+				if (inter.label) {
+					const h = document.createElement("p");
+					h.className = "wv-inter-choice-title";
+					h.textContent = inter.label;
+					card.appendChild(h);
+				}
+				const list = document.createElement("div");
+				list.className = "wv-inter-choice-list";
+				for (const ch of inter.choices ?? []) {
+					const btn = document.createElement("button");
+					btn.type = "button";
+					btn.className = "wv-inter-choice-btn";
+					if (ch.id) btn.dataset.choiceId = ch.id;
+					btn.textContent = ch.label;
+					btn.addEventListener("click", (e) => {
+						e.stopPropagation();
+						runAction(ch.action, ch);
+					});
+					list.appendChild(btn);
+				}
+				card.appendChild(list);
+				wrap.appendChild(card);
 			}
-			card.appendChild(list);
-			wrap.appendChild(card);
+			const entry = {
+				wrap,
+				isBoxed,
+				lastStyleKey: ""
+			};
+			positionInteractionElement(entry, box);
+			renderedInteractions.set(inter.id, entry);
+			interactionsHost.insertBefore(wrap, interactionsHost.children.item(i));
 		}
-		return wrap;
 	}
 	function resize(widthPx, heightPx) {
 		const nextW = Math.max(1, Math.round(widthPx));
@@ -4013,6 +4064,7 @@ function createWebVideoStage(options) {
 			}
 			return FULL_STAGE_BOX;
 		});
+		lastCam = cam;
 		const nextStageTransform = cam.scale !== 1 ? `scale(${cam.scale}) translate(${cam.tx * 100}%, ${cam.ty * 100}%)` : "";
 		if (nextStageTransform !== lastStageTransform) {
 			lastStageTransform = nextStageTransform;
@@ -4218,7 +4270,7 @@ function createWebVideoStage(options) {
 			if (playing && !host.getAudioState().playing) return;
 		}
 		renderEffectsOnly(visualNowMs);
-		syncInteractions(visualNowMs, playing);
+		syncInteractions(visualNowMs, playing, cam);
 	}
 	function stopSingleActiveSource(clipId) {
 		const active = activeAudioSources.get(clipId);
@@ -5447,7 +5499,7 @@ function mountCompanionPanel(host, callbacks) {
 				p.setAttribute("role", "button");
 				p.setAttribute("aria-label", `Jump to ${formatTimeMs(block.start_ms)}`);
 				p.addEventListener("keydown", (e) => {
-					if (e.key === "Enter" || e.key === " ") {
+					if (e.key === "Enter") {
 						e.preventDefault();
 						callbacks.onSeek(block.start_ms);
 					}
@@ -5856,16 +5908,24 @@ html.wv-pseudo-fs, html.wv-pseudo-fs body { overflow:hidden; overscroll-behavior
 #wv-hero-meta { font:500 12px/1.3 system-ui,sans-serif; padding:5px 12px; border-radius:999px; background:rgba(11,15,25,0.72); border:1px solid rgba(148,163,184,0.28); color:#e2e8f0; backdrop-filter:blur(6px) }
 #wv-hero-title:empty, #wv-hero-meta:empty { display:none }
 .wv-inter-item { position:absolute; pointer-events:auto; z-index:46 }
+.wv-inter-item-box { box-sizing:border-box }
 .wv-inter-cta { border:0; border-radius:999px; padding:10px 18px; background:var(--wv-accent); color:var(--wv-accent-ink); font:700 14px/1.2 system-ui,sans-serif; cursor:pointer; box-shadow:0 8px 24px rgba(0,0,0,0.4); transform:translate(-50%,-50%) }
 .wv-inter-cta:hover { filter:brightness(1.08) }
+.wv-inter-cta:focus-visible { outline:2px solid #fff; outline-offset:3px }
 .wv-inter-hotspot { width:38px; height:38px; border-radius:50%; border:2px solid var(--wv-accent); background:color-mix(in srgb,var(--wv-accent) 22%,transparent); color:#fff; cursor:pointer; transform:translate(-50%,-50%); display:flex; align-items:center; justify-content:center; box-shadow:0 0 0 6px color-mix(in srgb,var(--wv-accent) 20%,transparent); animation:wv-pulse 1.6s infinite }
-.wv-inter-hotspot span { position:absolute; top:calc(100% + 6px); white-space:nowrap; padding:4px 9px; border-radius:6px; background:rgba(11,15,25,0.9); color:#f8fafc; font:600 12px/1.2 system-ui,sans-serif }
+.wv-inter-hotspot:focus-visible { outline:2px solid #fff; outline-offset:3px }
+.wv-inter-hotspot span { position:absolute; top:calc(100% + 6px); white-space:nowrap; padding:4px 9px; border-radius:6px; background:rgba(11,15,25,0.9); color:#f8fafc; font:600 12px/1.2 system-ui,sans-serif; pointer-events:none }
+.wv-inter-hotspot-box { position:relative; width:100%; height:100%; padding:0; border-radius:10px; border:2px solid color-mix(in srgb,var(--wv-accent) 72%,transparent); background:color-mix(in srgb,var(--wv-accent) 10%,transparent); color:#fff; cursor:pointer; transform:none; display:block; box-shadow:inset 0 0 0 1px rgba(255,255,255,0.22); animation:none; transition:background-color .15s ease,border-color .15s ease,box-shadow .15s ease }
+.wv-inter-hotspot-box:hover { border-color:var(--wv-accent); background:color-mix(in srgb,var(--wv-accent) 22%,transparent); box-shadow:0 0 0 2px color-mix(in srgb,var(--wv-accent) 32%,transparent), inset 0 0 0 1px rgba(255,255,255,0.35) }
+.wv-inter-hotspot-box:focus-visible { outline:2px solid var(--wv-accent); outline-offset:3px; border-color:#fff; background:color-mix(in srgb,var(--wv-accent) 20%,transparent) }
+.wv-inter-hotspot-box .wv-inter-hotspot-label { position:absolute; top:8px; right:8px; bottom:auto; max-width:calc(100% - 16px); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:4px 9px; border-radius:999px; background:rgba(11,15,25,0.88); border:1px solid color-mix(in srgb,var(--wv-accent) 65%,transparent); color:#f8fafc; font:600 11px/1.2 system-ui,sans-serif; box-shadow:0 4px 12px rgba(0,0,0,0.35); pointer-events:none }
 @keyframes wv-pulse { 0%,100% { box-shadow:0 0 0 4px color-mix(in srgb,var(--wv-accent) 25%,transparent) } 50% { box-shadow:0 0 0 12px color-mix(in srgb,var(--wv-accent) 5%,transparent) } }
 .wv-inter-choice { transform:translate(-50%,-50%); min-width:220px; max-width:340px; padding:14px; border-radius:14px; background:rgba(15,23,42,0.94); color:#f8fafc; border:1px solid rgba(148,163,184,0.35); box-shadow:0 14px 36px rgba(0,0,0,0.5) }
 .wv-inter-choice-title { font:700 14px/1.3 system-ui,sans-serif; margin:0 0 10px }
 .wv-inter-choice-list { display:flex; flex-direction:column; gap:7px }
 .wv-inter-choice-btn { border:1px solid rgba(148,163,184,0.3); background:rgba(30,41,59,0.9); color:#f8fafc; padding:8px 12px; border-radius:8px; cursor:pointer; font:600 13px/1.3 system-ui,sans-serif; text-align:left }
 .wv-inter-choice-btn:hover { background:var(--wv-accent); color:var(--wv-accent-ink); border-color:var(--wv-accent) }
+.wv-inter-choice-btn:focus-visible { outline:2px solid var(--wv-accent); outline-offset:2px }
 #wv-footer { min-width:0; position:relative; padding:0 12px 8px; background:var(--wv-surface); color:var(--wv-ink); border-top:1px solid var(--wv-line); z-index:60 }
 #wv-footer[hidden] { display:none }
 #wv-bar { display:flex; overflow-x:auto; align-items:center; gap:4px; flex-wrap:nowrap }
@@ -6118,7 +6178,8 @@ async function mountWebVideoPlayer(root) {
   <dialog id="wv-guide" aria-label="Keyboard shortcuts">
     <h2><span>Keyboard shortcuts</span><button id="wv-guide-close" type="button" aria-label="Close">×</button></h2>
     <dl>
-      <dt><kbd>Space</kbd></dt><dd>Play / pause</dd>
+      <dt><kbd>Space</kbd></dt><dd>Play / pause (across player controls)</dd>
+      <dt><kbd>Enter</kbd></dt><dd>Activate focused control</dd>
       <dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Seek 5 seconds</dd>
       <dt><kbd>[</kbd><kbd>]</kbd></dt><dd>Previous / next chapter</dd>
       <dt><kbd>M</kbd></dt><dd>Mute / unmute</dd>
@@ -6657,7 +6718,7 @@ async function mountWebVideoPlayer(root) {
 						if (isFullscreenActive() && stageOnlyFullscreen) return;
 						const returnMs = elapsedMs;
 						savedReturnPauses = rootStage?.getTriggeredPauses();
-						if (playing) pause("user");
+						if (effectiveAction.playback === "pause" && playing) pause("user");
 						setPanelOpen(true);
 						companion.reveal({
 							snippet: effectiveAction.snippet,
@@ -6685,6 +6746,7 @@ async function mountWebVideoPlayer(root) {
 				},
 				onShortcutKey: (key) => {
 					if (buildRev !== revisionId) return;
+					if (guideDialog.open && key !== "Escape") return;
 					handleShortcutKey(key);
 				},
 				onSubStageLoaded: () => {
@@ -7606,19 +7668,47 @@ async function mountWebVideoPlayer(root) {
 				else if (pseudoFullscreen) setPseudoFullscreen(false);
 		}
 	}
+	function isEditableOrModalTarget(el) {
+		if (!el) return false;
+		if (guideDialog.open && guideDialog.contains(el)) return true;
+		if (el.closest("dialog[open], [role=\"dialog\"], [role=\"alertdialog\"]")) return true;
+		if (el.isContentEditable) return true;
+		const tag = el.tagName;
+		if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+		if (el.closest("[contenteditable=\"\"], [contenteditable=\"true\"], [role=\"textbox\"], [role=\"combobox\"], [role=\"searchbox\"], .monaco-editor, .cm-editor, .CodeMirror")) return true;
+		return false;
+	}
 	window.addEventListener("keydown", (e) => {
 		const el = e.target;
-		const tag = el?.tagName;
+		if (el && el !== document.body && el !== document.documentElement && !root.contains(el)) return;
+		if (e.isComposing || e.keyCode === 229) return;
 		if (e.key === "Escape" && pseudoFullscreen && !guideDialog.open && !e.metaKey && !e.ctrlKey && !e.altKey) {
 			closeMenus();
 			setPseudoFullscreen(false);
 			return;
 		}
-		if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+		if (e.key === "Escape" && guideDialog.open && !e.metaKey && !e.ctrlKey && !e.altKey) {
+			closeMenus();
+			guideDialog.close();
+			return;
+		}
 		if (e.metaKey || e.ctrlKey || e.altKey) return;
-		if (e.key === " " && el?.closest("button, a, summary, [role=\"button\"], [role=\"tab\"]")) return;
+		if (isEditableOrModalTarget(el)) return;
+		if (e.repeat) {
+			if (e.key === " " && !e.shiftKey) {
+				e.preventDefault();
+				e.stopPropagation();
+			}
+			return;
+		}
+		if (e.key === " ") {
+			if (e.shiftKey) return;
+			e.preventDefault();
+			e.stopPropagation();
+			handleShortcutKey(" ");
+			return;
+		}
 		if ([
-			" ",
 			"ArrowLeft",
 			"ArrowRight",
 			"[",
@@ -7627,7 +7717,21 @@ async function mountWebVideoPlayer(root) {
 			"?"
 		].includes(e.key)) e.preventDefault();
 		handleShortcutKey(e.key);
-	}, { signal: listenerSignal });
+	}, {
+		capture: true,
+		signal: listenerSignal
+	});
+	window.addEventListener("keyup", (e) => {
+		if (e.key !== " " || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+		const el = e.target;
+		if (el && el !== document.body && el !== document.documentElement && !root.contains(el)) return;
+		if (isEditableOrModalTarget(el)) return;
+		e.preventDefault();
+		e.stopPropagation();
+	}, {
+		capture: true,
+		signal: listenerSignal
+	});
 	buildLayers(query.cut);
 	resizeStage();
 	let startMs = query.chapter ? chapterTargetMs(query.chapter) ?? 0 : 0;

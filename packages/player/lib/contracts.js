@@ -226,15 +226,16 @@ function validateAction(label, value, chapterIds, snippetIds, linkIds) {
     const hasSnippet = value.snippet !== undefined;
     const hasLink = value.link !== undefined;
     const hasTab = value.tab !== undefined;
+    const hasPlayback = value.playback !== undefined;
     const hasUrl = value.url !== undefined;
     switch (kind) {
         case 'resume':
-            if (hasChapter || hasAtMs || hasSnippet || hasLink || hasTab || hasUrl) {
+            if (hasChapter || hasAtMs || hasSnippet || hasLink || hasTab || hasPlayback || hasUrl) {
                 return `${label} resume action must not specify any target fields`;
             }
             return null;
         case 'link':
-            if (hasChapter || hasAtMs || hasSnippet || hasLink || hasTab) {
+            if (hasChapter || hasAtMs || hasSnippet || hasLink || hasTab || hasPlayback) {
                 return `${label} link action must only specify url`;
             }
             if (!isNonEmptyString(value.url)) {
@@ -242,7 +243,7 @@ function validateAction(label, value, chapterIds, snippetIds, linkIds) {
             }
             return null;
         case 'seek': {
-            if (hasSnippet || hasLink || hasTab || hasUrl) {
+            if (hasSnippet || hasLink || hasTab || hasPlayback || hasUrl) {
                 return `${label} seek action may only specify chapter or at_ms`;
             }
             const targetCount = (hasChapter ? 1 : 0) + (hasAtMs ? 1 : 0);
@@ -279,6 +280,9 @@ function validateAction(label, value, chapterIds, snippetIds, linkIds) {
             }
             else if (!isNonEmptyString(value.tab) || !VALID_COMPANION_TABS.has(value.tab)) {
                 return `${label} reveal action has invalid tab "${String(value.tab)}"`;
+            }
+            if (hasPlayback && value.playback !== 'pause') {
+                return `${label} reveal action playback must be "pause"`;
             }
             return null;
         }

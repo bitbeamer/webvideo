@@ -308,17 +308,18 @@ function validateAction(label, value, chapterIds, snippetIds, linkIds) {
 	const hasSnippet = value.snippet !== void 0;
 	const hasLink = value.link !== void 0;
 	const hasTab = value.tab !== void 0;
+	const hasPlayback = value.playback !== void 0;
 	const hasUrl = value.url !== void 0;
 	switch (kind) {
 		case "resume":
-			if (hasChapter || hasAtMs || hasSnippet || hasLink || hasTab || hasUrl) return `${label} resume action must not specify any target fields`;
+			if (hasChapter || hasAtMs || hasSnippet || hasLink || hasTab || hasPlayback || hasUrl) return `${label} resume action must not specify any target fields`;
 			return null;
 		case "link":
-			if (hasChapter || hasAtMs || hasSnippet || hasLink || hasTab) return `${label} link action must only specify url`;
+			if (hasChapter || hasAtMs || hasSnippet || hasLink || hasTab || hasPlayback) return `${label} link action must only specify url`;
 			if (!isNonEmptyString(value.url)) return `${label} link action requires a non-empty url`;
 			return null;
 		case "seek":
-			if (hasSnippet || hasLink || hasTab || hasUrl) return `${label} seek action may only specify chapter or at_ms`;
+			if (hasSnippet || hasLink || hasTab || hasPlayback || hasUrl) return `${label} seek action may only specify chapter or at_ms`;
 			if ((hasChapter ? 1 : 0) + (hasAtMs ? 1 : 0) !== 1) return `${label} seek action must specify exactly one of chapter or at_ms`;
 			if (hasChapter) {
 				if (!isNonEmptyString(value.chapter) || !chapterIds.has(value.chapter)) return `${label} seek action references missing chapter "${String(value.chapter)}"`;
@@ -332,6 +333,7 @@ function validateAction(label, value, chapterIds, snippetIds, linkIds) {
 			} else if (hasLink) {
 				if (!isNonEmptyString(value.link) || !linkIds.has(value.link)) return `${label} reveal action references missing link "${String(value.link)}"`;
 			} else if (!isNonEmptyString(value.tab) || !VALID_COMPANION_TABS.has(value.tab)) return `${label} reveal action has invalid tab "${String(value.tab)}"`;
+			if (hasPlayback && value.playback !== "pause") return `${label} reveal action playback must be "pause"`;
 			return null;
 		default: return `${label} action has unsupported kind "${String(kind)}"`;
 	}
