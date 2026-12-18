@@ -1,0 +1,1701 @@
+{
+  "version": 1,
+  "title": "Build your first WebVideo",
+  "description": "Fly a paper plane over a mountain in six seconds. Stack two images, bend the path with three keyframes and check your first bundle.",
+  "lang": "en",
+  "poster": "poster.jpg",
+  "background": "#0b0f19",
+  "accent": "#60a5fa",
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "duration_ms": 60000,
+  "visuals": [
+    {
+      "id": "lesson",
+      "kind": "html",
+      "src": "views/lesson/index.html",
+      "view": "lesson",
+      "space": "frame",
+      "start_ms": 0,
+      "end_ms": 60000,
+      "interactive_on_pause": false,
+      "steps": [
+        {
+          "at_ms": 0,
+          "step": "outcome"
+        },
+        {
+          "at_ms": 6000,
+          "step": "files"
+        },
+        {
+          "at_ms": 8000,
+          "step": "assets"
+        },
+        {
+          "at_ms": 10600,
+          "step": "canvas"
+        },
+        {
+          "at_ms": 18800,
+          "step": "layers"
+        },
+        {
+          "at_ms": 20800,
+          "step": "front"
+        },
+        {
+          "at_ms": 23700,
+          "step": "box"
+        },
+        {
+          "at_ms": 27000,
+          "step": "direct"
+        },
+        {
+          "at_ms": 29800,
+          "step": "peak"
+        },
+        {
+          "at_ms": 38800,
+          "step": "smooth"
+        },
+        {
+          "at_ms": 41000,
+          "step": "replay"
+        },
+        {
+          "at_ms": 43800,
+          "step": "recede"
+        },
+        {
+          "at_ms": 47000,
+          "step": "check"
+        },
+        {
+          "at_ms": 49100,
+          "step": "play"
+        },
+        {
+          "at_ms": 52200,
+          "step": "finish"
+        }
+      ]
+    },
+    {
+      "id": "first-flight",
+      "kind": "webvideo",
+      "src": "flight/webvideo.json",
+      "space": "frame",
+      "start_ms": 0,
+      "end_ms": 6000,
+      "z": 2,
+      "box": {
+        "x": 0.484375,
+        "y": 0.2777777777777778,
+        "width": 0.475,
+        "height": 0.475
+      },
+      "radius": 0.047
+    },
+    {
+      "id": "replay",
+      "kind": "webvideo",
+      "src": "flight/webvideo.json",
+      "space": "frame",
+      "start_ms": 41000,
+      "end_ms": 47000,
+      "z": 2,
+      "box": {
+        "x": 0.484375,
+        "y": 0.2777777777777778,
+        "width": 0.475,
+        "height": 0.475
+      },
+      "radius": 0.047
+    }
+  ],
+  "effects": [
+    {
+      "id": "assets",
+      "kind": "highlight",
+      "start_ms": 8630,
+      "end_ms": 10400,
+      "visual": "lesson",
+      "color": "#60a5fa",
+      "opacity": 0.26,
+      "in_ms": 180,
+      "out_ms": 210,
+      "target": {
+        "selector": "#assets"
+      },
+      "bottom_border": {
+        "color": "#60a5fa",
+        "height": 0.004
+      }
+    },
+    {
+      "id": "viewport",
+      "kind": "highlight",
+      "start_ms": 11400,
+      "end_ms": 15540,
+      "visual": "lesson",
+      "color": "#60a5fa",
+      "opacity": 0.26,
+      "in_ms": 180,
+      "out_ms": 210,
+      "target": {
+        "selector": "#viewport"
+      },
+      "bottom_border": {
+        "color": "#60a5fa",
+        "height": 0.004
+      }
+    },
+    {
+      "id": "duration",
+      "kind": "highlight",
+      "start_ms": 15750,
+      "end_ms": 18600,
+      "visual": "lesson",
+      "color": "#60a5fa",
+      "opacity": 0.26,
+      "in_ms": 180,
+      "out_ms": 210,
+      "target": {
+        "selector": "#duration"
+      },
+      "bottom_border": {
+        "color": "#60a5fa",
+        "height": 0.004
+      }
+    },
+    {
+      "id": "stack",
+      "kind": "highlight",
+      "start_ms": 21400,
+      "end_ms": 23600,
+      "visual": "lesson",
+      "color": "#60a5fa",
+      "opacity": 0.26,
+      "in_ms": 180,
+      "out_ms": 210,
+      "target": {
+        "selector": "#stack"
+      },
+      "bottom_border": {
+        "color": "#60a5fa",
+        "height": 0.004
+      }
+    },
+    {
+      "id": "bounds",
+      "kind": "underline",
+      "start_ms": 23900,
+      "end_ms": 26600,
+      "visual": "lesson",
+      "color": "#60a5fa",
+      "opacity": 1,
+      "in_ms": 180,
+      "out_ms": 210,
+      "target": {
+        "selector": "#bounds"
+      },
+      "width": 3,
+      "offset": 4
+    },
+    {
+      "id": "time",
+      "kind": "underline",
+      "start_ms": 31700,
+      "end_ms": 33300,
+      "visual": "lesson",
+      "color": "#60a5fa",
+      "opacity": 1,
+      "in_ms": 180,
+      "out_ms": 210,
+      "target": {
+        "selector": "#time"
+      },
+      "width": 3,
+      "offset": 4
+    },
+    {
+      "id": "height",
+      "kind": "spotlight",
+      "start_ms": 33300,
+      "end_ms": 36400,
+      "visual": "lesson",
+      "color": "#030712",
+      "opacity": 0.65,
+      "in_ms": 180,
+      "out_ms": 210,
+      "targets": [
+        {
+          "selector": "#height"
+        },
+        {
+          "box": {
+            "x": 0.48,
+            "y": 0.27,
+            "width": 0.485,
+            "height": 0.49
+          }
+        },
+        {
+          "box": {
+            "x": 0.035,
+            "y": 0.03,
+            "width": 0.93,
+            "height": 0.08
+          }
+        }
+      ],
+      "padding": {
+        "x": 0.009,
+        "y": 0.012
+      },
+      "radius": 8,
+      "softness": 0.1
+    },
+    {
+      "id": "underline-height",
+      "kind": "underline",
+      "start_ms": 36400,
+      "end_ms": 38600,
+      "visual": "lesson",
+      "color": "#60a5fa",
+      "opacity": 1,
+      "in_ms": 180,
+      "out_ms": 210,
+      "target": {
+        "selector": "#height"
+      },
+      "width": 3,
+      "offset": 4
+    },
+    {
+      "id": "curve",
+      "kind": "highlight",
+      "start_ms": 39000,
+      "end_ms": 40950,
+      "visual": "lesson",
+      "color": "#60a5fa",
+      "opacity": 0.26,
+      "in_ms": 180,
+      "out_ms": 210,
+      "target": {
+        "selector": "#curve"
+      },
+      "bottom_border": {
+        "color": "#60a5fa",
+        "height": 0.004
+      }
+    },
+    {
+      "id": "scale",
+      "kind": "highlight",
+      "start_ms": 44400,
+      "end_ms": 46850,
+      "visual": "lesson",
+      "color": "#60a5fa",
+      "opacity": 0.26,
+      "in_ms": 180,
+      "out_ms": 210,
+      "target": {
+        "selector": "#scale"
+      },
+      "bottom_border": {
+        "color": "#60a5fa",
+        "height": 0.004
+      }
+    },
+    {
+      "id": "lower",
+      "kind": "highlight",
+      "start_ms": 54200,
+      "end_ms": 58400,
+      "visual": "lesson",
+      "color": "#60a5fa",
+      "opacity": 0.26,
+      "in_ms": 180,
+      "out_ms": 210,
+      "target": {
+        "selector": "#lower"
+      },
+      "bottom_border": {
+        "color": "#60a5fa",
+        "height": 0.004
+      }
+    }
+  ],
+  "soundtrack": {
+    "src": "assets/sky.mp3",
+    "duration_ms": 16000,
+    "volume": 0.265,
+    "fade_in_ms": 660,
+    "fade_out_ms": 1800,
+    "ducking": {
+      "gain": 0.32,
+      "attack_ms": 180,
+      "release_ms": 520
+    }
+  },
+  "audio": [
+    {
+      "id": "voice-flight",
+      "kind": "speech",
+      "src": "assets/voice-1.mp3",
+      "start_ms": 550,
+      "end_ms": 6659,
+      "duration_ms": 6109,
+      "text": "Can you fly this paper plane over the ridge? You need two pictures and a six-second timeline."
+    },
+    {
+      "id": "voice-layers",
+      "kind": "speech",
+      "src": "assets/voice-2.mp3",
+      "start_ms": 8300,
+      "end_ms": 26147,
+      "duration_ms": 17847,
+      "text": "Put both pictures in the assets folder. In webvideo.json, set the canvas to 1280 by 720. 6000 milliseconds gives you 6 seconds. Place the mountains first. Give the plane a higher z value to bring it forward. Its box sets its position and size."
+    },
+    {
+      "id": "voice-motion",
+      "kind": "speech",
+      "src": "assets/voice-3.mp3",
+      "start_ms": 27300,
+      "end_ms": 43597,
+      "duration_ms": 16297,
+      "text": "Fly straight across and you hit the mountain. Add a keyframe halfway across. At 3 seconds, set y to 0.12. A smaller y moves the plane higher. Choose smooth to round the turn. Now watch the plane clear the ridge."
+    },
+    {
+      "id": "voice-recede",
+      "kind": "speech",
+      "src": "assets/recede.mp3",
+      "start_ms": 44000,
+      "end_ms": 46298,
+      "duration_ms": 2298,
+      "text": "Reduce this scale as the plane flies away."
+    },
+    {
+      "id": "voice-check",
+      "kind": "speech",
+      "src": "assets/voice-4.mp3",
+      "start_ms": 47400,
+      "end_ms": 57402,
+      "duration_ms": 10002,
+      "text": "Validate the manifest, then play the folder to check both pictures. Want a closer pass? Change the middle y to 0.30 and fly again."
+    }
+  ],
+  "chapters": [
+    {
+      "id": "flight",
+      "index": 1,
+      "title": "See the flight",
+      "start_ms": 0,
+      "end_ms": 8000,
+      "thumbnail": "chapters/flight.webp",
+      "transcript": [
+        {
+          "id": "flight-1",
+          "start_ms": 550,
+          "end_ms": 3010,
+          "text": "Can you fly this paper plane over the ridge?",
+          "words": [
+            {
+              "text": "Can",
+              "start_ms": 550,
+              "end_ms": 990
+            },
+            {
+              "text": "you",
+              "start_ms": 990,
+              "end_ms": 1150
+            },
+            {
+              "text": "fly",
+              "start_ms": 1150,
+              "end_ms": 1370
+            },
+            {
+              "text": "this",
+              "start_ms": 1370,
+              "end_ms": 1570
+            },
+            {
+              "text": "paper",
+              "start_ms": 1570,
+              "end_ms": 1870
+            },
+            {
+              "text": "plane",
+              "start_ms": 1870,
+              "end_ms": 2270
+            },
+            {
+              "text": "over",
+              "start_ms": 2270,
+              "end_ms": 2550
+            },
+            {
+              "text": "the",
+              "start_ms": 2550,
+              "end_ms": 2690
+            },
+            {
+              "text": "ridge?",
+              "start_ms": 2690,
+              "end_ms": 3010
+            }
+          ]
+        },
+        {
+          "id": "flight-2",
+          "start_ms": 3510,
+          "end_ms": 6210,
+          "text": "You need two pictures and a six-second timeline.",
+          "words": [
+            {
+              "text": "You",
+              "start_ms": 3510,
+              "end_ms": 3630
+            },
+            {
+              "text": "need",
+              "start_ms": 3630,
+              "end_ms": 3790
+            },
+            {
+              "text": "two",
+              "start_ms": 3790,
+              "end_ms": 3990
+            },
+            {
+              "text": "pictures",
+              "start_ms": 3990,
+              "end_ms": 4510
+            },
+            {
+              "text": "and",
+              "start_ms": 4510,
+              "end_ms": 5070
+            },
+            {
+              "text": "a",
+              "start_ms": 5070,
+              "end_ms": 5290
+            },
+            {
+              "text": "six-second",
+              "start_ms": 5290,
+              "end_ms": 5810
+            },
+            {
+              "text": "timeline.",
+              "start_ms": 5810,
+              "end_ms": 6210
+            }
+          ]
+        }
+      ],
+      "snippets": [],
+      "links": [
+        {
+          "label": "Download both pictures (.zip)",
+          "url": "pictures.zip"
+        },
+        {
+          "label": "Quick start",
+          "url": "https://webvideo.dev/start.html"
+        },
+        {
+          "label": "Folder layout",
+          "url": "https://webvideo.dev/format.html#directory-anatomy"
+        }
+      ]
+    },
+    {
+      "id": "layers",
+      "index": 2,
+      "title": "Stack two pictures",
+      "start_ms": 8000,
+      "end_ms": 27000,
+      "thumbnail": "chapters/layers.webp",
+      "transcript": [
+        {
+          "id": "layers-1",
+          "start_ms": 8300,
+          "end_ms": 10040,
+          "text": "Put both pictures in the assets folder.",
+          "words": [
+            {
+              "text": "Put",
+              "start_ms": 8300,
+              "end_ms": 8460
+            },
+            {
+              "text": "both",
+              "start_ms": 8460,
+              "end_ms": 8680
+            },
+            {
+              "text": "pictures",
+              "start_ms": 8680,
+              "end_ms": 9040
+            },
+            {
+              "text": "in",
+              "start_ms": 9040,
+              "end_ms": 9280
+            },
+            {
+              "text": "the",
+              "start_ms": 9280,
+              "end_ms": 9400
+            },
+            {
+              "text": "assets",
+              "start_ms": 9400,
+              "end_ms": 9620
+            },
+            {
+              "text": "folder.",
+              "start_ms": 9620,
+              "end_ms": 10040
+            }
+          ]
+        },
+        {
+          "id": "layers-2",
+          "start_ms": 10700,
+          "end_ms": 11980,
+          "text": "In webvideo.json,",
+          "words": [
+            {
+              "text": "In",
+              "start_ms": 10700,
+              "end_ms": 10880
+            },
+            {
+              "text": "webvideo.json,",
+              "start_ms": 10880,
+              "end_ms": 11980
+            }
+          ]
+        },
+        {
+          "id": "layers-3",
+          "start_ms": 12280,
+          "end_ms": 15020,
+          "text": "set the canvas to 1280 by 720.",
+          "words": [
+            {
+              "text": "set",
+              "start_ms": 12280,
+              "end_ms": 12460
+            },
+            {
+              "text": "the",
+              "start_ms": 12460,
+              "end_ms": 12600
+            },
+            {
+              "text": "canvas",
+              "start_ms": 12600,
+              "end_ms": 13140
+            },
+            {
+              "text": "to",
+              "start_ms": 13140,
+              "end_ms": 13740
+            },
+            {
+              "text": "1280",
+              "start_ms": 13740,
+              "end_ms": 14280
+            },
+            {
+              "text": "by",
+              "start_ms": 14280,
+              "end_ms": 14520
+            },
+            {
+              "text": "720.",
+              "start_ms": 14520,
+              "end_ms": 15020
+            }
+          ]
+        },
+        {
+          "id": "layers-4",
+          "start_ms": 15960,
+          "end_ms": 18020,
+          "text": "6000 milliseconds gives you 6 seconds.",
+          "words": [
+            {
+              "text": "6000",
+              "start_ms": 15960,
+              "end_ms": 16280
+            },
+            {
+              "text": "milliseconds",
+              "start_ms": 16280,
+              "end_ms": 16840
+            },
+            {
+              "text": "gives",
+              "start_ms": 16840,
+              "end_ms": 17180
+            },
+            {
+              "text": "you",
+              "start_ms": 17180,
+              "end_ms": 17360
+            },
+            {
+              "text": "6",
+              "start_ms": 17360,
+              "end_ms": 17620
+            },
+            {
+              "text": "seconds.",
+              "start_ms": 17620,
+              "end_ms": 18020
+            }
+          ]
+        },
+        {
+          "id": "layers-5",
+          "start_ms": 18980,
+          "end_ms": 20260,
+          "text": "Place the mountains first.",
+          "words": [
+            {
+              "text": "Place",
+              "start_ms": 18980,
+              "end_ms": 19180
+            },
+            {
+              "text": "the",
+              "start_ms": 19180,
+              "end_ms": 19400
+            },
+            {
+              "text": "mountains",
+              "start_ms": 19400,
+              "end_ms": 19740
+            },
+            {
+              "text": "first.",
+              "start_ms": 19740,
+              "end_ms": 20260
+            }
+          ]
+        },
+        {
+          "id": "layers-6",
+          "start_ms": 20980,
+          "end_ms": 22580,
+          "text": "Give the plane a higher z value",
+          "words": [
+            {
+              "text": "Give",
+              "start_ms": 20980,
+              "end_ms": 21140
+            },
+            {
+              "text": "the",
+              "start_ms": 21140,
+              "end_ms": 21300
+            },
+            {
+              "text": "plane",
+              "start_ms": 21300,
+              "end_ms": 21600
+            },
+            {
+              "text": "a",
+              "start_ms": 21600,
+              "end_ms": 21800
+            },
+            {
+              "text": "higher",
+              "start_ms": 21800,
+              "end_ms": 21980
+            },
+            {
+              "text": "z",
+              "start_ms": 21980,
+              "end_ms": 22260
+            },
+            {
+              "text": "value",
+              "start_ms": 22260,
+              "end_ms": 22580
+            }
+          ]
+        },
+        {
+          "id": "layers-7",
+          "start_ms": 22580,
+          "end_ms": 23420,
+          "text": "to bring it forward.",
+          "words": [
+            {
+              "text": "to",
+              "start_ms": 22580,
+              "end_ms": 22780
+            },
+            {
+              "text": "bring",
+              "start_ms": 22780,
+              "end_ms": 22940
+            },
+            {
+              "text": "it",
+              "start_ms": 22940,
+              "end_ms": 23080
+            },
+            {
+              "text": "forward.",
+              "start_ms": 23080,
+              "end_ms": 23420
+            }
+          ]
+        },
+        {
+          "id": "layers-8",
+          "start_ms": 23940,
+          "end_ms": 25960,
+          "text": "Its box sets its position and size.",
+          "words": [
+            {
+              "text": "Its",
+              "start_ms": 23940,
+              "end_ms": 24080
+            },
+            {
+              "text": "box",
+              "start_ms": 24080,
+              "end_ms": 24340
+            },
+            {
+              "text": "sets",
+              "start_ms": 24340,
+              "end_ms": 24680
+            },
+            {
+              "text": "its",
+              "start_ms": 24680,
+              "end_ms": 24980
+            },
+            {
+              "text": "position",
+              "start_ms": 24980,
+              "end_ms": 25460
+            },
+            {
+              "text": "and",
+              "start_ms": 25460,
+              "end_ms": 25660
+            },
+            {
+              "text": "size.",
+              "start_ms": 25660,
+              "end_ms": 25960
+            }
+          ]
+        }
+      ],
+      "snippets": [
+        {
+          "kind": "code",
+          "label": "1 · Copy mountain manifest",
+          "language": "json",
+          "code": "\"viewport\": { \"width\": 1280, \"height\": 720 },\n\"duration_ms\": 6000",
+          "copy_text": "{\n  \"version\": 1,\n  \"title\": \"Over the ridge\",\n  \"viewport\": {\n    \"width\": 1280,\n    \"height\": 720\n  },\n  \"background\": \"#0b0f19\",\n  \"accent\": \"#60a5fa\",\n  \"duration_ms\": 6000,\n  \"visuals\": [\n    {\n      \"id\": \"range\",\n      \"kind\": \"svg\",\n      \"src\": \"assets/range.svg\",\n      \"start_ms\": 0,\n      \"end_ms\": 6000,\n      \"z\": 0,\n      \"enter\": {\n        \"type\": \"fade\",\n        \"duration_ms\": 400\n      }\n    }\n  ]\n}"
+        },
+        {
+          "kind": "code",
+          "label": "2 · Copy two-layer manifest",
+          "language": "json",
+          "code": "\"src\": \"assets/plane.png\",\n\"z\": 4,\n\"box\": { \"x\": 0.05, \"y\": 0.55,\n         \"width\": 0.14, \"height\": 0.14 }",
+          "copy_text": "{\n  \"version\": 1,\n  \"title\": \"Over the ridge\",\n  \"viewport\": {\n    \"width\": 1280,\n    \"height\": 720\n  },\n  \"background\": \"#0b0f19\",\n  \"accent\": \"#60a5fa\",\n  \"duration_ms\": 6000,\n  \"visuals\": [\n    {\n      \"id\": \"range\",\n      \"kind\": \"svg\",\n      \"src\": \"assets/range.svg\",\n      \"start_ms\": 0,\n      \"end_ms\": 6000,\n      \"z\": 0,\n      \"enter\": {\n        \"type\": \"fade\",\n        \"duration_ms\": 400\n      }\n    },\n    {\n      \"id\": \"plane\",\n      \"kind\": \"image\",\n      \"src\": \"assets/plane.png\",\n      \"start_ms\": 0,\n      \"end_ms\": 6000,\n      \"z\": 4,\n      \"box\": {\n        \"x\": 0.05,\n        \"y\": 0.55,\n        \"width\": 0.14,\n        \"height\": 0.14\n      }\n    }\n  ]\n}"
+        }
+      ],
+      "links": [
+        {
+          "label": "Download both pictures (.zip)",
+          "url": "pictures.zip"
+        },
+        {
+          "label": "Master clock",
+          "url": "https://webvideo.dev/format.html#master-clock-determinism"
+        },
+        {
+          "label": "Normalized coordinates",
+          "url": "https://webvideo.dev/format.html#normalized-coordinates-spaces"
+        }
+      ]
+    },
+    {
+      "id": "motion",
+      "index": 3,
+      "title": "Clear the ridge",
+      "start_ms": 27000,
+      "end_ms": 47000,
+      "thumbnail": "chapters/motion.webp",
+      "transcript": [
+        {
+          "id": "motion-1",
+          "start_ms": 27300,
+          "end_ms": 29400,
+          "text": "Fly straight across and you hit the mountain.",
+          "words": [
+            {
+              "text": "Fly",
+              "start_ms": 27300,
+              "end_ms": 27760
+            },
+            {
+              "text": "straight",
+              "start_ms": 27760,
+              "end_ms": 28060
+            },
+            {
+              "text": "across",
+              "start_ms": 28060,
+              "end_ms": 28480
+            },
+            {
+              "text": "and",
+              "start_ms": 28480,
+              "end_ms": 28800
+            },
+            {
+              "text": "you",
+              "start_ms": 28800,
+              "end_ms": 28920
+            },
+            {
+              "text": "hit",
+              "start_ms": 28920,
+              "end_ms": 29000
+            },
+            {
+              "text": "the",
+              "start_ms": 29000,
+              "end_ms": 29140
+            },
+            {
+              "text": "mountain.",
+              "start_ms": 29140,
+              "end_ms": 29400
+            }
+          ]
+        },
+        {
+          "id": "motion-2",
+          "start_ms": 29980,
+          "end_ms": 31620,
+          "text": "Add a keyframe halfway across.",
+          "words": [
+            {
+              "text": "Add",
+              "start_ms": 29980,
+              "end_ms": 30180
+            },
+            {
+              "text": "a",
+              "start_ms": 30180,
+              "end_ms": 30360
+            },
+            {
+              "text": "keyframe",
+              "start_ms": 30360,
+              "end_ms": 30720
+            },
+            {
+              "text": "halfway",
+              "start_ms": 30720,
+              "end_ms": 31140
+            },
+            {
+              "text": "across.",
+              "start_ms": 31140,
+              "end_ms": 31620
+            }
+          ]
+        },
+        {
+          "id": "motion-3",
+          "start_ms": 32100,
+          "end_ms": 33080,
+          "text": "At 3 seconds,",
+          "words": [
+            {
+              "text": "At",
+              "start_ms": 32100,
+              "end_ms": 32300
+            },
+            {
+              "text": "3",
+              "start_ms": 32300,
+              "end_ms": 32580
+            },
+            {
+              "text": "seconds,",
+              "start_ms": 32580,
+              "end_ms": 33080
+            }
+          ]
+        },
+        {
+          "id": "motion-4",
+          "start_ms": 33420,
+          "end_ms": 35620,
+          "text": "set y to 0.12.",
+          "words": [
+            {
+              "text": "set",
+              "start_ms": 33420,
+              "end_ms": 33580
+            },
+            {
+              "text": "y",
+              "start_ms": 33580,
+              "end_ms": 33880
+            },
+            {
+              "text": "to",
+              "start_ms": 33880,
+              "end_ms": 34380
+            },
+            {
+              "text": "0.12.",
+              "start_ms": 34380,
+              "end_ms": 35620
+            }
+          ]
+        },
+        {
+          "id": "motion-5",
+          "start_ms": 36440,
+          "end_ms": 38160,
+          "text": "A smaller y moves the plane higher.",
+          "words": [
+            {
+              "text": "A",
+              "start_ms": 36440,
+              "end_ms": 36720
+            },
+            {
+              "text": "smaller",
+              "start_ms": 36720,
+              "end_ms": 36960
+            },
+            {
+              "text": "y",
+              "start_ms": 36960,
+              "end_ms": 37200
+            },
+            {
+              "text": "moves",
+              "start_ms": 37200,
+              "end_ms": 37460
+            },
+            {
+              "text": "the",
+              "start_ms": 37460,
+              "end_ms": 37620
+            },
+            {
+              "text": "plane",
+              "start_ms": 37620,
+              "end_ms": 37760
+            },
+            {
+              "text": "higher.",
+              "start_ms": 37760,
+              "end_ms": 38160
+            }
+          ]
+        },
+        {
+          "id": "motion-6",
+          "start_ms": 39040,
+          "end_ms": 40700,
+          "text": "Choose smooth to round the turn.",
+          "words": [
+            {
+              "text": "Choose",
+              "start_ms": 39040,
+              "end_ms": 39300
+            },
+            {
+              "text": "smooth",
+              "start_ms": 39300,
+              "end_ms": 39780
+            },
+            {
+              "text": "to",
+              "start_ms": 39780,
+              "end_ms": 40080
+            },
+            {
+              "text": "round",
+              "start_ms": 40080,
+              "end_ms": 40280
+            },
+            {
+              "text": "the",
+              "start_ms": 40280,
+              "end_ms": 40460
+            },
+            {
+              "text": "turn.",
+              "start_ms": 40460,
+              "end_ms": 40700
+            }
+          ]
+        },
+        {
+          "id": "motion-7",
+          "start_ms": 41640,
+          "end_ms": 43400,
+          "text": "Now watch the plane clear the ridge.",
+          "words": [
+            {
+              "text": "Now",
+              "start_ms": 41640,
+              "end_ms": 42100
+            },
+            {
+              "text": "watch",
+              "start_ms": 42340,
+              "end_ms": 42480
+            },
+            {
+              "text": "the",
+              "start_ms": 42480,
+              "end_ms": 42660
+            },
+            {
+              "text": "plane",
+              "start_ms": 42660,
+              "end_ms": 42840
+            },
+            {
+              "text": "clear",
+              "start_ms": 42840,
+              "end_ms": 43040
+            },
+            {
+              "text": "the",
+              "start_ms": 43040,
+              "end_ms": 43200
+            },
+            {
+              "text": "ridge.",
+              "start_ms": 43200,
+              "end_ms": 43400
+            }
+          ]
+        },
+        {
+          "id": "motion-scale",
+          "start_ms": 44000,
+          "end_ms": 46140,
+          "text": "Reduce this scale as the plane flies away.",
+          "words": [
+            {
+              "text": "Reduce",
+              "start_ms": 44000,
+              "end_ms": 44540
+            },
+            {
+              "text": "this",
+              "start_ms": 44540,
+              "end_ms": 44780
+            },
+            {
+              "text": "scale",
+              "start_ms": 44780,
+              "end_ms": 45100
+            },
+            {
+              "text": "as",
+              "start_ms": 45100,
+              "end_ms": 45260
+            },
+            {
+              "text": "the",
+              "start_ms": 45260,
+              "end_ms": 45380
+            },
+            {
+              "text": "plane",
+              "start_ms": 45380,
+              "end_ms": 45600
+            },
+            {
+              "text": "flies",
+              "start_ms": 45600,
+              "end_ms": 45920
+            },
+            {
+              "text": "away.",
+              "start_ms": 45920,
+              "end_ms": 46140
+            }
+          ]
+        }
+      ],
+      "snippets": [
+        {
+          "kind": "code",
+          "label": "3 · Copy full flight manifest",
+          "language": "json",
+          "code": "\"interpolation\": \"smooth\",\n\"keyframes\": [\n  { \"at_ms\": 0, \"x\": 0.05, \"y\": 0.55, \"scale\": 1 },\n  { \"at_ms\": 3000, \"x\": 0.43, \"y\": 0.12, \"scale\": 0.65 },\n  { \"at_ms\": 6000, \"x\": 1.02, \"y\": 0.55, \"scale\": 0.3 }\n]",
+          "copy_text": "{\n  \"version\": 1,\n  \"title\": \"Over the ridge\",\n  \"viewport\": {\n    \"width\": 1280,\n    \"height\": 720\n  },\n  \"background\": \"#0b0f19\",\n  \"accent\": \"#60a5fa\",\n  \"duration_ms\": 6000,\n  \"visuals\": [\n    {\n      \"id\": \"range\",\n      \"kind\": \"svg\",\n      \"src\": \"assets/range.svg\",\n      \"start_ms\": 0,\n      \"end_ms\": 6000,\n      \"z\": 0,\n      \"enter\": {\n        \"type\": \"fade\",\n        \"duration_ms\": 400\n      }\n    },\n    {\n      \"id\": \"plane\",\n      \"kind\": \"image\",\n      \"src\": \"assets/plane.png\",\n      \"start_ms\": 0,\n      \"end_ms\": 6000,\n      \"z\": 4,\n      \"box\": {\n        \"x\": 0.05,\n        \"y\": 0.55,\n        \"width\": 0.14,\n        \"height\": 0.14\n      },\n      \"motion\": {\n        \"interpolation\": \"smooth\",\n        \"keyframes\": [\n          {\n            \"at_ms\": 0,\n            \"x\": 0.05,\n            \"y\": 0.55,\n            \"scale\": 1\n          },\n          {\n            \"at_ms\": 3000,\n            \"x\": 0.43,\n            \"y\": 0.12,\n            \"scale\": 0.65\n          },\n          {\n            \"at_ms\": 6000,\n            \"x\": 1.02,\n            \"y\": 0.55,\n            \"scale\": 0.3\n          }\n        ]\n      },\n      \"enter\": {\n        \"type\": \"slide-up\",\n        \"duration_ms\": 420\n      }\n    }\n  ]\n}"
+        }
+      ],
+      "links": [
+        {
+          "label": "Download the finished flight and schema (.zip)",
+          "url": "flight.zip"
+        },
+        {
+          "label": "Transitions and keyframes",
+          "url": "https://webvideo.dev/layers.html#transitions-keyframes-custom-easing"
+        }
+      ]
+    },
+    {
+      "id": "check",
+      "index": 4,
+      "title": "Validate and play",
+      "start_ms": 47000,
+      "end_ms": 60000,
+      "thumbnail": "chapters/check.webp",
+      "transcript": [
+        {
+          "id": "check-1",
+          "start_ms": 47400,
+          "end_ms": 48580,
+          "text": "Validate the manifest,",
+          "words": [
+            {
+              "text": "Validate",
+              "start_ms": 47400,
+              "end_ms": 47940
+            },
+            {
+              "text": "the",
+              "start_ms": 47940,
+              "end_ms": 48120
+            },
+            {
+              "text": "manifest,",
+              "start_ms": 48120,
+              "end_ms": 48580
+            }
+          ]
+        },
+        {
+          "id": "check-2",
+          "start_ms": 49180,
+          "end_ms": 50220,
+          "text": "then play the folder",
+          "words": [
+            {
+              "text": "then",
+              "start_ms": 49180,
+              "end_ms": 49380
+            },
+            {
+              "text": "play",
+              "start_ms": 49380,
+              "end_ms": 49740
+            },
+            {
+              "text": "the",
+              "start_ms": 49740,
+              "end_ms": 49900
+            },
+            {
+              "text": "folder",
+              "start_ms": 49900,
+              "end_ms": 50220
+            }
+          ]
+        },
+        {
+          "id": "check-3",
+          "start_ms": 50220,
+          "end_ms": 51320,
+          "text": "to check both pictures.",
+          "words": [
+            {
+              "text": "to",
+              "start_ms": 50220,
+              "end_ms": 50400
+            },
+            {
+              "text": "check",
+              "start_ms": 50400,
+              "end_ms": 50620
+            },
+            {
+              "text": "both",
+              "start_ms": 50620,
+              "end_ms": 50880
+            },
+            {
+              "text": "pictures.",
+              "start_ms": 50880,
+              "end_ms": 51320
+            }
+          ]
+        },
+        {
+          "id": "check-4",
+          "start_ms": 52360,
+          "end_ms": 53180,
+          "text": "Want a closer pass?",
+          "words": [
+            {
+              "text": "Want",
+              "start_ms": 52360,
+              "end_ms": 52480
+            },
+            {
+              "text": "a",
+              "start_ms": 52480,
+              "end_ms": 52620
+            },
+            {
+              "text": "closer",
+              "start_ms": 52620,
+              "end_ms": 52820
+            },
+            {
+              "text": "pass?",
+              "start_ms": 52820,
+              "end_ms": 53180
+            }
+          ]
+        },
+        {
+          "id": "check-5",
+          "start_ms": 53920,
+          "end_ms": 56500,
+          "text": "Change the middle y to 0.30",
+          "words": [
+            {
+              "text": "Change",
+              "start_ms": 53920,
+              "end_ms": 54160
+            },
+            {
+              "text": "the",
+              "start_ms": 54160,
+              "end_ms": 54400
+            },
+            {
+              "text": "middle",
+              "start_ms": 54400,
+              "end_ms": 54640
+            },
+            {
+              "text": "y",
+              "start_ms": 54640,
+              "end_ms": 55020
+            },
+            {
+              "text": "to",
+              "start_ms": 55020,
+              "end_ms": 55420
+            },
+            {
+              "text": "0.30",
+              "start_ms": 55420,
+              "end_ms": 56500
+            }
+          ]
+        },
+        {
+          "id": "check-6",
+          "start_ms": 56500,
+          "end_ms": 57260,
+          "text": "and fly again.",
+          "words": [
+            {
+              "text": "and",
+              "start_ms": 56500,
+              "end_ms": 56760
+            },
+            {
+              "text": "fly",
+              "start_ms": 56760,
+              "end_ms": 56980
+            },
+            {
+              "text": "again.",
+              "start_ms": 56980,
+              "end_ms": 57260
+            }
+          ]
+        }
+      ],
+      "snippets": [
+        {
+          "kind": "terminal",
+          "label": "Get the schema",
+          "code": "curl -fL https://webvideo.dev/schemas/webvideo.v1.json -o webvideo.v1.json"
+        },
+        {
+          "kind": "terminal",
+          "label": "Check the manifest",
+          "code": "npx ajv-cli validate --spec=draft7 -s webvideo.v1.json -d flight/webvideo.json"
+        },
+        {
+          "kind": "terminal",
+          "label": "Preview with Node.js 22+",
+          "code": "npx @webvideo/play ./flight"
+        },
+        {
+          "kind": "code",
+          "label": "4 · Copy lower flight manifest",
+          "language": "json",
+          "code": "{ \"at_ms\": 3000, \"x\": 0.43, \"y\": 0.30, \"scale\": 0.65 }",
+          "copy_text": "{\n  \"version\": 1,\n  \"title\": \"Over the ridge\",\n  \"viewport\": {\n    \"width\": 1280,\n    \"height\": 720\n  },\n  \"background\": \"#0b0f19\",\n  \"accent\": \"#60a5fa\",\n  \"duration_ms\": 6000,\n  \"visuals\": [\n    {\n      \"id\": \"range\",\n      \"kind\": \"svg\",\n      \"src\": \"assets/range.svg\",\n      \"start_ms\": 0,\n      \"end_ms\": 6000,\n      \"z\": 0,\n      \"enter\": {\n        \"type\": \"fade\",\n        \"duration_ms\": 400\n      }\n    },\n    {\n      \"id\": \"plane\",\n      \"kind\": \"image\",\n      \"src\": \"assets/plane.png\",\n      \"start_ms\": 0,\n      \"end_ms\": 6000,\n      \"z\": 4,\n      \"box\": {\n        \"x\": 0.05,\n        \"y\": 0.55,\n        \"width\": 0.14,\n        \"height\": 0.14\n      },\n      \"motion\": {\n        \"interpolation\": \"smooth\",\n        \"keyframes\": [\n          {\n            \"at_ms\": 0,\n            \"x\": 0.05,\n            \"y\": 0.55,\n            \"scale\": 1\n          },\n          {\n            \"at_ms\": 3000,\n            \"x\": 0.43,\n            \"y\": 0.3,\n            \"scale\": 0.65\n          },\n          {\n            \"at_ms\": 6000,\n            \"x\": 1.02,\n            \"y\": 0.55,\n            \"scale\": 0.3\n          }\n        ]\n      },\n      \"enter\": {\n        \"type\": \"slide-up\",\n        \"duration_ms\": 420\n      }\n    }\n  ]\n}"
+        }
+      ],
+      "links": [
+        {
+          "label": "Download the finished flight and schema (.zip)",
+          "url": "flight.zip"
+        },
+        {
+          "label": "JSON Schema",
+          "url": "https://webvideo.dev/schemas/webvideo.v1.json"
+        },
+        {
+          "label": "Check the bundle",
+          "url": "https://webvideo.dev/start.html#_4-check-the-bundle"
+        },
+        {
+          "label": "Quick start",
+          "url": "https://webvideo.dev/start.html"
+        }
+      ]
+    }
+  ],
+  "captions": [
+    {
+      "lang": "en",
+      "label": "English",
+      "default": true,
+      "vtt": "captions.vtt",
+      "cues": [
+        {
+          "index": 1,
+          "start_ms": 550,
+          "end_ms": 3330,
+          "text": "Can you fly this paper plane over the ridge?"
+        },
+        {
+          "index": 2,
+          "start_ms": 3510,
+          "end_ms": 6530,
+          "text": "You need two pictures and a six-second timeline."
+        },
+        {
+          "index": 3,
+          "start_ms": 8300,
+          "end_ms": 10360,
+          "text": "Put both pictures in the assets folder."
+        },
+        {
+          "index": 4,
+          "start_ms": 10700,
+          "end_ms": 12280,
+          "text": "In webvideo.json,"
+        },
+        {
+          "index": 5,
+          "start_ms": 12280,
+          "end_ms": 15340,
+          "text": "set the canvas to 1280 by 720."
+        },
+        {
+          "index": 6,
+          "start_ms": 15960,
+          "end_ms": 18340,
+          "text": "6000 milliseconds gives you 6 seconds."
+        },
+        {
+          "index": 7,
+          "start_ms": 18980,
+          "end_ms": 20580,
+          "text": "Place the mountains first."
+        },
+        {
+          "index": 8,
+          "start_ms": 20980,
+          "end_ms": 22580,
+          "text": "Give the plane a higher z value"
+        },
+        {
+          "index": 9,
+          "start_ms": 22580,
+          "end_ms": 23740,
+          "text": "to bring it forward."
+        },
+        {
+          "index": 10,
+          "start_ms": 23940,
+          "end_ms": 26280,
+          "text": "Its box sets its position and size."
+        },
+        {
+          "index": 11,
+          "start_ms": 27300,
+          "end_ms": 29720,
+          "text": "Fly straight across and you hit the mountain."
+        },
+        {
+          "index": 12,
+          "start_ms": 29980,
+          "end_ms": 31940,
+          "text": "Add a keyframe halfway across."
+        },
+        {
+          "index": 13,
+          "start_ms": 32100,
+          "end_ms": 33400,
+          "text": "At 3 seconds,"
+        },
+        {
+          "index": 14,
+          "start_ms": 33420,
+          "end_ms": 35940,
+          "text": "set y to 0.12."
+        },
+        {
+          "index": 15,
+          "start_ms": 36440,
+          "end_ms": 38480,
+          "text": "A smaller y moves the plane higher."
+        },
+        {
+          "index": 16,
+          "start_ms": 39040,
+          "end_ms": 41020,
+          "text": "Choose smooth to round the turn."
+        },
+        {
+          "index": 17,
+          "start_ms": 41640,
+          "end_ms": 43720,
+          "text": "Now watch the plane clear the ridge."
+        },
+        {
+          "index": 18,
+          "start_ms": 44000,
+          "end_ms": 46460,
+          "text": "Reduce this scale as the plane flies away."
+        },
+        {
+          "index": 19,
+          "start_ms": 47400,
+          "end_ms": 48900,
+          "text": "Validate the manifest,"
+        },
+        {
+          "index": 20,
+          "start_ms": 49180,
+          "end_ms": 50220,
+          "text": "then play the folder"
+        },
+        {
+          "index": 21,
+          "start_ms": 50220,
+          "end_ms": 51640,
+          "text": "to check both pictures."
+        },
+        {
+          "index": 22,
+          "start_ms": 52360,
+          "end_ms": 53500,
+          "text": "Want a closer pass?"
+        },
+        {
+          "index": 23,
+          "start_ms": 53920,
+          "end_ms": 56500,
+          "text": "Change the middle y to 0.30"
+        },
+        {
+          "index": 24,
+          "start_ms": 56500,
+          "end_ms": 57580,
+          "text": "and fly again."
+        }
+      ]
+    }
+  ],
+  "companion": {
+    "open": false,
+    "cues": [
+      {
+        "at_ms": 8000,
+        "open": true,
+        "tab": "code"
+      }
+    ]
+  },
+  "interactions": [
+    {
+      "id": "read-files",
+      "kind": "cta",
+      "label": "Continue",
+      "pause": "start",
+      "start_ms": 10450,
+      "end_ms": 10600,
+      "target": {
+        "box": {
+          "x": 0.62,
+          "y": 0.59,
+          "width": 0.2,
+          "height": 0.08
+        }
+      },
+      "action": {
+        "type": "resume"
+      }
+    },
+    {
+      "id": "read-box",
+      "kind": "cta",
+      "label": "Continue",
+      "pause": "start",
+      "start_ms": 26500,
+      "end_ms": 27000,
+      "target": {
+        "box": {
+          "x": 0.62,
+          "y": 0.59,
+          "width": 0.2,
+          "height": 0.08
+        }
+      },
+      "action": {
+        "type": "resume"
+      }
+    },
+    {
+      "id": "read-keyframe",
+      "kind": "cta",
+      "label": "Continue",
+      "pause": "start",
+      "start_ms": 38600,
+      "end_ms": 38800,
+      "target": {
+        "box": {
+          "x": 0.62,
+          "y": 0.59,
+          "width": 0.2,
+          "height": 0.08
+        }
+      },
+      "action": {
+        "type": "resume"
+      }
+    },
+    {
+      "id": "read-validate",
+      "kind": "cta",
+      "label": "Continue",
+      "pause": "start",
+      "start_ms": 48950,
+      "end_ms": 49100,
+      "target": {
+        "box": {
+          "x": 0.62,
+          "y": 0.59,
+          "width": 0.2,
+          "height": 0.08
+        }
+      },
+      "action": {
+        "type": "resume"
+      }
+    },
+    {
+      "id": "read-preview",
+      "kind": "cta",
+      "label": "Continue",
+      "pause": "start",
+      "start_ms": 51900,
+      "end_ms": 52200,
+      "target": {
+        "box": {
+          "x": 0.62,
+          "y": 0.59,
+          "width": 0.2,
+          "height": 0.08
+        }
+      },
+      "action": {
+        "type": "resume"
+      }
+    },
+    {
+      "id": "build",
+      "kind": "cta",
+      "label": "Build your own",
+      "start_ms": 52300,
+      "end_ms": 60000,
+      "target": {
+        "box": {
+          "x": 0.05,
+          "y": 0.635,
+          "width": 0.4,
+          "height": 0.098
+        }
+      },
+      "action": {
+        "type": "link",
+        "url": "https://webvideo.dev/start.html"
+      }
+    }
+  ],
+  "files": [
+    {
+      "path": "pictures.zip"
+    },
+    {
+      "path": "flight.zip"
+    },
+    {
+      "path": "assets/logo.svg"
+    },
+    {
+      "path": "views/lesson/theme.css"
+    },
+    {
+      "path": "views/lesson/lesson.js"
+    },
+    {
+      "path": "flight/assets/range.svg"
+    },
+    {
+      "path": "flight/assets/plane.png"
+    }
+  ]
+}

@@ -1,0 +1,80 @@
+:root {
+  --ink: #0b0f19;
+  --text: #f6f9ff;
+  --muted: #afc1da;
+  --blue: #60a5fa;
+  --gold: #ffd184;
+  --mint: #81ebd4;
+  --mono: ui-monospace, "DejaVu Sans Mono", monospace;
+}
+* { box-sizing: border-box }
+body { margin: 0; overflow: hidden; background: var(--ink); color: var(--text); font-family: system-ui, sans-serif }
+main { width: 1280px; height: 720px; position: relative; transform-origin: top left }
+header {
+  position: absolute; top: 30px; left: 54px; right: 54px;
+  display: flex; align-items: center; gap: 16px;
+  font: 700 21px/40px var(--mono); letter-spacing: 1.5px;
+}
+header div, header span { color: var(--muted); font-weight: 500 }
+header div { margin-left: auto }
+header b { color: #83bcff }
+header strong { color: var(--text) }
+h1, h2, p { margin: 0; letter-spacing: -.035em }
+h1 { font-size: 70px; line-height: 1.1 }
+em { color: var(--blue); font-style: normal }
+#opening { position: absolute; left: 54px; top: 237px }
+p { color: var(--muted); font-size: 28px; letter-spacing: -.02em }
+#opening p { margin-top: 30px }
+h2 { position: absolute; left: 54px; top: 96px; font-size: 54px; line-height: 1.15 }
+article, #result { position: absolute; top: 200px; height: 342px; border-radius: 16px; overflow: hidden }
+article { left: 54px; width: 530px; background: #111c2c; border: 2px solid #2a3a54 }
+.bar {
+  height: 62px; display: flex; align-items: center; justify-content: space-between;
+  padding: 0 24px; border-bottom: 2px solid #2a3a54; font: 600 21px var(--mono);
+  color: var(--muted);
+}
+#context, pre b { color: var(--mint); font-weight: 500 }
+pre {
+  margin: 0; padding: 0 24px; height: 276px; display: flex; align-items: center;
+  font: 500 28px/1.49 var(--mono); color: #c3dcff;
+}
+pre span { color: var(--gold) }
+pre .terminal { font-size: 25px; line-height: 1.6 }
+#hint { position: absolute; left: 54px; top: 570px }
+#result { left: 620px; width: 608px; isolation: isolate; background: #111c2c }
+#range, #result svg { position: absolute; inset: 0; width: 100%; height: 100% }
+#result svg { fill: none; stroke: var(--gold); stroke-width: 6 }
+#result path { stroke-dasharray: 9 15; stroke-linecap: round }
+#result #previous { stroke: white; opacity: .6 }
+#points { fill: var(--ink) }
+#plane { position: absolute; width: 14%; height: 14%; object-fit: contain; filter: drop-shadow(0 3px 4px #0b0f1933) }
+#plane.box { outline: 3px solid var(--gold); outline-offset: 3px }
+#ruler, #readout {
+  position: absolute; left: 620px; width: 608px; top: 575px;
+  color: var(--muted); font: 500 23px/1.2 var(--mono); text-align: center;
+}
+#ruler:not([hidden]) { display: flex; align-items: center; gap: 25px }
+#ruler i { position: relative; flex: 1; height: 3px; background: var(--blue) }
+#ruler i::before, #ruler i::after {
+  content: ""; position: absolute; top: -7px; width: 11px; height: 11px;
+  border: 3px solid var(--blue); border-radius: 50%; background: var(--blue); left: -9px;
+}
+#ruler i::after { left: auto; right: -9px; background: var(--ink) }
+main[data-step="finish"] article { height: 251px }
+main[data-step="finish"] pre { height: 189px }
+main[data-step="finish"] #hint { display: none }
+
+/* Keep the lower band clear for the player's two-line captions. */
+@media (max-width: 860px) {
+  #hint, #readout { display: none }
+  #ruler, main[data-step="files"] #hint, main[data-step="assets"] #hint {
+    display: flex; justify-content: center; left: 620px; width: 608px;
+    top: 210px; padding: 8px 18px; color: var(--text); background: #0b0f19db;
+  }
+  #ruler[hidden] { display: none }
+  main[data-step="finish"] article { height: 224px }
+  main[data-step="finish"] pre { height: 162px }
+  .bar { height: 54px }
+  pre { height: 246px; line-height: 1.32 }
+  pre .terminal { line-height: 1.4 }
+}
