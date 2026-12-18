@@ -42,6 +42,40 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
     assert.equal(result.params.t, '5.3');
   });
 
+  test('chapter controls update on cut changes and retain the original chapter numbers', async t => {
+    const run = await openPlayer(t, browser, {
+      video: manifest({
+        chapters: [chapter('A', 0, 2000), chapter('B', 2000, 4000), chapter('C', 4000, 6000)],
+        cuts: [cut([500, 1500], [4500, 5500]), { ...cut('B'), id: 'solo' }],
+      }),
+      embed: 'cut="cut"',
+    });
+    const result = await run(async ({ host, get, until }) => {
+      const prev = get('#wv-prev-btn');
+      const next = get('#wv-next-btn');
+      next.click();
+      await until(() => host.state.elapsedMs === 4500);
+      const label = get('#wv-chapter-pill').textContent;
+      host.setCut('');
+      await until(() => !host.state.cutId);
+      prev.click();
+      await until(() => host.state.elapsedMs === 2000);
+      const full = [prev.disabled, next.disabled];
+      host.setCut('solo');
+      await until(() => host.state.cutId === 'solo');
+      const solo = [prev.disabled, next.disabled];
+      host.setCut('cut');
+      await until(() => host.state.elapsedMs === 4500);
+      prev.click();
+      await until(() => host.state.elapsedMs === 500);
+      return { label, full, solo, first: [prev.disabled, next.disabled] };
+    });
+    assert.match(result.label, /^03\/03 · C/);
+    assert.deepEqual(result.full, [false, false]);
+    assert.deepEqual(result.solo, [true, true]);
+    assert.deepEqual(result.first, [true, false]);
+  });
+
   test('a cut pauses on the last included frame and resumes music at the incoming offset', async t => {
     const run = await openPlayer(t, browser, {
       video: manifest({
@@ -158,10 +192,59 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
     assert.ok(result);
   });
 
+  test('steady playback writes audio parameters only when controls or segment volume change', async t => {
+    const run = await openPlayer(t, browser, {
+      video: manifest({
+        audio: [
+          music(),
+          { id: 'voice', kind: 'speech', src: 'bed.wav', start_ms: 0, end_ms: 6000, duration_ms: 6000 },
+          { id: 'fx', kind: 'sfx', src: 'bed.wav', start_ms: 0, end_ms: 6000, duration_ms: 6000 },
+        ],
+        visuals: [subvideo({ segments: [
+          { start_ms: 0, end_ms: 1200, volume: 0.8 },
+          { start_ms: 1200, end_ms: 6000, trim_start_ms: 1200, volume: 0.4 },
+        ] })],
+      }),
+      child: manifest({ audio: [music()] }),
+    });
+    const result = await run(async ({ play, advance, get, audio }) => {
+      await play();
+      const gains = [];
+      const writes = [];
+      const param = AudioParam.prototype;
+      const target = param.setTargetAtTime;
+      param.setTargetAtTime = function(value, ...args) {
+        gains.push(value);
+        return target.call(this, value, ...args);
+      };
+      const value = Object.getOwnPropertyDescriptor(param, 'value');
+      Object.defineProperty(param, 'value', { ...value, set(next) {
+        writes.push(next);
+        value.set.call(this, next);
+      } });
+      advance(3);
+      const steady = gains.length + writes.length;
+      for (const [id, level, event] of [
+        ['#wv-volume', '0.6', 'input'], ['#wv-music-vol', '0.5', 'input'], ['#wv-rate-select', '1.5', 'change'],
+      ]) {
+        get(id).value = level;
+        get(id).dispatchEvent(new Event(event));
+        get(id).dispatchEvent(new Event(event));
+      }
+      get('#wv-mute-btn').click();
+      get('#wv-mute-btn').click();
+      advance(9);
+      return { steady, gains, writes, sources: audio.starts.length };
+    });
+    assert.deepEqual(result, {
+      steady: 0, gains: [0.6, 0.5, 0.5, 0, 0.6, 0.4], writes: [1.5, 1.5, 1.5, 1.5], sources: 4,
+    });
+  });
+
   test('rapid pause and resume never overlap gain automation on the same audio parameter', async t => {
     const run = await openPlayer(t, browser, {
       video: manifest({
-        audio: [music()],
+        audio: [music({ ducking: { gain: 0.25 } })],
         interactions: [500, 550].map(ms => button('pause-' + ms, ms, ms + 200, undefined, 'start')),
       }),
       query: 't=0.46',
@@ -299,6 +382,36 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
     });
   }
 
+  test('seeking between repeated child segments applies ducking from the current occurrence', async t => {
+    const run = await openPlayer(t, browser, {
+      video: manifest({
+        visuals: [subvideo({ cut: 'cut', segments: [
+          { start_ms: 0, end_ms: 1500 },
+          { start_ms: 1500, end_ms: 3000 },
+        ] })],
+        audio: [{ id: 'voice', kind: 'speech', src: 'bed.wav', start_ms: 0, end_ms: 1000, duration_ms: 6000 }],
+      }),
+      child: manifest({ cuts: [cut([1000, 2500])], audio: [music({ ducking: { gain: 0.25 } })] }),
+      embed: 'start="0.3"',
+    });
+    const gains = await run(async ({ host, get, play, until }) => {
+      const source = get('#wv-play-btn').ownerDocument.defaultView.AudioBufferSourceNode.prototype;
+      const connect = source.connect;
+      const levels = [];
+      source.connect = function(node, ...args) {
+        if (this.loop) levels.push(node.gain.value);
+        return connect.call(this, node, ...args);
+      };
+      await play();
+      for (const ms of [1800, 300]) {
+        host.seek(ms);
+        await until(() => host.state.elapsedMs === ms);
+      }
+      return levels;
+    });
+    assert.deepEqual(gains, [0.25, 1, 0.25]);
+  });
+
   test('4x playback restarts nested music only at actual trim changes', async t => {
     const run = await openPlayer(t, browser, {
       video: manifest({ visuals: [subvideo({ segments: [
@@ -315,5 +428,28 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
       return audio.starts.map(t => Math.round(t * 1000));
     });
     assert.deepEqual(offsets, [250, 750, 1250]);
+  });
+
+  test('seeking across interaction boundaries keeps overlapping controls mounted', async t => {
+    const run = await openPlayer(t, browser, {
+      video: manifest({ interactions: [
+        button('first', 0, 1000), button('shared', 0, 2000), button('second', 1200, 2000),
+      ] }),
+      embed: '',
+    });
+    const states = await run(async ({ host, get, until }) => {
+      const shared = get('[data-interaction-id="shared"] button');
+      const states = [];
+      for (const ms of [1000, 1200, 1150, 999, 2000]) {
+        host.seek(ms);
+        await until(() => host.state.elapsedMs === ms);
+        const ids = [...get('#wv-interactions').children].map(el => el.dataset.interactionId);
+        states.push([ids, shared.isConnected]);
+      }
+      return states;
+    });
+    assert.deepEqual(states, [
+      [['shared'], true], [['shared', 'second'], true], [['shared'], true], [['first', 'shared'], true], [[], false],
+    ]);
   });
 });

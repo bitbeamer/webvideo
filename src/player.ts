@@ -1,6 +1,7 @@
 import type {
   WebVideoCaptionCue,
   WebVideoCaptionTrack,
+  WebVideoChapter,
   WebVideoCut,
   WebVideoManifest,
 } from './contracts.js';
@@ -23,7 +24,7 @@ import {
 } from './motion.js';
 import { parseWebVtt } from './vtt.js';
 import { createWebVideoStage, type StagePauseReason, type TriggeredPausesSnapshot, type WebVideoStage } from './stage.js';
-import { prepareTimeline, type PreparedTimeline } from './timeline.js';
+import { prepareTimeline } from './timeline.js';
 import { isAllowedMessageOrigin, parseExpectedOrigin, parseHostCommand } from './bridge.js';
 import { companionCss, copyText, formatTimeMs, mountCompanionPanel, mountScrubber, type CompanionController, type CompanionTab, type ScrubberController } from './companion.js';
 import { normalizeHexColor, parsePlaybackQuery, resolveHttpUrl } from './urls.js';
@@ -557,6 +558,8 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
   const pendingVttLoads = new Set<string>();
   let activeCut: WebVideoCut | undefined;
   let activeCutIntervals: CutInterval[] = [];
+  let navigableChapters: readonly WebVideoChapter[] = [];
+  const cutChapters = new Map<string, { position: number; startMs: number }>();
   let savedReturnPauses: TriggeredPausesSnapshot | undefined;
   const triggeredCompanionCues = new Set<number>();
   let lastCompanionPlayMs: number | undefined;
@@ -575,7 +578,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
   let revisionId = 1;
   let reloadSeq = 0;
   let destroyed = false;
-  let preparedTimeline: PreparedTimeline | undefined;
+  let preparedTimeline = prepareTimeline(manifest, manifestUrl);
   let rootStage: WebVideoStage | undefined;
 
   rateSelect.value = String(playbackRate);
@@ -590,13 +593,21 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
   // Web Audio master bus (shared across root & nested kind: "webvideo" stages)
   let audioCtx: AudioContext | undefined;
   let masterGain: GainNode | undefined;
+  let masterGainTarget = muted ? 0 : volume;
+
+  function updateMasterGain(): void {
+    const target = muted ? 0 : volume;
+    if (target === masterGainTarget) return;
+    if (masterGain && audioCtx) masterGain.gain.setTargetAtTime(target, audioCtx.currentTime, 0.015);
+    masterGainTarget = target;
+  }
 
   function ensureAudioContext(): AudioContext | undefined {
     if (typeof AudioContext === 'undefined') return undefined;
     if (!audioCtx) {
       audioCtx = new AudioContext();
       masterGain = audioCtx.createGain();
-      masterGain.gain.value = muted ? 0 : volume;
+      masterGain.gain.value = masterGainTarget;
       masterGain.connect(audioCtx.destination);
     }
     if (audioCtx.state === 'suspended') {
@@ -630,7 +641,6 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
       stopAllAudio();
     }
     lastAudioMs = nowMs;
-    masterGain.gain.setTargetAtTime(muted ? 0 : volume, ctx.currentTime, 0.015);
     rootStage?.syncAudio(nowMs, activePlaying, playbackRate, forceRestart, 1, false, pauseReason);
   }
 
@@ -657,10 +667,10 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
       seek(ms, { restoreInteractionPauses: snapshot, preserveInteractionPauses: true });
     },
     onChapterSelect: ch => {
-      const idx = (manifest.chapters ?? []).findIndex(c => c.id === ch.id);
+      const idx = preparedTimeline.chaptersById.get(ch.id)?.index ?? 0;
       emitParent('webvideo:chapter', {
         chapterId: ch.id,
-        index: getChapterIndex(ch, Math.max(0, idx)),
+        index: getChapterIndex(ch, idx),
         title: ch.title,
         startMs: ch.start_ms,
       });
@@ -852,13 +862,31 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
     lastCaptionText = captionsEl.textContent ?? '';
   }
 
-  function buildLayers(precomputed?: PreparedTimeline): void {
+  function applyCut(cutId: string | undefined): void {
+    const cuts = manifest.cuts ?? [];
+    activeCut = cuts.find(c => c.id === cutId);
+    activeCutIntervals = resolveCutIntervals(preparedTimeline.chapters, activeCut);
+    cutChapters.clear();
+    navigableChapters = preparedTimeline.chapters;
+    if (activeCutIntervals.length > 0) {
+      const included: WebVideoChapter[] = [];
+      for (const ch of preparedTimeline.chapters) {
+        const startMs = firstIncludedTimeForChapter(activeCutIntervals, ch);
+        if (startMs === undefined) continue;
+        cutChapters.set(ch.id, { position: included.length, startMs });
+        included.push(ch);
+      }
+      navigableChapters = included;
+    }
+    companion.setCuts(cuts, activeCut?.id);
+  }
+
+  function buildLayers(cutId: string | undefined): void {
     const buildRev = revisionId;
     rootStage?.destroy();
     savedReturnPauses = undefined;
     resetControlCaches();
     applyAccent();
-    preparedTimeline = precomputed ?? prepareTimeline(manifest, manifestUrl);
     rootStage = createWebVideoStage({
       manifest,
       manifestUrl,
@@ -1017,9 +1045,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
 
     // Chapters & Cuts selectors in Share menu
     const cuts = manifest.cuts ?? [];
-    activeCut = query.cut ? cuts.find(c => c.id === query.cut) : undefined;
-    activeCutIntervals = resolveCutIntervals(manifest.chapters, activeCut);
-    companion.setCuts(cuts, activeCut?.id);
+    applyCut(cutId);
     shareCaptionsRow.hidden = (manifest.captions ?? []).length === 0;
     shareCutSelect.hidden = cuts.length === 0;
     shareCutSelect.innerHTML = '';
@@ -1175,22 +1201,18 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
       timeLabel.textContent = nextTimeText;
     }
 
-    const chs = manifest.chapters ?? [];
-    const navigableChapters = activeCutIntervals.length > 0
-      ? chs.filter(c => firstIncludedTimeForChapter(activeCutIntervals, c) !== undefined)
-      : chs;
     const ch = companion.getActiveChapter();
     if (ch) {
-      const chAllIdx = chs.findIndex(c => c.id === ch.id);
-      const displayIdx = getChapterIndex(ch, Math.max(0, chAllIdx));
+      const chAllIdx = preparedTimeline.chaptersById.get(ch.id)?.index ?? 0;
+      const displayIdx = getChapterIndex(ch, chAllIdx);
       const idxStr = String(displayIdx).padStart(2, '0');
-      const totalStr = String(chs.length).padStart(2, '0');
+      const totalStr = String(preparedTimeline.chapters.length).padStart(2, '0');
       const nextPillText = `${idxStr}/${totalStr} · ${ch.title} ▾`;
       if (lastChapterPillText !== nextPillText) {
         lastChapterPillText = nextPillText;
         chapterPill.textContent = nextPillText;
       }
-      const navPos = navigableChapters.findIndex(c => c.id === ch.id);
+      const navPos = activeCut ? (cutChapters.get(ch.id)?.position ?? -1) : chAllIdx;
       const nextPrevDisabled = navPos <= 0;
       const nextNextDisabled = navPos < 0 || navPos >= navigableChapters.length - 1;
       if (lastPrevDisabled !== nextPrevDisabled) {
@@ -1439,9 +1461,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
   function setMuted(nextMuted: boolean): void {
     muted = nextMuted;
     muteBtn.classList.toggle('alt', muted);
-    if (masterGain && audioCtx) {
-      masterGain.gain.setTargetAtTime(muted ? 0 : volume, audioCtx.currentTime, 0.015);
-    }
+    updateMasterGain();
     if (!playing && pauseReason === 'interaction') {
       syncAudio(elapsedMs, false);
     }
@@ -1454,45 +1474,31 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
     volumeInput.value = String(volume);
     savePrefs({ volume });
     if (volume > 0 && muted) setMuted(false);
-    else if (masterGain && audioCtx) {
-      masterGain.gain.setTargetAtTime(muted ? 0 : volume, audioCtx.currentTime, 0.015);
-    }
+    else updateMasterGain();
+  }
+
+  function chapterTargetMs(chapterId: string): number | undefined {
+    return cutChapters.get(chapterId)?.startMs
+      ?? preparedTimeline.chaptersById.get(chapterId)?.chapter.start_ms
+      ?? preparedTimeline.rawVisualsById.get(chapterId)?.start_ms;
   }
 
   function jumpToChapter(chapterId: string): void {
-    const ch = (manifest.chapters ?? []).find(c => c.id === chapterId);
-    if (ch) {
-      const targetMs = activeCutIntervals.length > 0
-        ? (firstIncludedTimeForChapter(activeCutIntervals, ch) ?? ch.start_ms)
-        : ch.start_ms;
-      seek(targetMs);
-      return;
-    }
-    const vis = manifest.visuals.find(v => v.id === chapterId);
-    if (vis) seek(vis.start_ms);
+    const targetMs = chapterTargetMs(chapterId);
+    if (targetMs !== undefined) seek(targetMs);
   }
 
   function stepChapter(dir: -1 | 1): void {
-    const allChs = manifest.chapters ?? [];
-    const chs = activeCutIntervals.length > 0
-      ? allChs.filter(c => firstIncludedTimeForChapter(activeCutIntervals, c) !== undefined)
-      : allChs;
+    const chs = navigableChapters;
     if (chs.length === 0) return;
     let idx = chs.findIndex(c => elapsedMs >= c.start_ms && elapsedMs < c.end_ms);
     if (idx < 0) idx = 0;
     const nextIdx = clamp(idx + dir, 0, chs.length - 1);
-    const targetCh = chs[nextIdx];
-    const targetMs = activeCutIntervals.length > 0
-      ? (firstIncludedTimeForChapter(activeCutIntervals, targetCh) ?? targetCh.start_ms)
-      : targetCh.start_ms;
-    seek(targetMs);
+    jumpToChapter(chs[nextIdx].id);
   }
 
   function setCut(cutId: string): void {
-    const found = (manifest.cuts ?? []).find(c => c.id === cutId);
-    activeCut = found;
-    activeCutIntervals = resolveCutIntervals(manifest.chapters, found);
-    companion.setCuts(manifest.cuts ?? [], found?.id);
+    applyCut(cutId);
     if (activeCutIntervals.length > 0) {
       const snapped = snapSourceTimeToCut(activeCutIntervals, elapsedMs);
       if (snapped.ended || snapped.timeMs !== elapsedMs) {
@@ -1549,15 +1555,9 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
     activeLang = manifest.lang ?? activeLang;
     preparedTimeline = nextPrepared;
 
-    buildLayers(nextPrepared);
+    // Preserve the live cut selection, including Full.
+    buildLayers(prevCutId);
 
-    // Restore cut (including explicit Full/undefined) and caption selections from before replacement
-    const restoredCut = prevCutId ? (manifest.cuts ?? []).find(c => c.id === prevCutId) : undefined;
-    activeCut = restoredCut;
-    activeCutIntervals = resolveCutIntervals(manifest.chapters, restoredCut);
-    companion.setCuts(manifest.cuts ?? [], restoredCut?.id);
-    shareCutSelect.value = restoredCut?.id ?? '';
-    populateShareChapters(restoredCut);
     if (prevCaptionLang && (manifest.captions ?? []).some(t => t.lang === prevCaptionLang)) {
       selectedCaptionLang = prevCaptionLang;
       ccSelect.value = prevCaptionLang;
@@ -1829,7 +1829,8 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
 
   function isChapterInCut(chapterId: string, cut: WebVideoCut | undefined): boolean {
     if (!cut) return true;
-    const ch = (manifest.chapters ?? []).find(c => c.id === chapterId);
+    if (cut === activeCut) return cutChapters.has(chapterId);
+    const ch = preparedTimeline.chaptersById.get(chapterId)?.chapter;
     if (!ch) return false;
     return firstIncludedTimeForChapter(resolveCutIntervals(manifest.chapters, cut), ch) !== undefined;
   }
@@ -1840,11 +1841,14 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
   }
 
   function populateShareChapters(cut: WebVideoCut | undefined): void {
-    const allChapters = manifest.chapters ?? [];
-    const cutIntervals = cut ? resolveCutIntervals(allChapters, cut) : [];
-    const allowed = cut
-      ? allChapters.filter(ch => firstIncludedTimeForChapter(cutIntervals, ch) !== undefined)
-      : allChapters;
+    let allowed = navigableChapters;
+    if (cut !== activeCut) {
+      const allChapters = manifest.chapters ?? [];
+      const cutIntervals = resolveCutIntervals(allChapters, cut);
+      allowed = cut
+        ? allChapters.filter(ch => firstIncludedTimeForChapter(cutIntervals, ch) !== undefined)
+        : allChapters;
+    }
     const prev = shareChapterSelect.value;
     shareChapterSelect.hidden = allowed.length === 0;
     shareChapterSelect.innerHTML = '';
@@ -1854,10 +1858,10 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
     startOpt.textContent = 'Beginning';
     shareChapterSelect.appendChild(startOpt);
     for (const ch of allowed) {
-      const allIdx = allChapters.indexOf(ch);
+      const allIdx = preparedTimeline.chaptersById.get(ch.id)?.index ?? 0;
       const opt = document.createElement('option');
       opt.value = ch.id;
-      opt.textContent = `${getChapterIndex(ch, Math.max(0, allIdx))}. ${ch.title}`;
+      opt.textContent = `${getChapterIndex(ch, allIdx)}. ${ch.title}`;
       shareChapterSelect.appendChild(opt);
     }
     shareChapterSelect.value = allowed.some(ch => ch.id === prev) ? prev : '';
@@ -2068,21 +2072,10 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
   }, { signal: listenerSignal });
 
   // Initialize layers, apply initial deep link (?chapter= / ?t=), and render
-  buildLayers();
+  buildLayers(query.cut);
   resizeStage();
 
-  let startMs = 0;
-  if (query.chapter) {
-    const ch = (manifest.chapters ?? []).find(c => c.id === query.chapter);
-    if (ch) {
-      startMs = activeCutIntervals.length > 0
-        ? (firstIncludedTimeForChapter(activeCutIntervals, ch) ?? ch.start_ms)
-        : ch.start_ms;
-    } else {
-      const vis = manifest.visuals.find(v => v.id === query.chapter);
-      if (vis) startMs = vis.start_ms;
-    }
-  }
+  let startMs = query.chapter ? (chapterTargetMs(query.chapter) ?? 0) : 0;
   if (query.startSec !== undefined) {
     const tMs = query.startSec * 1000;
     // If ?t= falls in the same whole second as the selected chapter start, don't start before chapter start
@@ -2112,10 +2105,10 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
   });
   const initialChapter = companion.getActiveChapter();
   if (initialChapter) {
-    const initChIdx = (manifest.chapters ?? []).findIndex(c => c.id === initialChapter.id);
+    const initChIdx = preparedTimeline.chaptersById.get(initialChapter.id)?.index ?? 0;
     emitParent('webvideo:chapter', {
       chapterId: initialChapter.id,
-      index: getChapterIndex(initialChapter, Math.max(0, initChIdx)),
+      index: getChapterIndex(initialChapter, initChIdx),
       title: initialChapter.title,
       startMs: initialChapter.start_ms,
     });

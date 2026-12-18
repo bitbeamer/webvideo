@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { chapter } from './helpers/fixtures.mjs';
 import { sampleLaserPosition } from '../dist/effects.js';
 import { parseWebVtt } from '../dist/vtt.js';
 import {
@@ -16,6 +17,7 @@ import {
   findTriggeredInteractionPause,
   isAudibleSpeechClip,
   mapChildTimeToParent,
+  projectChapterSlicesForCut,
   projectChildSpeechWindows,
   resolveCutIntervals,
   snapSourceTimeToCut,
@@ -364,6 +366,34 @@ test('cut projection, gap seeking and chapter jumps agree on included source tim
   assert.deepEqual(snapSourceTimeToCut(intervals, 95000), { timeMs: 89999, ended: true });
   assert.equal(firstIncludedTimeForChapter(intervals, { start_ms: 0, end_ms: 15250 }), 5250);
   assert.equal(firstIncludedTimeForChapter(intervals, { start_ms: 20000, end_ms: 40000 }), undefined);
+  assert.equal(firstIncludedTimeForChapter(intervals, { start_ms: 15250, end_ms: 60000 }), undefined);
+  assert.equal(firstIncludedTimeForChapter(intervals, { start_ms: 15250, end_ms: 60001 }), 60000);
+  assert.equal(firstIncludedTimeForChapter(intervals, { start_ms: 90000, end_ms: 100000 }), undefined);
+});
+
+test('cut slices preserve authored order and split overlapping windows at every included boundary', () => {
+  const intervals = [{ startMs: 1000, endMs: 2000 }, { startMs: 3000, endMs: 4000 }, { startMs: 4000, endMs: 5000 }];
+  const chapters = [
+    chapter('later', 3500, 4200),
+    chapter('across', 1500, 3800),
+    chapter('gap', 2000, 3000),
+  ];
+  const slices = projectChapterSlicesForCut(chapters, intervals);
+  assert.deepEqual(slices.map(s => [s.chapter.id, s.startMs, s.endMs, s.sourceStartMs]), [
+    ['across', 500, 1000, 1500],
+    ['later', 1500, 2000, 3500],
+    ['across', 1000, 1800, 3000],
+    ['later', 2000, 2200, 4000],
+  ]);
+  const layer = { start_ms: 0, end_ms: 3000 };
+  const speech = projectChildSpeechWindows(layer, [], 5000, intervals, chapters);
+  assert.deepEqual(speech, slices.map(s => ({ start_ms: s.startMs, end_ms: s.endMs })));
+  assert.deepEqual(projectParentSpeechToChild(layer, speech, 5000, intervals), [
+    { start_ms: 1500, end_ms: 2000 },
+    { start_ms: 3500, end_ms: 4000 },
+    { start_ms: 3000, end_ms: 3800 },
+    { start_ms: 4000, end_ms: 4200 },
+  ]);
 });
 
 test('parent speech ducks only the matching occurrence of a child segment', () => {

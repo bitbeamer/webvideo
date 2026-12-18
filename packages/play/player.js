@@ -1131,6 +1131,24 @@ function mapChildTimeToParent(layer, childTimeMs, cutIntervals, referenceParentM
 		if (hit !== void 0) return hit;
 	}
 }
+function mapSpeechWindows(windows, durationMs, intervals, direction) {
+	if (!windows.length) return [];
+	if (intervals?.length) return projectAcrossCut(windows, intervals, direction, (_, start_ms, end_ms) => ({
+		start_ms,
+		end_ms
+	}));
+	const cap = durationMs > 0 ? durationMs : Number.POSITIVE_INFINITY;
+	const clipped = [];
+	for (const win of windows) {
+		const lo = Math.max(0, win.start_ms);
+		const hi = Math.min(cap, win.end_ms);
+		if (hi > lo) clipped.push({
+			start_ms: lo,
+			end_ms: hi
+		});
+	}
+	return clipped;
+}
 function isAudibleSpeechClip(clip) {
 	if (clip.kind === "music" || clip.kind === "sfx") return false;
 	if (clip.end_ms <= clip.start_ms) return false;
@@ -1150,33 +1168,7 @@ function projectChildSpeechWindows(layer, childAudio, childDurationMs, cutInterv
 		});
 	}
 	for (const win of childExtraSpeechWindows ?? []) if (win.end_ms > win.start_ms) rawSpeech.push(win);
-	if (rawSpeech.length === 0) return [];
-	const localSpeech = [];
-	if (cutIntervals && cutIntervals.length > 0) {
-		let cursor = 0;
-		for (const seg of cutIntervals) {
-			const span = Math.max(0, seg.endMs - seg.startMs);
-			for (const s of rawSpeech) {
-				const lo = Math.max(s.start_ms, seg.startMs);
-				const hi = Math.min(s.end_ms, seg.endMs);
-				if (hi > lo) localSpeech.push({
-					start_ms: cursor + (lo - seg.startMs),
-					end_ms: cursor + (hi - seg.startMs)
-				});
-			}
-			cursor += span;
-		}
-	} else {
-		const cap = childDurationMs > 0 ? childDurationMs : Number.POSITIVE_INFINITY;
-		for (const s of rawSpeech) {
-			const lo = Math.max(0, s.start_ms);
-			const hi = Math.min(cap, s.end_ms);
-			if (hi > lo) localSpeech.push({
-				start_ms: lo,
-				end_ms: hi
-			});
-		}
-	}
+	const localSpeech = mapSpeechWindows(rawSpeech, childDurationMs, cutIntervals, "toCut");
 	if (localSpeech.length === 0) return [];
 	const segments = layer.segments && layer.segments.length > 0 ? layer.segments : [{
 		start_ms: layer.start_ms,
@@ -1241,35 +1233,7 @@ function projectParentSpeechToChild(layer, parentSpeechWindows, childDurationMs,
 			});
 		}
 	}
-	if (localWindows.length === 0) return [];
-	const childWindows = [];
-	if (cutIntervals && cutIntervals.length > 0) {
-		let cursor = 0;
-		for (const ci of cutIntervals) {
-			const span = Math.max(0, ci.endMs - ci.startMs);
-			const segEndCursor = cursor + span;
-			for (const lw of localWindows) {
-				const lo = Math.max(lw.start_ms, cursor);
-				const hi = Math.min(lw.end_ms, segEndCursor);
-				if (hi > lo) childWindows.push({
-					start_ms: ci.startMs + (lo - cursor),
-					end_ms: ci.startMs + (hi - cursor)
-				});
-			}
-			cursor = segEndCursor;
-		}
-	} else {
-		const cap = childDurationMs > 0 ? childDurationMs : Number.POSITIVE_INFINITY;
-		for (const lw of localWindows) {
-			const lo = Math.max(0, lw.start_ms);
-			const hi = Math.min(cap, lw.end_ms);
-			if (hi > lo) childWindows.push({
-				start_ms: lo,
-				end_ms: hi
-			});
-		}
-	}
-	return childWindows;
+	return mapSpeechWindows(localWindows, childDurationMs, cutIntervals, "toSource");
 }
 function evaluateMusicClipGainWithWindows(clip, sortedGain, speechWindows, elapsedMs, totalDurationMs, extraSpeechWindows) {
 	const { startMs, endMs } = resolveAudioClipBounds(clip, totalDurationMs);
@@ -1377,9 +1341,43 @@ function snapSourceTimeToCut(intervals, sourceMs) {
 		ended: true
 	};
 }
+function firstIntervalEndingAfter(intervals, ms) {
+	return findLastAtOrBefore(intervals, ms, (seg) => seg.endMs) + 1;
+}
+function projectAcrossCut(items, intervals, direction, project) {
+	if (!items.length) return [];
+	let cursor = 0;
+	const slices = intervals.map(({ startMs, endMs }) => {
+		const cutStartMs = cursor;
+		cursor += endMs - startMs;
+		return direction === "toCut" ? {
+			startMs,
+			endMs,
+			outputStartMs: cutStartMs,
+			results: []
+		} : {
+			startMs: cutStartMs,
+			endMs: cursor,
+			outputStartMs: startMs,
+			results: []
+		};
+	});
+	for (const item of items) {
+		const first = firstIntervalEndingAfter(slices, item.start_ms);
+		for (let i = first; i < slices.length && slices[i].startMs < item.end_ms; i++) {
+			const slice = slices[i];
+			const lo = Math.max(item.start_ms, slice.startMs);
+			const hi = Math.min(item.end_ms, slice.endMs);
+			if (hi <= lo) continue;
+			slice.results.push(project(item, slice.outputStartMs + (lo - slice.startMs), slice.outputStartMs + (hi - slice.startMs), lo));
+		}
+	}
+	return slices.flatMap((slice) => slice.results);
+}
 function firstIncludedTimeForChapter(intervals, chapter) {
 	if (intervals.length === 0) return chapter.start_ms;
-	for (const seg of intervals) if (seg.endMs > chapter.start_ms && seg.startMs < chapter.end_ms) return Math.max(seg.startMs, chapter.start_ms);
+	const seg = intervals[firstIntervalEndingAfter(intervals, chapter.start_ms)];
+	return seg && seg.startMs < chapter.end_ms ? Math.max(seg.startMs, chapter.start_ms) : void 0;
 }
 function projectChapterSlicesForCut(chapters, intervals) {
 	if (intervals.length === 0) return chapters.map((chapter) => ({
@@ -1388,23 +1386,12 @@ function projectChapterSlicesForCut(chapters, intervals) {
 		endMs: chapter.end_ms,
 		sourceStartMs: chapter.start_ms
 	}));
-	const slices = [];
-	let cursor = 0;
-	for (const seg of intervals) {
-		const span = Math.max(0, seg.endMs - seg.startMs);
-		for (const ch of chapters) {
-			const lo = Math.max(ch.start_ms, seg.startMs);
-			const hi = Math.min(ch.end_ms, seg.endMs);
-			if (hi > lo) slices.push({
-				chapter: ch,
-				startMs: cursor + (lo - seg.startMs),
-				endMs: cursor + (hi - seg.startMs),
-				sourceStartMs: lo
-			});
-		}
-		cursor += span;
-	}
-	return slices;
+	return projectAcrossCut(chapters, intervals, "toCut", (chapter, startMs, endMs, sourceStartMs) => ({
+		chapter,
+		startMs,
+		endMs,
+		sourceStartMs
+	}));
 }
 function computeLayerStackOrder(visuals) {
 	const byId = /* @__PURE__ */ new Map();
@@ -2903,6 +2890,25 @@ function createLayerDomCache(zIndex, effectZ) {
 }
 const MUSIC_RESUME_CROSSFADE_SEC = .15;
 const CROSSFADE_SAMPLES = 32;
+function syncClipParameters(ctx, active, rate, gain) {
+	if (active.playbackRate !== rate) {
+		active.source.playbackRate.value = rate;
+		active.playbackRate = rate;
+	}
+	if (active.fadeIn && !active.pausedContinue) {
+		if (ctx.currentTime < active.fadeIn.untilSec) return;
+		active.fadeIn = void 0;
+	}
+	if (active.targetGain === gain) return;
+	const at = Math.max(ctx.currentTime, active.fadeIn?.untilSec ?? 0);
+	active.gain.gain.setTargetAtTime(gain, at, active.prepared.isMusic ? .03 : .015);
+	active.targetGain = gain;
+}
+function syncChildGain(ctx, sub, gain) {
+	if (sub.targetGain === gain) return;
+	sub.gainNode?.gain.setTargetAtTime(gain, ctx.currentTime, .015);
+	sub.targetGain = gain;
+}
 function buildEqualPowerFadeOut(fromGain) {
 	const curve = new Float32Array(CROSSFADE_SAMPLES);
 	for (let i = 0; i < CROSSFADE_SAMPLES; i++) {
@@ -2936,9 +2942,14 @@ function createWebVideoStage(options) {
 	const { manifest, manifestUrl, stageEl, ancestorUrls, depth, playMusic, host } = options;
 	const maxDepth = options.maxDepth ?? 2;
 	let allowReveal = options.allowReveal ?? depth === 0;
-	let surfaceInteractions = [];
+	const surfaceInteractions = [];
+	const activeInteractions = [];
+	let activeFromMs = 0;
+	let activeUntilMs = 0;
 	const rebuildSurfaceInteractions = () => {
-		surfaceInteractions = [];
+		activeFromMs = activeUntilMs = 0;
+		activeInteractions.length = 0;
+		surfaceInteractions.length = 0;
 		for (const inter of manifest.interactions ?? []) {
 			const filtered = filterInteractionForSurface(inter, allowReveal);
 			if (filtered) surfaceInteractions.push(filtered);
@@ -2990,11 +3001,13 @@ function createWebVideoStage(options) {
 	const htmlPool = [];
 	const mediaLayers = /* @__PURE__ */ new Map();
 	const subVideos = /* @__PURE__ */ new Map();
+	let projectedSpeech;
+	let mixedSpeech;
 	const imageCache = /* @__PURE__ */ new Map();
 	const visualsById = timeline.rawVisualsById;
 	const visualsWithEffects = timeline.visualsWithEffects;
 	const triggeredPauses = /* @__PURE__ */ new Set();
-	const renderedInteractionIds = /* @__PURE__ */ new Set();
+	const renderedInteractions = /* @__PURE__ */ new Map();
 	const audioBufferCache = /* @__PURE__ */ new Map();
 	const failedAudioUrls = /* @__PURE__ */ new Set();
 	const rawAudioCache = /* @__PURE__ */ new Map();
@@ -3145,7 +3158,7 @@ function createWebVideoStage(options) {
 						if (!ctx || !parentDest) return void 0;
 						if (!sub.gainNode) {
 							sub.gainNode = ctx.createGain();
-							sub.gainNode.gain.value = v.muted ? 0 : clamp(v.volume ?? 1, 0, 2);
+							sub.gainNode.gain.value = sub.targetGain;
 							sub.gainNode.connect(parentDest);
 						}
 						return sub.gainNode;
@@ -3201,12 +3214,12 @@ function createWebVideoStage(options) {
 						if (parentMs !== void 0) host.onNavigate?.(parentMs);
 					},
 					onShortcutKey: host.onShortcutKey,
-					onSubStageLoaded: host.onSubStageLoaded
+					onSubStageLoaded: () => onSubStageLoaded(sub)
 				}
 			});
 			sub.stage = childStage;
 			childStage.preloadAudio();
-			host.onSubStageLoaded?.();
+			onSubStageLoaded(sub);
 		} catch (err) {
 			sub.error = err instanceof Error ? err.message : String(err);
 		}
@@ -3332,6 +3345,7 @@ function createWebVideoStage(options) {
 				wrapper,
 				inner,
 				subStageEl,
+				targetGain: v.muted ? 0 : clamp(v.volume ?? 1, 0, 2),
 				effectCanvas,
 				dom: createLayerDomCache(vStack.wrapperZ, vStack.effectZ),
 				effectCanvasDirty: false,
@@ -3829,45 +3843,37 @@ function createWebVideoStage(options) {
 		if (resolved === allowReveal) return;
 		allowReveal = resolved;
 		rebuildSurfaceInteractions();
-		renderedInteractionIds.clear();
+		renderedInteractions.clear();
 		interactionsHost.innerHTML = "";
 		syncInteractions(lastRenderedNowMs, false);
 	}
 	function syncInteractions(nowMs, playing) {
-		const interactions = surfaceInteractions;
-		if (interactions.length === 0) {
-			if (renderedInteractionIds.size > 0) {
-				renderedInteractionIds.clear();
-				interactionsHost.innerHTML = "";
+		lastInteractionPlayMs = playing ? nowMs : void 0;
+		includeInteractionStartNext = false;
+		if (nowMs >= activeFromMs && nowMs < activeUntilMs) return;
+		for (const inter of activeInteractions) {
+			if (nowMs >= inter.start_ms && nowMs < inter.end_ms) continue;
+			renderedInteractions.get(inter.id)?.remove();
+			renderedInteractions.delete(inter.id);
+		}
+		activeInteractions.length = 0;
+		activeFromMs = 0;
+		activeUntilMs = Infinity;
+		for (const inter of surfaceInteractions) if (nowMs < inter.start_ms) activeUntilMs = Math.min(activeUntilMs, inter.start_ms);
+		else if (nowMs >= inter.end_ms) activeFromMs = Math.max(activeFromMs, inter.end_ms);
+		else {
+			activeFromMs = Math.max(activeFromMs, inter.start_ms);
+			activeUntilMs = Math.min(activeUntilMs, inter.end_ms);
+			activeInteractions.push(inter);
+		}
+		for (let i = 0; i < activeInteractions.length; i++) {
+			const inter = activeInteractions[i];
+			let wrap = renderedInteractions.get(inter.id);
+			if (!wrap) {
+				wrap = createInteractionElement(inter);
+				renderedInteractions.set(inter.id, wrap);
+				interactionsHost.insertBefore(wrap, interactionsHost.children.item(i));
 			}
-			lastInteractionPlayMs = playing ? nowMs : void 0;
-			includeInteractionStartNext = false;
-			return;
-		}
-		if (!playing) {
-			lastInteractionPlayMs = void 0;
-			includeInteractionStartNext = false;
-		} else {
-			lastInteractionPlayMs = nowMs;
-			includeInteractionStartNext = false;
-		}
-		const activeNow = interactions.filter((i) => nowMs >= i.start_ms && nowMs < i.end_ms);
-		const activeSet = new Set(activeNow.map((i) => i.id));
-		let changed = activeSet.size !== renderedInteractionIds.size;
-		if (!changed) {
-			for (const id of activeSet) if (!renderedInteractionIds.has(id)) {
-				changed = true;
-				break;
-			}
-		}
-		if (!changed) return;
-		renderedInteractionIds.clear();
-		interactionsHost.innerHTML = "";
-		for (const inter of activeNow) {
-			renderedInteractionIds.add(inter.id);
-			const wrap = document.createElement("div");
-			wrap.className = "wv-inter-item";
-			wrap.dataset.interactionId = inter.id;
 			let box = inter.target?.box ?? {
 				x: .5,
 				y: .5,
@@ -3890,62 +3896,67 @@ function createWebVideoStage(options) {
 			const cy = (box.y + box.height / 2) * 100;
 			wrap.style.left = `${cx}%`;
 			wrap.style.top = `${cy}%`;
-			const runAction = (action, choice) => {
-				host.onInteractionAction?.(inter, action, choice);
-			};
-			if (inter.kind === "cta") {
-				const btn = document.createElement("button");
-				btn.type = "button";
-				btn.className = "wv-inter-cta";
-				btn.textContent = inter.label || "Continue";
-				btn.addEventListener("click", (e) => {
-					e.stopPropagation();
-					runAction(inter.action);
-				});
-				wrap.appendChild(btn);
-			} else if (inter.kind === "hotspot") {
-				const btn = document.createElement("button");
-				btn.type = "button";
-				btn.className = "wv-inter-hotspot";
-				btn.setAttribute("aria-label", inter.label || "Interactive hotspot");
-				if (inter.label) {
-					const lbl = document.createElement("span");
-					lbl.textContent = inter.label;
-					btn.appendChild(lbl);
-				}
-				btn.addEventListener("click", (e) => {
-					e.stopPropagation();
-					runAction(inter.action);
-				});
-				wrap.appendChild(btn);
-			} else if (inter.kind === "choice") {
-				const card = document.createElement("div");
-				card.className = "wv-inter-choice";
-				if (inter.label) {
-					const h = document.createElement("p");
-					h.className = "wv-inter-choice-title";
-					h.textContent = inter.label;
-					card.appendChild(h);
-				}
-				const list = document.createElement("div");
-				list.className = "wv-inter-choice-list";
-				for (const ch of inter.choices ?? []) {
-					const btn = document.createElement("button");
-					btn.type = "button";
-					btn.className = "wv-inter-choice-btn";
-					if (ch.id) btn.dataset.choiceId = ch.id;
-					btn.textContent = ch.label;
-					btn.addEventListener("click", (e) => {
-						e.stopPropagation();
-						runAction(ch.action, ch);
-					});
-					list.appendChild(btn);
-				}
-				card.appendChild(list);
-				wrap.appendChild(card);
-			}
-			interactionsHost.appendChild(wrap);
 		}
+	}
+	function createInteractionElement(inter) {
+		const wrap = document.createElement("div");
+		wrap.className = "wv-inter-item";
+		wrap.dataset.interactionId = inter.id;
+		const runAction = (action, choice) => {
+			host.onInteractionAction?.(inter, action, choice);
+		};
+		if (inter.kind === "cta") {
+			const btn = document.createElement("button");
+			btn.type = "button";
+			btn.className = "wv-inter-cta";
+			btn.textContent = inter.label || "Continue";
+			btn.addEventListener("click", (e) => {
+				e.stopPropagation();
+				runAction(inter.action);
+			});
+			wrap.appendChild(btn);
+		} else if (inter.kind === "hotspot") {
+			const btn = document.createElement("button");
+			btn.type = "button";
+			btn.className = "wv-inter-hotspot";
+			btn.setAttribute("aria-label", inter.label || "Interactive hotspot");
+			if (inter.label) {
+				const lbl = document.createElement("span");
+				lbl.textContent = inter.label;
+				btn.appendChild(lbl);
+			}
+			btn.addEventListener("click", (e) => {
+				e.stopPropagation();
+				runAction(inter.action);
+			});
+			wrap.appendChild(btn);
+		} else if (inter.kind === "choice") {
+			const card = document.createElement("div");
+			card.className = "wv-inter-choice";
+			if (inter.label) {
+				const h = document.createElement("p");
+				h.className = "wv-inter-choice-title";
+				h.textContent = inter.label;
+				card.appendChild(h);
+			}
+			const list = document.createElement("div");
+			list.className = "wv-inter-choice-list";
+			for (const ch of inter.choices ?? []) {
+				const btn = document.createElement("button");
+				btn.type = "button";
+				btn.className = "wv-inter-choice-btn";
+				if (ch.id) btn.dataset.choiceId = ch.id;
+				btn.textContent = ch.label;
+				btn.addEventListener("click", (e) => {
+					e.stopPropagation();
+					runAction(ch.action, ch);
+				});
+				list.appendChild(btn);
+			}
+			card.appendChild(list);
+			wrap.appendChild(card);
+		}
+		return wrap;
 	}
 	function resize(widthPx, heightPx) {
 		const nextW = Math.max(1, Math.round(widthPx));
@@ -4358,15 +4369,63 @@ function createWebVideoStage(options) {
 		for (const sub of subVideos.values()) if (sub.stage?.hasAudibleMusic()) return true;
 		return false;
 	}
+	function onSubStageLoaded(sub) {
+		sub.childSpeech = void 0;
+		projectedSpeech = void 0;
+		mixedSpeech = void 0;
+		for (const sibling of subVideos.values()) sibling.parentSpeech = void 0;
+		host.onSubStageLoaded?.();
+	}
+	function getChildSpeech(sub) {
+		if (sub.childSpeech) return sub.childSpeech;
+		const child = sub.stage;
+		if (!child) return [];
+		sub.childSpeech = projectChildSpeechWindows(sub.visual, child.manifest.audio, child.manifest.duration_ms, sub.cutIntervals, child.getProjectedSpeechWindows());
+		return sub.childSpeech;
+	}
 	function getProjectedSpeechWindows() {
-		const out = [];
-		for (const sub of subVideos.values()) {
-			if (!sub.stage) continue;
-			const nested = sub.stage.getProjectedSpeechWindows();
-			const projected = projectChildSpeechWindows(sub.visual, sub.stage.manifest.audio, sub.stage.manifest.duration_ms, sub.cutIntervals, nested);
-			for (const w of projected) out.push(w);
+		if (projectedSpeech) return projectedSpeech;
+		const windows = [];
+		for (const sub of subVideos.values()) for (const w of getChildSpeech(sub)) windows.push(w);
+		projectedSpeech = windows;
+		return windows;
+	}
+	function getMusicSpeech(external) {
+		const children = getProjectedSpeechWindows();
+		if (!external?.length) return children;
+		if (!children.length) return external;
+		if (mixedSpeech?.external !== external) mixedSpeech = {
+			external,
+			windows: children.concat(external)
+		};
+		return mixedSpeech.windows;
+	}
+	function getParentSpeech(sub, nowMs, external) {
+		const child = sub.stage;
+		if (!child?.hasAudibleMusic()) return void 0;
+		const cached = sub.parentSpeech;
+		if (cached && cached.external === external && nowMs >= cached.startMs && nowMs < cached.endMs) return cached.windows;
+		const speech = external?.length ? timeline.speechWindows.concat(external) : [...timeline.speechWindows];
+		for (const sibling of subVideos.values()) {
+			if (sibling === sub) continue;
+			for (const w of getChildSpeech(sibling)) speech.push(w);
 		}
-		return out;
+		let startMs = sub.visual.start_ms;
+		let endMs = sub.visual.end_ms;
+		for (const seg of sub.prepared.segments ?? []) {
+			if (seg.start_ms <= nowMs) startMs = Math.max(startMs, seg.start_ms);
+			else endMs = Math.min(endMs, seg.start_ms);
+			if (seg.end_ms <= nowMs) startMs = Math.max(startMs, seg.end_ms);
+			else endMs = Math.min(endMs, seg.end_ms);
+		}
+		const windows = projectParentSpeechToChild(sub.visual, speech, child.manifest.duration_ms, sub.cutIntervals, nowMs);
+		sub.parentSpeech = {
+			external,
+			startMs,
+			endMs,
+			windows
+		};
+		return windows;
 	}
 	function startAudioClipNode(ctx, dest, pc, buf, offsetSec, initialGain, playbackRate, nowMs, pausedContinue) {
 		const src = ctx.createBufferSource();
@@ -4398,6 +4457,8 @@ function createWebVideoStage(options) {
 			prepared: pc,
 			source: src,
 			gain,
+			targetGain: initialGain,
+			playbackRate,
 			panner,
 			pausedContinue
 		};
@@ -4457,9 +4518,7 @@ function createWebVideoStage(options) {
 				const existing = activeAudioSources.get(pc.clip.id);
 				if (existing) {
 					existing.pausedContinue = true;
-					existing.source.playbackRate.value = 1;
-					const pauseAt = Math.max(ctx.currentTime, existing.fadeIn?.untilSec ?? 0);
-					existing.gain.gain.setTargetAtTime(pauseGain, pauseAt, .03);
+					syncClipParameters(ctx, existing, 1, pauseGain);
 				} else if (!endedDuringPauseIds.has(pc.clip.id)) {
 					const buf = audioBufferCache.get(withCacheBust(pc.url));
 					if (!buf) continue;
@@ -4478,7 +4537,7 @@ function createWebVideoStage(options) {
 				const subClock = evaluatePreparedSubVideoClock(sub.prepared, nowMs, false, 1, sub.stage.manifest.duration_ms, sub.cutIntervals);
 				const childMuted = mutedOverride || subClock.muted;
 				const childVol = childMuted ? 0 : clamp(subClock.volume * effectiveScale, 0, 2);
-				if (sub.gainNode) sub.gainNode.gain.setTargetAtTime(childVol, ctx.currentTime, .015);
+				syncChildGain(ctx, sub, childVol);
 				const discontinuity = advanceChildAudioClock(sub, nowMs, subClock, 1);
 				if (subClock.active && !childMuted && childVol > 0) {
 					if (discontinuity) sub.stage.stopAllAudio();
@@ -4492,8 +4551,7 @@ function createWebVideoStage(options) {
 		const dest = host.getDestinationNode();
 		if (!ctx || !dest) return;
 		if (forceRestart) stopNonContinuingAudio();
-		const childSpeech = timeline.hasMusic && playMusic ? getProjectedSpeechWindows() : [];
-		const extraSpeech = externalSpeechWindows && externalSpeechWindows.length > 0 ? [...childSpeech, ...externalSpeechWindows] : childSpeech;
+		const extraSpeech = timeline.hasMusic && playMusic ? getMusicSpeech(externalSpeechWindows) : void 0;
 		const musicBusGain = audioState.musicMuted ? 0 : audioState.musicVolume;
 		for (const pc of timeline.audioClips) {
 			const clip = pc.clip;
@@ -4545,6 +4603,7 @@ function createWebVideoStage(options) {
 						nextEntry.gain.gain.setValueAtTime(0, fadeStart);
 						nextEntry.gain.gain.linearRampToValueAtTime(targetClipGain, fadeStart + MUSIC_RESUME_CROSSFADE_SEC);
 					}
+					nextEntry.targetGain = targetClipGain;
 					nextEntry.fadeIn = {
 						untilSec: Math.max(fadeStart, ctx.currentTime) + MUSIC_RESUME_CROSSFADE_SEC,
 						targetGain: targetClipGain
@@ -4558,22 +4617,9 @@ function createWebVideoStage(options) {
 				const offsetSec = computeAudioClipBufferOffsetSec(clip, nowMs, buf.duration, manifest.duration_ms);
 				if (offsetSec === void 0) continue;
 				startAudioClipNode(ctx, dest, pc, buf, offsetSec, targetClipGain, playbackRate, nowMs, false);
-			} else {
-				existing.source.playbackRate.value = playbackRate;
-				if (existing.fadeIn) {
-					if (ctx.currentTime < existing.fadeIn.untilSec) continue;
-					existing.fadeIn = void 0;
-				}
-				existing.gain.gain.setTargetAtTime(targetClipGain, ctx.currentTime, pc.isMusic ? .03 : .015);
-			}
+			} else syncClipParameters(ctx, existing, playbackRate, targetClipGain);
 		}
-		const subProjectedSpeech = /* @__PURE__ */ new Map();
-		for (const [subId, sub] of subVideos.entries()) {
-			if (!sub.stage) continue;
-			const nested = sub.stage.getProjectedSpeechWindows();
-			subProjectedSpeech.set(subId, projectChildSpeechWindows(sub.visual, sub.stage.manifest.audio, sub.stage.manifest.duration_ms, sub.cutIntervals, nested));
-		}
-		for (const [subId, sub] of subVideos.entries()) {
+		for (const sub of subVideos.values()) {
 			if (!sub.stage) continue;
 			const v = sub.visual;
 			if (!(nowMs >= v.start_ms && nowMs < v.end_ms)) {
@@ -4584,17 +4630,10 @@ function createWebVideoStage(options) {
 			}
 			const subClock = evaluatePreparedSubVideoClock(sub.prepared, nowMs, playing, playbackRate, sub.stage.manifest.duration_ms, sub.cutIntervals);
 			const childMuted = mutedOverride || subClock.muted;
-			const childVol = childMuted ? 0 : clamp(subClock.volume * effectiveScale, 0, 2);
-			if (sub.gainNode) sub.gainNode.gain.setTargetAtTime(childVol, ctx.currentTime, .015);
+			syncChildGain(ctx, sub, childMuted ? 0 : clamp(subClock.volume * effectiveScale, 0, 2));
 			const childPlaying = subClock.playing && subClock.active;
 			const childDiscontinuity = advanceChildAudioClock(sub, nowMs, subClock, playbackRate);
-			let projectedParentSpeech;
-			if (sub.stage.hasAudibleMusic()) {
-				const allExternalSpeech = [...timeline.speechWindows, ...externalSpeechWindows ?? []];
-				for (const [otherId, wins] of subProjectedSpeech.entries()) if (otherId !== subId) for (const w of wins) allExternalSpeech.push(w);
-				if (allExternalSpeech.length > 0) projectedParentSpeech = projectParentSpeechToChild(v, allExternalSpeech, sub.stage.manifest.duration_ms, sub.cutIntervals, nowMs);
-			}
-			sub.stage.syncAudio(subClock.timeMs, childPlaying, subClock.rate, forceRestart || childDiscontinuity, 1, childMuted, pauseReason, projectedParentSpeech);
+			sub.stage.syncAudio(subClock.timeMs, childPlaying, subClock.rate, forceRestart || childDiscontinuity, 1, childMuted, pauseReason, childPlaying ? getParentSpeech(sub, nowMs, externalSpeechWindows) : void 0);
 		}
 	}
 	function handleWindowMessage(event) {
@@ -4713,8 +4752,11 @@ function createWebVideoStage(options) {
 			sub.effectCanvas.remove();
 		}
 		subVideos.clear();
+		projectedSpeech = void 0;
+		mixedSpeech = void 0;
 		triggeredPauses.clear();
-		renderedInteractionIds.clear();
+		activeInteractions.length = 0;
+		renderedInteractions.clear();
 		audioBufferCache.clear();
 		rawAudioCache.clear();
 		failedAudioUrls.clear();
@@ -6228,6 +6270,8 @@ async function mountWebVideoPlayer(root) {
 	const pendingVttLoads = /* @__PURE__ */ new Set();
 	let activeCut;
 	let activeCutIntervals = [];
+	let navigableChapters = [];
+	const cutChapters = /* @__PURE__ */ new Map();
 	let savedReturnPauses;
 	const triggeredCompanionCues = /* @__PURE__ */ new Set();
 	let lastCompanionPlayMs;
@@ -6246,7 +6290,7 @@ async function mountWebVideoPlayer(root) {
 	let revisionId = 1;
 	let reloadSeq = 0;
 	let destroyed = false;
-	let preparedTimeline;
+	let preparedTimeline = prepareTimeline(manifest, manifestUrl);
 	let rootStage;
 	rateSelect.value = String(playbackRate);
 	volumeInput.value = String(volume);
@@ -6256,12 +6300,19 @@ async function mountWebVideoPlayer(root) {
 	if (prefs.panelWidth && prefs.panelWidth >= 300) workspace.style.setProperty("--wv-panel-width", `${prefs.panelWidth}px`);
 	let audioCtx;
 	let masterGain;
+	let masterGainTarget = muted ? 0 : volume;
+	function updateMasterGain() {
+		const target = muted ? 0 : volume;
+		if (target === masterGainTarget) return;
+		if (masterGain && audioCtx) masterGain.gain.setTargetAtTime(target, audioCtx.currentTime, .015);
+		masterGainTarget = target;
+	}
 	function ensureAudioContext() {
 		if (typeof AudioContext === "undefined") return void 0;
 		if (!audioCtx) {
 			audioCtx = new AudioContext();
 			masterGain = audioCtx.createGain();
-			masterGain.gain.value = muted ? 0 : volume;
+			masterGain.gain.value = masterGainTarget;
 			masterGain.connect(audioCtx.destination);
 		}
 		if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
@@ -6278,14 +6329,12 @@ async function mountWebVideoPlayer(root) {
 			stopAllAudio();
 			return;
 		}
-		const ctx = activePlaying ? ensureAudioContext() : audioCtx ?? void 0;
-		if (!ctx || !masterGain) {
+		if (!(activePlaying ? ensureAudioContext() : audioCtx ?? void 0) || !masterGain) {
 			if (!activePlaying) stopAllAudio();
 			return;
 		}
 		if (!activePlaying && lastAudioMs !== void 0 && activeCutIntervals.length > 0 && getCutIntervalContaining(activeCutIntervals, lastAudioMs) !== getCutIntervalContaining(activeCutIntervals, nowMs)) stopAllAudio();
 		lastAudioMs = nowMs;
-		masterGain.gain.setTargetAtTime(muted ? 0 : volume, ctx.currentTime, .015);
 		rootStage?.syncAudio(nowMs, activePlaying, playbackRate, forceRestart, 1, false, pauseReason);
 	}
 	const resolveChapterThumbnail = (ch) => {
@@ -6310,10 +6359,10 @@ async function mountWebVideoPlayer(root) {
 			});
 		},
 		onChapterSelect: (ch) => {
-			const idx = (manifest.chapters ?? []).findIndex((c) => c.id === ch.id);
+			const idx = preparedTimeline.chaptersById.get(ch.id)?.index ?? 0;
 			emitParent("webvideo:chapter", {
 				chapterId: ch.id,
-				index: getChapterIndex(ch, Math.max(0, idx)),
+				index: getChapterIndex(ch, idx),
 				title: ch.title,
 				startMs: ch.start_ms
 			});
@@ -6515,13 +6564,33 @@ async function mountWebVideoPlayer(root) {
 		lastCaptionHidden = Boolean(captionsEl.hidden);
 		lastCaptionText = captionsEl.textContent ?? "";
 	}
-	function buildLayers(precomputed) {
+	function applyCut(cutId) {
+		const cuts = manifest.cuts ?? [];
+		activeCut = cuts.find((c) => c.id === cutId);
+		activeCutIntervals = resolveCutIntervals(preparedTimeline.chapters, activeCut);
+		cutChapters.clear();
+		navigableChapters = preparedTimeline.chapters;
+		if (activeCutIntervals.length > 0) {
+			const included = [];
+			for (const ch of preparedTimeline.chapters) {
+				const startMs = firstIncludedTimeForChapter(activeCutIntervals, ch);
+				if (startMs === void 0) continue;
+				cutChapters.set(ch.id, {
+					position: included.length,
+					startMs
+				});
+				included.push(ch);
+			}
+			navigableChapters = included;
+		}
+		companion.setCuts(cuts, activeCut?.id);
+	}
+	function buildLayers(cutId) {
 		const buildRev = revisionId;
 		rootStage?.destroy();
 		savedReturnPauses = void 0;
 		resetControlCaches();
 		applyAccent();
-		preparedTimeline = precomputed ?? prepareTimeline(manifest, manifestUrl);
 		rootStage = createWebVideoStage({
 			manifest,
 			manifestUrl,
@@ -6666,9 +6735,7 @@ async function mountWebVideoPlayer(root) {
 			ccBtn.setAttribute("aria-pressed", captionsEnabled ? "true" : "false");
 		}
 		const cuts = manifest.cuts ?? [];
-		activeCut = query.cut ? cuts.find((c) => c.id === query.cut) : void 0;
-		activeCutIntervals = resolveCutIntervals(manifest.chapters, activeCut);
-		companion.setCuts(cuts, activeCut?.id);
+		applyCut(cutId);
 		shareCaptionsRow.hidden = (manifest.captions ?? []).length === 0;
 		shareCutSelect.hidden = cuts.length === 0;
 		shareCutSelect.innerHTML = "";
@@ -6794,18 +6861,16 @@ async function mountWebVideoPlayer(root) {
 			lastTimeText = nextTimeText;
 			timeLabel.textContent = nextTimeText;
 		}
-		const chs = manifest.chapters ?? [];
-		const navigableChapters = activeCutIntervals.length > 0 ? chs.filter((c) => firstIncludedTimeForChapter(activeCutIntervals, c) !== void 0) : chs;
 		const ch = companion.getActiveChapter();
 		if (ch) {
-			const chAllIdx = chs.findIndex((c) => c.id === ch.id);
-			const displayIdx = getChapterIndex(ch, Math.max(0, chAllIdx));
-			const nextPillText = `${String(displayIdx).padStart(2, "0")}/${String(chs.length).padStart(2, "0")} · ${ch.title} ▾`;
+			const chAllIdx = preparedTimeline.chaptersById.get(ch.id)?.index ?? 0;
+			const displayIdx = getChapterIndex(ch, chAllIdx);
+			const nextPillText = `${String(displayIdx).padStart(2, "0")}/${String(preparedTimeline.chapters.length).padStart(2, "0")} · ${ch.title} ▾`;
 			if (lastChapterPillText !== nextPillText) {
 				lastChapterPillText = nextPillText;
 				chapterPill.textContent = nextPillText;
 			}
-			const navPos = navigableChapters.findIndex((c) => c.id === ch.id);
+			const navPos = activeCut ? cutChapters.get(ch.id)?.position ?? -1 : chAllIdx;
 			const nextPrevDisabled = navPos <= 0;
 			const nextNextDisabled = navPos < 0 || navPos >= navigableChapters.length - 1;
 			if (lastPrevDisabled !== nextPrevDisabled) {
@@ -7020,7 +7085,7 @@ async function mountWebVideoPlayer(root) {
 	function setMuted(nextMuted) {
 		muted = nextMuted;
 		muteBtn.classList.toggle("alt", muted);
-		if (masterGain && audioCtx) masterGain.gain.setTargetAtTime(muted ? 0 : volume, audioCtx.currentTime, .015);
+		updateMasterGain();
 		if (!playing && pauseReason === "interaction") syncAudio(elapsedMs, false);
 		renderFrame(elapsedMs, false);
 		emitState(playing ? "playing" : "paused");
@@ -7030,31 +7095,24 @@ async function mountWebVideoPlayer(root) {
 		volumeInput.value = String(volume);
 		savePrefs({ volume });
 		if (volume > 0 && muted) setMuted(false);
-		else if (masterGain && audioCtx) masterGain.gain.setTargetAtTime(muted ? 0 : volume, audioCtx.currentTime, .015);
+		else updateMasterGain();
+	}
+	function chapterTargetMs(chapterId) {
+		return cutChapters.get(chapterId)?.startMs ?? preparedTimeline.chaptersById.get(chapterId)?.chapter.start_ms ?? preparedTimeline.rawVisualsById.get(chapterId)?.start_ms;
 	}
 	function jumpToChapter(chapterId) {
-		const ch = (manifest.chapters ?? []).find((c) => c.id === chapterId);
-		if (ch) {
-			seek(activeCutIntervals.length > 0 ? firstIncludedTimeForChapter(activeCutIntervals, ch) ?? ch.start_ms : ch.start_ms);
-			return;
-		}
-		const vis = manifest.visuals.find((v) => v.id === chapterId);
-		if (vis) seek(vis.start_ms);
+		const targetMs = chapterTargetMs(chapterId);
+		if (targetMs !== void 0) seek(targetMs);
 	}
 	function stepChapter(dir) {
-		const allChs = manifest.chapters ?? [];
-		const chs = activeCutIntervals.length > 0 ? allChs.filter((c) => firstIncludedTimeForChapter(activeCutIntervals, c) !== void 0) : allChs;
+		const chs = navigableChapters;
 		if (chs.length === 0) return;
 		let idx = chs.findIndex((c) => elapsedMs >= c.start_ms && elapsedMs < c.end_ms);
 		if (idx < 0) idx = 0;
-		const targetCh = chs[clamp(idx + dir, 0, chs.length - 1)];
-		seek(activeCutIntervals.length > 0 ? firstIncludedTimeForChapter(activeCutIntervals, targetCh) ?? targetCh.start_ms : targetCh.start_ms);
+		jumpToChapter(chs[clamp(idx + dir, 0, chs.length - 1)].id);
 	}
 	function setCut(cutId) {
-		const found = (manifest.cuts ?? []).find((c) => c.id === cutId);
-		activeCut = found;
-		activeCutIntervals = resolveCutIntervals(manifest.chapters, found);
-		companion.setCuts(manifest.cuts ?? [], found?.id);
+		applyCut(cutId);
 		if (activeCutIntervals.length > 0) {
 			const snapped = snapSourceTimeToCut(activeCutIntervals, elapsedMs);
 			if (snapped.ended || snapped.timeMs !== elapsedMs) seek(snapped.ended ? activeCutIntervals[0].startMs : snapped.timeMs);
@@ -7089,13 +7147,7 @@ async function mountWebVideoPlayer(root) {
 		currentCacheBust = options?.cacheBust ?? String(revisionId);
 		activeLang = manifest.lang ?? activeLang;
 		preparedTimeline = nextPrepared;
-		buildLayers(nextPrepared);
-		const restoredCut = prevCutId ? (manifest.cuts ?? []).find((c) => c.id === prevCutId) : void 0;
-		activeCut = restoredCut;
-		activeCutIntervals = resolveCutIntervals(manifest.chapters, restoredCut);
-		companion.setCuts(manifest.cuts ?? [], restoredCut?.id);
-		shareCutSelect.value = restoredCut?.id ?? "";
-		populateShareChapters(restoredCut);
+		buildLayers(prevCutId);
 		if (prevCaptionLang && (manifest.captions ?? []).some((t) => t.lang === prevCaptionLang)) {
 			selectedCaptionLang = prevCaptionLang;
 			ccSelect.value = prevCaptionLang;
@@ -7343,7 +7395,8 @@ async function mountWebVideoPlayer(root) {
 	document.addEventListener("webkitfullscreenerror", onFullscreenError, { signal: listenerSignal });
 	function isChapterInCut(chapterId, cut) {
 		if (!cut) return true;
-		const ch = (manifest.chapters ?? []).find((c) => c.id === chapterId);
+		if (cut === activeCut) return cutChapters.has(chapterId);
+		const ch = preparedTimeline.chaptersById.get(chapterId)?.chapter;
 		if (!ch) return false;
 		return firstIncludedTimeForChapter(resolveCutIntervals(manifest.chapters, cut), ch) !== void 0;
 	}
@@ -7352,9 +7405,12 @@ async function mountWebVideoPlayer(root) {
 		return Number(sec.toFixed(3)).toString();
 	}
 	function populateShareChapters(cut) {
-		const allChapters = manifest.chapters ?? [];
-		const cutIntervals = cut ? resolveCutIntervals(allChapters, cut) : [];
-		const allowed = cut ? allChapters.filter((ch) => firstIncludedTimeForChapter(cutIntervals, ch) !== void 0) : allChapters;
+		let allowed = navigableChapters;
+		if (cut !== activeCut) {
+			const allChapters = manifest.chapters ?? [];
+			const cutIntervals = resolveCutIntervals(allChapters, cut);
+			allowed = cut ? allChapters.filter((ch) => firstIncludedTimeForChapter(cutIntervals, ch) !== void 0) : allChapters;
+		}
 		const prev = shareChapterSelect.value;
 		shareChapterSelect.hidden = allowed.length === 0;
 		shareChapterSelect.innerHTML = "";
@@ -7364,10 +7420,10 @@ async function mountWebVideoPlayer(root) {
 		startOpt.textContent = "Beginning";
 		shareChapterSelect.appendChild(startOpt);
 		for (const ch of allowed) {
-			const allIdx = allChapters.indexOf(ch);
+			const allIdx = preparedTimeline.chaptersById.get(ch.id)?.index ?? 0;
 			const opt = document.createElement("option");
 			opt.value = ch.id;
-			opt.textContent = `${getChapterIndex(ch, Math.max(0, allIdx))}. ${ch.title}`;
+			opt.textContent = `${getChapterIndex(ch, allIdx)}. ${ch.title}`;
 			shareChapterSelect.appendChild(opt);
 		}
 		shareChapterSelect.value = allowed.some((ch) => ch.id === prev) ? prev : "";
@@ -7572,17 +7628,9 @@ async function mountWebVideoPlayer(root) {
 		].includes(e.key)) e.preventDefault();
 		handleShortcutKey(e.key);
 	}, { signal: listenerSignal });
-	buildLayers();
+	buildLayers(query.cut);
 	resizeStage();
-	let startMs = 0;
-	if (query.chapter) {
-		const ch = (manifest.chapters ?? []).find((c) => c.id === query.chapter);
-		if (ch) startMs = activeCutIntervals.length > 0 ? firstIncludedTimeForChapter(activeCutIntervals, ch) ?? ch.start_ms : ch.start_ms;
-		else {
-			const vis = manifest.visuals.find((v) => v.id === query.chapter);
-			if (vis) startMs = vis.start_ms;
-		}
-	}
+	let startMs = query.chapter ? chapterTargetMs(query.chapter) ?? 0 : 0;
 	if (query.startSec !== void 0) {
 		const tMs = query.startSec * 1e3;
 		if (query.chapter && Math.floor(tMs / 1e3) === Math.floor(startMs / 1e3)) startMs = Math.max(startMs, tMs);
@@ -7605,10 +7653,10 @@ async function mountWebVideoPlayer(root) {
 	});
 	const initialChapter = companion.getActiveChapter();
 	if (initialChapter) {
-		const initChIdx = (manifest.chapters ?? []).findIndex((c) => c.id === initialChapter.id);
+		const initChIdx = preparedTimeline.chaptersById.get(initialChapter.id)?.index ?? 0;
 		emitParent("webvideo:chapter", {
 			chapterId: initialChapter.id,
-			index: getChapterIndex(initialChapter, Math.max(0, initChIdx)),
+			index: getChapterIndex(initialChapter, initChIdx),
 			title: initialChapter.title,
 			startMs: initialChapter.start_ms
 		});
