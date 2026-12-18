@@ -15,7 +15,7 @@ import {
   evaluateAudioClipGain,
   evaluateAudioClipPan,
   evaluateCamera,
-  evaluateSoundtrackGain,
+  evaluateMusicClipGain,
   evaluateSubVideoClock,
   evaluateVideoSegmentTime,
   evaluateVisualState,
@@ -23,9 +23,9 @@ import {
   formatMaskCss,
   isAudibleSpeechClip,
   mapChildTimeToParent,
-  nextCutTimestamp,
   projectChildSpeechWindows,
   resolveCutIntervals,
+  snapSourceTimeToCut,
   validateVisualParentGraph,
 } from '../dist/motion.js';
 
@@ -102,8 +102,8 @@ test('motion.ts evaluates smooth Catmull-Rom paths, transitions, camera, video s
     start_ms: 0,
     end_ms: 4000,
     box: { x: 0, y: 0, width: 1, height: 1 },
-    enter: { type: 'fade', duration_ms: 400 },
-    exit: { type: 'fade', duration_ms: 400 },
+    enter: { kind: 'fade', duration_ms: 400 },
+    exit: { kind: 'fade', duration_ms: 400 },
     motion: {
       interpolation: 'smooth',
       keyframes: [
@@ -144,8 +144,8 @@ test('motion.ts evaluates smooth Catmull-Rom paths, transitions, camera, video s
   assert.equal(segHold.playing, false);
   assert.equal(segHold.timeSec, 4.5);
 
-  const ducked = evaluateSoundtrackGain(
-    { src: 'bed.wav', duration_ms: 10000, volume: 1, ducking: { gain: 0.3, attack_ms: 100, release_ms: 200 } },
+  const ducked = evaluateMusicClipGain(
+    { id: 'score', kind: 'music', src: 'bed.wav', duration_ms: 10000, volume: 1, ducking: { gain: 0.3, attack_ms: 100, release_ms: 200 } },
     [{ id: 's1', kind: 'speech', src: 's1.wav', start_ms: 1000, end_ms: 2000, duration_ms: 1000 }],
     1500,
     10000,
@@ -158,10 +158,10 @@ test('motion.ts evaluates smooth Catmull-Rom paths, transitions, camera, video s
       { id: 'b', index: 2, title: 'B', start_ms: 2000, end_ms: 5000, transcript: [], snippets: [], links: [] },
       { id: 'c', index: 3, title: 'C', start_ms: 5000, end_ms: 8000, transcript: [], snippets: [], links: [] },
     ],
-    { id: 'short', label: 'Short', chapters: ['a', 'c'] },
+    { id: 'short', label: 'Short', segments: [{ chapter: 'a' }, { chapter: 'c' }] },
   );
-  assert.deepEqual(nextCutTimestamp(intervals, 2500), { timeMs: 5000, ended: false });
-  assert.deepEqual(nextCutTimestamp(intervals, 8500), { timeMs: 8000, ended: true });
+  assert.deepEqual(snapSourceTimeToCut(intervals, 2500), { timeMs: 5000, ended: false });
+  assert.deepEqual(snapSourceTimeToCut(intervals, 8500), { timeMs: 7999, ended: true });
 });
 
 test('v1.1 easing: cubic-bezier solver and damped spring curve', () => {
@@ -205,8 +205,8 @@ test('v1.1 transitions: editorial wipes, slides, blur dissolve, and keyframed bl
     id: 'wipe',
     start_ms: 0,
     end_ms: 2000,
-    enter: { type: 'wipe-right', duration_ms: 400, easing: 'linear' },
-    exit: { type: 'wipe-down', duration_ms: 400, easing: 'linear' },
+    enter: { kind: 'wipe-right', duration_ms: 400, easing: 'linear' },
+    exit: { kind: 'wipe-down', duration_ms: 400, easing: 'linear' },
   };
   const enterMid = evaluateVisualState(wipeLayer, 200);
   assert.ok(enterMid.clipInset);
@@ -226,7 +226,7 @@ test('v1.1 transitions: editorial wipes, slides, blur dissolve, and keyframed bl
     start_ms: 0,
     end_ms: 3000,
     filter: { blur: 2 },
-    enter: { type: 'blur', duration_ms: 500, easing: 'linear' },
+    enter: { kind: 'blur', duration_ms: 500, easing: 'linear' },
     motion: {
       keyframes: [
         { at_ms: 0, blur: 10 },
@@ -247,8 +247,8 @@ test('v1.1 transitions: editorial wipes, slides, blur dissolve, and keyframed bl
     id: 'slide',
     start_ms: 0,
     end_ms: 2000,
-    enter: { type: 'slide-down', duration_ms: 400, easing: 'linear' },
-    exit: { type: 'slide-right', duration_ms: 400, easing: 'linear' },
+    enter: { kind: 'slide-down', duration_ms: 400, easing: 'linear' },
+    exit: { kind: 'slide-right', duration_ms: 400, easing: 'linear' },
   };
   assert.ok(evaluateVisualState(slideLayer, 100).offsetY < 0);
   assert.ok(evaluateVisualState(slideLayer, 1900).offsetX > 0);
@@ -442,8 +442,8 @@ test('schemas/webvideo.v1.json validates v1.1 compositing, transitions, easing, 
         filter: { blur: 4, brightness: 1.1, contrast: 1.05, saturate: 1.2, grayscale: 0.1 },
         backdrop_blur: 12,
         mask: { kind: 'radial', cx: 0.5, cy: 0.5, inner: 0.3, outer: 0.8 },
-        enter: { type: 'wipe-right', duration_ms: 400, easing: [0.34, 1.56, 0.64, 1] },
-        exit: { type: 'blur', duration_ms: 400, easing: 'spring' },
+        enter: { kind: 'wipe-right', duration_ms: 400, easing: [0.34, 1.56, 0.64, 1] },
+        exit: { kind: 'blur', duration_ms: 400, easing: 'spring' },
         motion: {
           keyframes: [
             { at_ms: 0, blur: 8, easing: 'spring' },
@@ -567,13 +567,13 @@ test('nested kind: "webvideo" clock/cut mapping, cycle rejection, depth cap, and
   // Child speech [2000..4000] maps to cut-local [1000..3000], and with trim=1000 rate=2 -> parent [2000..3000]
   assert.deepEqual(speechWins, [{ start_ms: 2000, end_ms: 3000 }]);
 
-  const parentTrack = { src: 'bed.wav', duration_ms: 12000, volume: 1, ducking: { gain: 0.25, attack_ms: 100, release_ms: 200 } };
-  const duckedByChild = evaluateSoundtrackGain(parentTrack, [], 2500, 12000, speechWins);
+  const parentTrack = { id: 'score', kind: 'music', src: 'bed.wav', duration_ms: 12000, volume: 1, ducking: { gain: 0.25, attack_ms: 100, release_ms: 200 } };
+  const duckedByChild = evaluateMusicClipGain(parentTrack, [], 2500, 12000, speechWins);
   assert.ok(Math.abs(duckedByChild - 0.25) < 1e-6);
 
   const mutedWins = projectChildSpeechWindows({ ...layer, muted: true }, childAudio, 15000, cutIntervals);
   assert.deepEqual(mutedWins, []);
-  const unducked = evaluateSoundtrackGain(parentTrack, [], 2500, 12000, mutedWins);
+  const unducked = evaluateMusicClipGain(parentTrack, [], 2500, 12000, mutedWins);
   assert.equal(unducked, 1);
 
   // 4. Schema validates kind: "webvideo"
@@ -713,7 +713,7 @@ test('#34: validateWebVideoManifest rejects malformed effects, reversed interval
   // Missing chapter in cut
   const missingCutChapter = {
     ...base,
-    cuts: [{ id: 'short', label: 'Short', chapters: ['ch1', 'ch-missing'] }],
+    cuts: [{ id: 'short', label: 'Short', segments: [{ chapter: 'ch1' }, { chapter: 'ch-missing' }] }],
   };
   assert.match(validateWebVideoManifest(missingCutChapter) ?? '', /missing chapter/i);
 
@@ -882,8 +882,8 @@ test('#39: computeLayerStackOrder preserves fractional z, equal-z order, and kee
   assert.ok(zHigh.effectZ < order.stageEffectsZ);
 });
 
-test('#40: zero-volume and all-zero-gain speech clips do not duck soundtrack on root or nested timelines', () => {
-  const track = { src: 'bed.wav', duration_ms: 10000, volume: 1, ducking: { gain: 0.2, attack_ms: 100, release_ms: 200 } };
+test('#40: zero-volume and all-zero-gain speech clips do not duck music on root or nested timelines', () => {
+  const track = { id: 'score', kind: 'music', src: 'bed.wav', duration_ms: 10000, volume: 1, ducking: { gain: 0.2, attack_ms: 100, release_ms: 200 } };
   const silentVol = { id: 's0', kind: 'speech', src: 's.wav', start_ms: 1000, end_ms: 3000, duration_ms: 2000, volume: 0 };
   const silentGain = {
     id: 'sg0',
@@ -901,10 +901,10 @@ test('#40: zero-volume and all-zero-gain speech clips do not duck soundtrack on 
   assert.equal(isAudibleSpeechClip(silentGain), false);
   assert.equal(isAudibleSpeechClip(audible), true);
 
-  // Root soundtrack ignores silent speech
-  assert.equal(evaluateSoundtrackGain(track, [silentVol, silentGain], 2000, 10000), 1);
+  // Root music ignores silent speech
+  assert.equal(evaluateMusicClipGain(track, [silentVol, silentGain], 2000, 10000), 1);
   // Audible overlapping speech still ducks
-  assert.ok(Math.abs(evaluateSoundtrackGain(track, [silentVol, audible], 2000, 10000) - 0.2) < 1e-6);
+  assert.ok(Math.abs(evaluateMusicClipGain(track, [silentVol, audible], 2000, 10000) - 0.2) < 1e-6);
 
   // Child projection matches root eligibility
   const layer = { start_ms: 0, end_ms: 10000, muted: false, volume: 1 };

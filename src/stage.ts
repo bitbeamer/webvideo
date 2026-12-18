@@ -4,9 +4,10 @@ import type {
   NormalizedBox,
   SvgVisual,
   VideoVisual,
-  WebVideoAudioClip,
+  WebVideoAction,
   WebVideoEffect,
   WebVideoInteraction,
+  WebVideoInteractionChoice,
   WebVideoManifest,
   WebVideoMeasuredGeometry,
   WebVideoStepMediaSync,
@@ -17,15 +18,19 @@ import { resolveHttpUrl, resolveSameOriginHtmlUrl } from './urls.js';
 import {
   assertValidSubVideoNesting,
   clamp,
+  computeAudioClipBufferOffsetSec,
   DEFAULT_MAX_NESTING_DEPTH,
   evaluateAudioClipGainSorted,
   evaluateVideoSegmentTimeSorted,
   findTriggeredInteractionPause,
+  firstIncludedTimeForChapter,
   formatMaskCss,
   FULL_STAGE_BOX,
   mapChildTimeToParent,
   projectChildSpeechWindows,
+  projectParentSpeechToChild,
   resolveCutIntervals,
+  snapSourceTimeToCut,
   validateVisualParentGraph,
   type CutInterval,
   type SpeechWindow,
@@ -34,11 +39,13 @@ import {
   evaluatePreparedCamera,
   evaluatePreparedHtmlStep,
   evaluatePreparedImageFrameUrl,
-  evaluatePreparedSoundtrackGain,
+  evaluatePreparedMusicClipGain,
+  evaluatePreparedMusicClipPauseGain,
   evaluatePreparedSubVideoClock,
   evaluatePreparedVideoSegment,
   evaluatePreparedVisualState,
   prepareTimeline,
+  type PreparedAudioClip,
   type PreparedTimeline,
   type PreparedVisual,
 } from './timeline.js';
@@ -184,11 +191,57 @@ interface SubVideoEntry {
 }
 
 interface ActiveAudioSource {
-  clip: WebVideoAudioClip;
+  prepared: PreparedAudioClip;
   source: AudioBufferSourceNode;
   gain: GainNode;
   panner?: StereoPannerNode;
+  pausedContinue?: boolean;
+  crossfadeUntilSec?: number;
 }
+
+interface FadingAudioSource {
+  source: AudioBufferSourceNode;
+  gain: GainNode;
+  panner?: StereoPannerNode;
+  timer?: ReturnType<typeof setTimeout>;
+}
+
+const MUSIC_RESUME_CROSSFADE_SEC = 0.15;
+const CROSSFADE_SAMPLES = 32;
+
+function buildEqualPowerFadeOut(fromGain: number): Float32Array {
+  const curve = new Float32Array(CROSSFADE_SAMPLES);
+  for (let i = 0; i < CROSSFADE_SAMPLES; i++) {
+    const t = i / (CROSSFADE_SAMPLES - 1);
+    curve[i] = Math.max(0, fromGain * Math.cos(t * Math.PI * 0.5));
+  }
+  return curve;
+}
+
+function buildEqualPowerFadeIn(toGain: number): Float32Array {
+  const curve = new Float32Array(CROSSFADE_SAMPLES);
+  for (let i = 0; i < CROSSFADE_SAMPLES; i++) {
+    const t = i / (CROSSFADE_SAMPLES - 1);
+    curve[i] = Math.max(0, toGain * Math.sin(t * Math.PI * 0.5));
+  }
+  return curve;
+}
+
+function filterInteractionForSurface(
+  inter: WebVideoInteraction,
+  allowReveal: boolean,
+): WebVideoInteraction | undefined {
+  if (allowReveal) return inter;
+  if (inter.kind === 'choice') {
+    const usable = (inter.choices ?? []).filter(ch => ch.action.kind !== 'reveal');
+    if (usable.length === 0) return undefined;
+    return usable.length === (inter.choices?.length ?? 0) ? inter : { ...inter, choices: usable };
+  }
+  if (inter.action?.kind === 'reveal') return undefined;
+  return inter;
+}
+
+export type StagePauseReason = 'user' | 'interaction' | 'ended';
 
 export interface WebVideoStageHost {
   ensureAudioContext: () => AudioContext | undefined;
@@ -205,8 +258,8 @@ export interface WebVideoStageHost {
   };
   onInteractionAction?: (
     inter: WebVideoInteraction,
-    action: WebVideoInteraction['action'],
-    choice?: { label: string; chapter?: string; at_ms?: number; url?: string },
+    action: WebVideoAction | undefined,
+    choice?: WebVideoInteractionChoice,
   ) => void;
   onPauseRequest?: (pauseAtMs?: number) => void;
   onNavigate?: (targetMs: number) => void;
@@ -228,8 +281,20 @@ export interface WebVideoStageOptions {
   ancestorUrls: ReadonlySet<string>;
   depth: number;
   maxDepth?: number;
-  playSoundtrack: boolean;
+  playMusic: boolean;
+  allowReveal?: boolean;
   host: WebVideoStageHost;
+}
+
+export interface TriggeredPausesSnapshot {
+  own: string[];
+  children: Record<string, TriggeredPausesSnapshot>;
+}
+
+export interface PauseCandidate {
+  pauseAtMs: number;
+  markTriggered: () => void;
+  commit: () => void;
 }
 
 export interface WebVideoStage {
@@ -253,13 +318,23 @@ export interface WebVideoStage {
     forceRestart: boolean,
     volumeScale?: number,
     mutedOverride?: boolean,
+    pauseReason?: StagePauseReason,
+    externalSpeechWindows?: readonly SpeechWindow[],
   ) => void;
-  stopAllAudio: () => void;
+  stopAllAudio: (preserveEndedPause?: boolean) => void;
+  stopNonContinuingAudio: () => void;
   suspendMedia: () => void;
   preloadAudio: (decode?: boolean) => Promise<void>;
   isAudioReady: () => boolean;
+  hasAudibleMusic: () => boolean;
   handleWindowMessage: (event: MessageEvent) => boolean;
   getProjectedSpeechWindows: () => SpeechWindow[];
+  flushInteractionPause: (limitMs: number, startMsOverride?: number, includeStartOverride?: boolean) => number | undefined;
+  findEarliestInteractionPause: (limitMs: number, startMsOverride?: number, includeStartOverride?: boolean) => PauseCandidate | undefined;
+  setInteractionClock: (ms: number, includeStart?: boolean) => void;
+  getTriggeredPauses: () => TriggeredPausesSnapshot;
+  restoreTriggeredPauses: (snapshot: TriggeredPausesSnapshot) => void;
+  setAllowReveal: (allow: boolean) => void;
   resetInteractionPauses: () => void;
   resetInteractionClock: () => void;
   destroy: () => void;
@@ -272,10 +347,20 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     stageEl,
     ancestorUrls,
     depth,
-    playSoundtrack,
+    playMusic,
     host,
   } = options;
   const maxDepth = options.maxDepth ?? DEFAULT_MAX_NESTING_DEPTH;
+  let allowReveal = options.allowReveal ?? (depth === 0);
+  let surfaceInteractions: WebVideoInteraction[] = [];
+  const rebuildSurfaceInteractions = (): void => {
+    surfaceInteractions = [];
+    for (const inter of manifest.interactions ?? []) {
+      const filtered = filterInteractionForSurface(inter, allowReveal);
+      if (filtered) surfaceInteractions.push(filtered);
+    }
+  };
+  rebuildSurfaceInteractions();
 
   const stageGroup = options.stageGroup ?? (() => {
     const el = document.createElement('div');
@@ -307,6 +392,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
   let stagePxH = manifest.viewport.height;
   let lastRenderedNowMs = 0;
   let lastInteractionPlayMs: number | undefined;
+  let includeInteractionStartNext = false;
   const timeline = options.prepared ?? prepareTimeline(manifest, manifestUrl);
   const stackOrder = timeline.stackOrder;
   const effectRenderer = createEffectRenderer();
@@ -335,10 +421,8 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
   const pendingAudioFetches = new Map<string, Promise<ArrayBuffer | undefined>>();
   const pendingAudioDecodes = new Map<string, Promise<void>>();
   const activeAudioSources = new Map<string, ActiveAudioSource>();
-  let soundtrackBuffer: AudioBuffer | undefined;
-  let soundtrackSource: AudioBufferSourceNode | undefined;
-  let soundtrackGain: GainNode | undefined;
-  let soundtrackStartOffsetSec = 0;
+  const endedDuringPauseIds = new Set<string>();
+  const fadingAudioSources = new Set<FadingAudioSource>();
   let measureSeq = 0;
   let layoutGen = 0;
   const pendingMeasureVisual = new Map<string, {
@@ -500,7 +584,8 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         ancestorUrls: nextAncestors,
         depth: depth + 1,
         maxDepth,
-        playSoundtrack: Boolean(v.soundtrack),
+        playMusic: Boolean(v.music),
+        allowReveal: false,
         host: {
           ensureAudioContext: host.ensureAudioContext,
           getAudioContext: host.getAudioContext,
@@ -517,41 +602,49 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
           },
           getAudioState: host.getAudioState,
           onInteractionAction: (inter, action, choice) => {
+            const effectiveAction = choice?.action ?? action;
+            if (effectiveAction?.kind === 'reveal') return;
             const resolveChildChapterMs = (id: string): number | undefined => {
               const ch = (childManifest.chapters ?? []).find(c => c.id === id);
-              if (ch) return ch.start_ms;
+              if (ch) {
+                return sub.cutIntervals && sub.cutIntervals.length > 0
+                  ? firstIncludedTimeForChapter(sub.cutIntervals, ch)
+                  : ch.start_ms;
+              }
               const vis = childManifest.visuals.find(item => item.id === id);
               return vis?.start_ms;
+            };
+            const mapChildAction = (act: WebVideoAction | undefined): WebVideoAction | undefined => {
+              if (!act) return undefined;
+              if (act.kind === 'seek') {
+                const rawChildTarget = act.chapter !== undefined
+                  ? resolveChildChapterMs(act.chapter)
+                  : act.at_ms;
+                const childTarget = rawChildTarget !== undefined && sub.cutIntervals && sub.cutIntervals.length > 0
+                  ? snapSourceTimeToCut(sub.cutIntervals, rawChildTarget).timeMs
+                  : rawChildTarget;
+                const parentMs = childTarget !== undefined ? mapChildTimeToParent(v, childTarget, sub.cutIntervals) : undefined;
+                if (parentMs === undefined) return undefined;
+                return { kind: 'seek', at_ms: parentMs };
+              }
+              return act;
             };
             const mappedEndMs = mapChildTimeToParent(v, inter.end_ms, sub.cutIntervals) ?? v.end_ms;
             const mappedInter: WebVideoInteraction = { ...inter, end_ms: mappedEndMs };
             if (choice) {
-              if (choice.url) {
-                host.onInteractionAction?.(mappedInter, action, choice);
-                return;
-              }
-              const childTarget = choice.chapter
-                ? resolveChildChapterMs(choice.chapter)
-                : typeof choice.at_ms === 'number' ? choice.at_ms : undefined;
-              const parentMs = childTarget !== undefined ? mapChildTimeToParent(v, childTarget, sub.cutIntervals) : undefined;
-              host.onInteractionAction?.(
-                mappedInter,
-                action,
-                parentMs !== undefined ? { label: choice.label, at_ms: parentMs } : { label: choice.label },
-              );
+              const mappedAction = mapChildAction(choice.action);
+              if (!mappedAction) return;
+              const mappedChoice: WebVideoInteractionChoice = {
+                ...(choice.id !== undefined ? { id: choice.id } : {}),
+                label: choice.label,
+                action: mappedAction,
+              };
+              host.onInteractionAction?.(mappedInter, mappedAction, mappedChoice);
               return;
             }
-            if (action?.type === 'seek') {
-              const childTarget = action.chapter
-                ? resolveChildChapterMs(action.chapter)
-                : typeof action.at_ms === 'number' ? action.at_ms : undefined;
-              const parentMs = childTarget !== undefined ? mapChildTimeToParent(v, childTarget, sub.cutIntervals) : undefined;
-              if (parentMs !== undefined) {
-                host.onInteractionAction?.(mappedInter, { type: 'seek', at_ms: parentMs });
-              }
-              return;
-            }
-            host.onInteractionAction?.(mappedInter, action);
+            const mappedAction = mapChildAction(action);
+            if (action?.kind === 'seek' && !mappedAction) return;
+            host.onInteractionAction?.(mappedInter, mappedAction);
           },
           onPauseRequest: childPauseAtMs => {
             const parentMs = childPauseAtMs !== undefined
@@ -1086,37 +1179,180 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     }
   }
 
-  function syncInteractions(nowMs: number, playing: boolean, isSeek: boolean): void {
-    const interactions = manifest.interactions ?? [];
+  function findEarliestInteractionPause(
+    limitMs: number,
+    startMsOverride?: number,
+    includeStartOverride?: boolean,
+  ): PauseCandidate | undefined {
+    const prevMs = startMsOverride ?? lastInteractionPlayMs ?? limitMs;
+    const includeStart = includeStartOverride ?? (includeInteractionStartNext || lastInteractionPlayMs === undefined);
+    if (limitMs < prevMs) return undefined;
+
+    let best: PauseCandidate | undefined;
+
+    if (surfaceInteractions.length > 0 && host.onPauseRequest) {
+      const hit = findTriggeredInteractionPause(surfaceInteractions, prevMs, limitMs, triggeredPauses, includeStart);
+      if (hit) {
+        const markTriggered = (): void => {
+          triggeredPauses.add(hit.key);
+          lastInteractionPlayMs = undefined;
+          includeInteractionStartNext = false;
+        };
+        best = {
+          pauseAtMs: hit.pauseAtMs,
+          markTriggered,
+          commit: () => {
+            markTriggered();
+            host.onPauseRequest?.(hit.pauseAtMs);
+          },
+        };
+      }
+    }
+
+    // Recursively check nested sub-video interaction pauses within [prevMs, limitMs]
+    for (const sub of subVideos.values()) {
+      if (!sub.stage) continue;
+      const v = sub.visual;
+      const playbackSegs = sub.prepared.segments && sub.prepared.segments.length > 0
+        ? sub.prepared.segments
+        : [{ start_ms: v.start_ms, end_ms: v.end_ms }];
+      for (const pSeg of playbackSegs) {
+        const segLo = Math.max(prevMs, v.start_ms, pSeg.start_ms);
+        const segEndExclusive = Math.min(v.end_ms, pSeg.end_ms);
+        const segHi = limitMs < segEndExclusive ? limitMs : segEndExclusive - 1e-3;
+        if (segHi < segLo) continue;
+        const segIncludeStart = segLo > prevMs ? true : includeStart;
+        const startClock = evaluatePreparedSubVideoClock(sub.prepared, segLo, true, 1, sub.stage.manifest.duration_ms, sub.cutIntervals);
+        const endClock = evaluatePreparedSubVideoClock(sub.prepared, segHi, true, 1, sub.stage.manifest.duration_ms, sub.cutIntervals);
+        if (startClock.ended) continue;
+        let childCandidate: PauseCandidate | undefined;
+        if (sub.cutIntervals && sub.cutIntervals.length > 0) {
+          const sIdx = sub.cutIntervals.findIndex(seg => startClock.timeMs >= seg.startMs && startClock.timeMs < seg.endMs);
+          const eIdx = !endClock.ended
+            ? sub.cutIntervals.findIndex(seg => endClock.timeMs >= seg.startMs && endClock.timeMs < seg.endMs)
+            : sub.cutIntervals.length - 1;
+          if (sIdx >= 0 && eIdx >= sIdx) {
+            for (let k = sIdx; k <= eIdx; k++) {
+              const seg = sub.cutIntervals[k];
+              const segStart = k === sIdx ? startClock.timeMs : seg.startMs;
+              const segEnd = k === eIdx && !endClock.ended ? endClock.timeMs : Math.max(seg.startMs, seg.endMs - 1);
+              const cand = sub.stage.findEarliestInteractionPause(segEnd, segStart, k === sIdx ? segIncludeStart : true);
+              if (cand) {
+                childCandidate = cand;
+                break;
+              }
+            }
+          }
+        } else {
+          childCandidate = sub.stage.findEarliestInteractionPause(endClock.timeMs, startClock.timeMs, segIncludeStart);
+        }
+        if (childCandidate) {
+          const fallbackParentMs = Math.min(limitMs, Math.max(segLo, segEndExclusive - 1));
+          const parentMs = mapChildTimeToParent(v, childCandidate.pauseAtMs, sub.cutIntervals, segLo) ?? fallbackParentMs;
+          if (!best || parentMs < best.pauseAtMs) {
+            const matchedChild = childCandidate;
+            const markTriggered = (): void => {
+              matchedChild.markTriggered();
+              lastInteractionPlayMs = undefined;
+              includeInteractionStartNext = false;
+            };
+            best = {
+              pauseAtMs: parentMs,
+              markTriggered,
+              commit: () => {
+                markTriggered();
+                host.onPauseRequest?.(parentMs);
+              },
+            };
+          }
+          break;
+        }
+      }
+    }
+
+    return best;
+  }
+
+  function flushInteractionPause(
+    limitMs: number,
+    startMsOverride?: number,
+    includeStartOverride?: boolean,
+  ): number | undefined {
+    const best = findEarliestInteractionPause(limitMs, startMsOverride, includeStartOverride);
+    if (!best) return undefined;
+    best.commit();
+    return best.pauseAtMs;
+  }
+
+  function setInteractionClock(ms: number, includeStart = false): void {
+    lastInteractionPlayMs = ms;
+    includeInteractionStartNext = includeStart;
+    for (const sub of subVideos.values()) {
+      if (!sub.stage) continue;
+      const v = sub.visual;
+      if (ms >= v.start_ms && ms < v.end_ms) {
+        const subClock = evaluatePreparedSubVideoClock(sub.prepared, ms, true, 1, sub.stage.manifest.duration_ms, sub.cutIntervals);
+        sub.lastRenderedChildMs = subClock.timeMs;
+        sub.stage.setInteractionClock(subClock.timeMs, includeStart);
+      } else {
+        sub.lastRenderedChildMs = undefined;
+        sub.stage.resetInteractionClock();
+      }
+    }
+  }
+
+  function getTriggeredPauses(): TriggeredPausesSnapshot {
+    const children: Record<string, TriggeredPausesSnapshot> = {};
+    for (const [subId, sub] of subVideos.entries()) {
+      if (sub.stage) children[subId] = sub.stage.getTriggeredPauses();
+    }
+    return { own: [...triggeredPauses], children };
+  }
+
+  function restoreTriggeredPauses(snapshot: TriggeredPausesSnapshot): void {
+    triggeredPauses.clear();
+    for (const k of snapshot.own) triggeredPauses.add(k);
+    lastInteractionPlayMs = undefined;
+    includeInteractionStartNext = false;
+    for (const [subId, sub] of subVideos.entries()) {
+      sub.lastRenderedChildMs = undefined;
+      const childSnap = snapshot.children[subId];
+      if (sub.stage && childSnap) sub.stage.restoreTriggeredPauses(childSnap);
+      else sub.stage?.resetInteractionClock();
+    }
+  }
+
+  function setAllowReveal(nextAllow: boolean): void {
+    const resolved = depth === 0 ? nextAllow : false;
+    if (resolved === allowReveal) return;
+    allowReveal = resolved;
+    rebuildSurfaceInteractions();
+    renderedInteractionIds.clear();
+    interactionsHost.innerHTML = '';
+    syncInteractions(lastRenderedNowMs, false);
+  }
+
+  function syncInteractions(nowMs: number, playing: boolean): void {
+    const interactions = surfaceInteractions;
     if (interactions.length === 0) {
       if (renderedInteractionIds.size > 0) {
         renderedInteractionIds.clear();
         interactionsHost.innerHTML = '';
       }
       lastInteractionPlayMs = playing ? nowMs : undefined;
+      includeInteractionStartNext = false;
       return;
     }
 
-    let effectiveNowMs = nowMs;
     if (!playing) {
       lastInteractionPlayMs = undefined;
-    } else if (isSeek) {
+      includeInteractionStartNext = false;
+    } else {
       lastInteractionPlayMs = nowMs;
-    } else if (host.onPauseRequest) {
-      const prevMs = lastInteractionPlayMs ?? nowMs;
-      const includeStart = lastInteractionPlayMs === undefined;
-      const hit = findTriggeredInteractionPause(interactions, prevMs, nowMs, triggeredPauses, includeStart);
-      if (hit) {
-        triggeredPauses.add(hit.key);
-        effectiveNowMs = hit.pauseAtMs;
-        lastInteractionPlayMs = undefined;
-        host.onPauseRequest(hit.pauseAtMs);
-      } else {
-        lastInteractionPlayMs = nowMs;
-      }
+      includeInteractionStartNext = false;
     }
 
-    const activeNow = interactions.filter(i => effectiveNowMs >= i.start_ms && effectiveNowMs < i.end_ms);
+    const activeNow = interactions.filter(i => nowMs >= i.start_ms && nowMs < i.end_ms);
     const activeSet = new Set(activeNow.map(i => i.id));
     let changed = activeSet.size !== renderedInteractionIds.size;
     if (!changed) {
@@ -1153,7 +1389,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       wrap.style.left = `${cx}%`;
       wrap.style.top = `${cy}%`;
 
-      const runAction = (action: WebVideoInteraction['action'], choice?: { label: string; chapter?: string; at_ms?: number; url?: string }) => {
+      const runAction = (action: WebVideoAction | undefined, choice?: WebVideoInteractionChoice) => {
         host.onInteractionAction?.(inter, action, choice);
       };
 
@@ -1191,8 +1427,9 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = 'wv-inter-choice-btn';
+          if (ch.id) btn.dataset.choiceId = ch.id;
           btn.textContent = ch.label;
-          btn.addEventListener('click', e => { e.stopPropagation(); runAction(undefined, ch); });
+          btn.addEventListener('click', e => { e.stopPropagation(); runAction(ch.action, ch); });
           list.appendChild(btn);
         }
         card.appendChild(list);
@@ -1245,6 +1482,15 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
   ): void {
     lastRenderedNowMs = nowMs;
     const visualNowMs = nowMs >= manifest.duration_ms ? Math.max(0, manifest.duration_ms - 1) : Math.max(0, nowMs);
+
+    // Arbitrate earliest interaction pause across parent + all nested sub-videos before rendering (#2)
+    if (depth === 0 && playing && !isSeek && host.onPauseRequest) {
+      const earliest = findEarliestInteractionPause(visualNowMs);
+      if (earliest) {
+        earliest.commit();
+        if (!host.getAudioState().playing) return;
+      }
+    }
 
     // 1. Stage camera
     const cam = evaluatePreparedCamera(timeline, visualNowMs, (move, atMs) => {
@@ -1510,10 +1756,22 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         sub.stage.manifest.duration_ms,
         sub.cutIntervals,
       );
-      const childJump = !isSeek
-        && subClock.playing
-        && sub.lastRenderedChildMs !== undefined
-        && (subClock.timeMs < sub.lastRenderedChildMs || subClock.timeMs - sub.lastRenderedChildMs > Math.max(150, 250 * subClock.rate));
+      let childJump = false;
+      if (!isSeek && subClock.playing && sub.lastRenderedChildMs !== undefined) {
+        if (subClock.timeMs < sub.lastRenderedChildMs) {
+          childJump = true;
+        } else if (sub.cutIntervals && sub.cutIntervals.length > 0) {
+          const prevSegIdx = sub.cutIntervals.findIndex(
+            seg => sub.lastRenderedChildMs! >= seg.startMs && sub.lastRenderedChildMs! < seg.endMs,
+          );
+          const nextSegIdx = !subClock.ended
+            ? sub.cutIntervals.findIndex(seg => subClock.timeMs >= seg.startMs && subClock.timeMs < seg.endMs)
+            : -1;
+          if (prevSegIdx !== nextSegIdx) childJump = true;
+        } else if (subClock.timeMs - sub.lastRenderedChildMs > Math.max(150, 250 * subClock.rate)) {
+          childJump = true;
+        }
+      }
       sub.lastRenderedChildMs = subClock.playing ? subClock.timeMs : undefined;
       sub.stage.renderFrame(
         subClock.timeMs,
@@ -1529,10 +1787,31 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
 
     // 5. Vector effects & stage interactions
     renderEffectsOnly(visualNowMs);
-    syncInteractions(visualNowMs, playing, isSeek);
+    syncInteractions(visualNowMs, playing);
   }
 
-  function stopAllAudio(): void {
+  function stopSingleActiveSource(clipId: string): void {
+    const active = activeAudioSources.get(clipId);
+    if (!active) return;
+    try { active.source.stop(); } catch { /* ignore */ }
+    active.source.disconnect();
+    active.gain.disconnect();
+    active.panner?.disconnect();
+    activeAudioSources.delete(clipId);
+  }
+
+  function stopFadingSources(): void {
+    for (const fading of fadingAudioSources) {
+      if (fading.timer !== undefined) clearTimeout(fading.timer);
+      try { fading.source.stop(); } catch { /* ignore */ }
+      fading.source.disconnect();
+      fading.gain.disconnect();
+      fading.panner?.disconnect();
+    }
+    fadingAudioSources.clear();
+  }
+
+  function stopAllAudio(preserveEndedPause = false): void {
     for (const active of activeAudioSources.values()) {
       try { active.source.stop(); } catch { /* ignore */ }
       active.source.disconnect();
@@ -1540,17 +1819,25 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       active.panner?.disconnect();
     }
     activeAudioSources.clear();
-    if (soundtrackSource) {
-      try { soundtrackSource.stop(); } catch { /* ignore */ }
-      soundtrackSource.disconnect();
-      soundtrackSource = undefined;
-    }
-    if (soundtrackGain) {
-      soundtrackGain.disconnect();
-      soundtrackGain = undefined;
-    }
+    if (!preserveEndedPause) endedDuringPauseIds.clear();
+    stopFadingSources();
     for (const sub of subVideos.values()) {
-      sub.stage?.stopAllAudio();
+      sub.stage?.stopAllAudio(preserveEndedPause);
+    }
+  }
+
+  function stopNonContinuingAudio(): void {
+    for (const [clipId, active] of activeAudioSources.entries()) {
+      if (active.pausedContinue) continue;
+      try { active.source.stop(); } catch { /* ignore */ }
+      active.source.disconnect();
+      active.gain.disconnect();
+      active.panner?.disconnect();
+      activeAudioSources.delete(clipId);
+    }
+    stopFadingSources();
+    for (const sub of subVideos.values()) {
+      sub.stage?.stopNonContinuingAudio();
     }
   }
 
@@ -1619,11 +1906,8 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
   function isAudioReady(): boolean {
     if (typeof AudioContext === 'undefined') return true;
     for (const pc of timeline.audioClips) {
+      if (pc.isMusic && !playMusic) continue;
       const url = withCacheBust(pc.url);
-      if (!audioBufferCache.has(url) && !failedAudioUrls.has(url)) return false;
-    }
-    if (playSoundtrack && manifest.soundtrack) {
-      const url = assetUrl(manifest.soundtrack.src);
       if (!audioBufferCache.has(url) && !failedAudioUrls.has(url)) return false;
     }
     for (const sub of subVideos.values()) {
@@ -1634,8 +1918,10 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
 
   async function preloadAudio(decode = false): Promise<void> {
     const urls = new Set<string>();
-    for (const pc of timeline.audioClips) urls.add(withCacheBust(pc.url));
-    if (playSoundtrack && manifest.soundtrack) urls.add(assetUrl(manifest.soundtrack.src));
+    for (const pc of timeline.audioClips) {
+      if (pc.isMusic && !playMusic) continue;
+      urls.add(withCacheBust(pc.url));
+    }
     const ctx = decode ? host.ensureAudioContext() : host.getAudioContext?.();
     await Promise.all([...urls].map(async url => {
       if (audioBufferCache.has(url) || failedAudioUrls.has(url)) return;
@@ -1651,9 +1937,6 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
           .then(decoded => {
             if (!destroyed) {
               audioBufferCache.set(url, decoded);
-              if (manifest.soundtrack && assetUrl(manifest.soundtrack.src) === url) {
-                soundtrackBuffer = decoded;
-              }
             }
           })
           .catch(() => {
@@ -1667,6 +1950,14 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       await decodePromise;
     }));
     await Promise.all([...subVideos.values()].map(sub => (sub.stage ? sub.stage.preloadAudio(decode) : Promise.resolve())));
+  }
+
+  function hasAudibleMusic(): boolean {
+    if (playMusic && timeline.hasMusic) return true;
+    for (const sub of subVideos.values()) {
+      if (sub.stage?.hasAudibleMusic()) return true;
+    }
+    return false;
   }
 
   function getProjectedSpeechWindows(): SpeechWindow[] {
@@ -1686,6 +1977,59 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     return out;
   }
 
+  function startAudioClipNode(
+    ctx: AudioContext,
+    dest: AudioNode,
+    pc: PreparedAudioClip,
+    buf: AudioBuffer,
+    offsetSec: number,
+    initialGain: number,
+    playbackRate: number,
+    nowMs: number,
+    pausedContinue: boolean,
+  ): ActiveAudioSource {
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = pc.loop;
+    const trimSec = Math.max(0, (pc.clip.trim_start_ms ?? 0) / 1000);
+    if (pc.loop && trimSec > 0 && trimSec < buf.duration) {
+      src.loopStart = trimSec;
+      src.loopEnd = buf.duration;
+    }
+    src.playbackRate.value = playbackRate;
+    const gain = ctx.createGain();
+    gain.gain.value = initialGain;
+    src.connect(gain);
+    const panValue = pc.pan;
+    let panner: StereoPannerNode | undefined;
+    if (panValue !== 0 && typeof ctx.createStereoPanner === 'function') {
+      panner = ctx.createStereoPanner();
+      panner.pan.value = panValue;
+      gain.connect(panner);
+      panner.connect(dest);
+    } else {
+      gain.connect(dest);
+    }
+    if (pc.loop || (pc.isMusic && pc.continueOnPause)) {
+      src.start(0, Math.max(0, offsetSec));
+    } else {
+      const remainingSec = Math.max(0.01, (pc.endMs - nowMs) / 1000);
+      src.start(0, Math.max(0, offsetSec), remainingSec);
+    }
+    const entry: ActiveAudioSource = { prepared: pc, source: src, gain, panner, pausedContinue };
+    src.onended = () => {
+      const current = activeAudioSources.get(pc.clip.id);
+      if (current?.source === src) {
+        if (current.pausedContinue && !pc.loop) {
+          endedDuringPauseIds.add(pc.clip.id);
+        }
+        activeAudioSources.delete(pc.clip.id);
+      }
+    };
+    activeAudioSources.set(pc.clip.id, entry);
+    return entry;
+  }
+
   function syncAudio(
     nowMs: number,
     playing: boolean,
@@ -1693,101 +2037,196 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     forceRestart: boolean,
     volumeScale = 1,
     mutedOverride = false,
+    pauseReason: StagePauseReason = 'user',
+    externalSpeechWindows?: readonly SpeechWindow[],
   ): void {
+    const audioState = host.getAudioState();
+    const effectiveScale = mutedOverride ? 0 : clamp(volumeScale, 0, 2);
+
     if (!playing) {
-      stopAllAudio();
+      if (pauseReason !== 'interaction' || forceRestart) {
+        stopAllAudio(false);
+        return;
+      }
+      if (audioState.muted || audioState.musicMuted || effectiveScale <= 0) {
+        stopAllAudio(true);
+        return;
+      }
+      const ctx = host.getAudioContext?.() ?? host.ensureAudioContext();
+      const dest = host.getDestinationNode();
+      if (!ctx || !dest) {
+        stopAllAudio();
+        return;
+      }
+      const musicBusGain = audioState.musicMuted ? 0 : audioState.musicVolume;
+      for (const pc of timeline.audioClips) {
+        if (!pc.isMusic || !pc.continueOnPause || !playMusic) {
+          stopSingleActiveSource(pc.clip.id);
+          continue;
+        }
+        const inWindow = nowMs >= pc.startMs && nowMs < pc.endMs;
+        if (!inWindow) {
+          stopSingleActiveSource(pc.clip.id);
+          continue;
+        }
+        const pauseGain = evaluatePreparedMusicClipPauseGain(timeline, pc, nowMs) * musicBusGain * effectiveScale;
+        if (pauseGain <= 0) {
+          stopSingleActiveSource(pc.clip.id);
+          continue;
+        }
+        const existing = activeAudioSources.get(pc.clip.id);
+        if (existing) {
+          existing.pausedContinue = true;
+          existing.source.playbackRate.value = 1;
+          if (existing.crossfadeUntilSec !== undefined && ctx.currentTime < existing.crossfadeUntilSec) {
+            const curVal = Math.max(0, existing.gain.gain.value);
+            existing.gain.gain.cancelScheduledValues(0);
+            existing.gain.gain.setValueAtTime(curVal, ctx.currentTime);
+            existing.crossfadeUntilSec = undefined;
+          }
+          existing.gain.gain.setTargetAtTime(pauseGain, ctx.currentTime, 0.03);
+        } else if (!endedDuringPauseIds.has(pc.clip.id)) {
+          const buf = audioBufferCache.get(withCacheBust(pc.url));
+          if (!buf) continue;
+          const offsetSec = computeAudioClipBufferOffsetSec(pc.clip, nowMs, buf.duration, manifest.duration_ms);
+          if (offsetSec === undefined) continue;
+          startAudioClipNode(ctx, dest, pc, buf, offsetSec, pauseGain, 1, nowMs, true);
+        }
+      }
+      for (const sub of subVideos.values()) {
+        if (!sub.stage) continue;
+        const v = sub.visual;
+        const inLayer = nowMs >= v.start_ms && nowMs < v.end_ms;
+        if (!inLayer || !sub.stage.hasAudibleMusic()) {
+          sub.stage.stopAllAudio(true);
+          continue;
+        }
+        const subClock = evaluatePreparedSubVideoClock(
+          sub.prepared,
+          nowMs,
+          false,
+          1,
+          sub.stage.manifest.duration_ms,
+          sub.cutIntervals,
+        );
+        const childMuted = mutedOverride || subClock.muted;
+        const childVol = childMuted ? 0 : clamp(subClock.volume * effectiveScale, 0, 2);
+        if (sub.gainNode) {
+          sub.gainNode.gain.setTargetAtTime(childVol, ctx.currentTime, 0.015);
+        }
+        if (subClock.active && !childMuted && childVol > 0) {
+          sub.stage.syncAudio(subClock.timeMs, false, 1, false, 1, false, 'interaction');
+        } else {
+          sub.stage.stopAllAudio();
+        }
+      }
       return;
     }
+
+    endedDuringPauseIds.clear();
     const ctx = host.ensureAudioContext();
     const dest = host.getDestinationNode();
     if (!ctx || !dest) return;
 
-    if (forceRestart) stopAllAudio();
+    if (forceRestart) stopNonContinuingAudio();
 
-    const effectiveScale = mutedOverride ? 0 : clamp(volumeScale, 0, 2);
+    const childSpeech = timeline.hasMusic && playMusic ? getProjectedSpeechWindows() : [];
+    const extraSpeech = externalSpeechWindows && externalSpeechWindows.length > 0
+      ? [...childSpeech, ...externalSpeechWindows]
+      : childSpeech;
+    const musicBusGain = audioState.musicMuted ? 0 : audioState.musicVolume;
 
-    // Discrete audio clips (speech & sfx)
+    // Unified audio clips (speech, sfx, and music)
     for (const pc of timeline.audioClips) {
       const clip = pc.clip;
-      const inWindow = nowMs >= clip.start_ms && nowMs < clip.end_ms;
+      if (pc.isMusic && !playMusic) {
+        stopSingleActiveSource(clip.id);
+        continue;
+      }
+      const inWindow = nowMs >= pc.startMs && nowMs < pc.endMs;
       const existing = activeAudioSources.get(clip.id);
       if (!inWindow) {
-        if (existing) {
-          try { existing.source.stop(); } catch { /* ignore */ }
-          existing.source.disconnect();
-          existing.gain.disconnect();
-          existing.panner?.disconnect();
-          activeAudioSources.delete(clip.id);
+        if (existing) stopSingleActiveSource(clip.id);
+        continue;
+      }
+      const targetClipGain = pc.isMusic
+        ? evaluatePreparedMusicClipGain(timeline, pc, nowMs, extraSpeech) * musicBusGain * effectiveScale
+        : evaluateAudioClipGainSorted(clip, pc.gainKeyframes, nowMs, manifest.duration_ms) * effectiveScale;
+
+      if (existing && existing.pausedContinue) {
+        const buf = audioBufferCache.get(withCacheBust(pc.url));
+        const masterOffsetSec = buf
+          ? computeAudioClipBufferOffsetSec(clip, nowMs, buf.duration, manifest.duration_ms)
+          : undefined;
+        activeAudioSources.delete(clip.id);
+
+        // Fade out the drifted interaction-pause source over ~150 ms (equal-power)
+        const nowTime = ctx.currentTime;
+        const currentGain = Math.max(0, existing.gain.gain.value);
+        try {
+          existing.gain.gain.cancelScheduledValues(0);
+          existing.gain.gain.setValueCurveAtTime(buildEqualPowerFadeOut(currentGain), nowTime, MUSIC_RESUME_CROSSFADE_SEC);
+        } catch {
+          existing.gain.gain.setValueAtTime(currentGain, nowTime);
+          existing.gain.gain.linearRampToValueAtTime(0, nowTime + MUSIC_RESUME_CROSSFADE_SEC);
+        }
+        const fading: FadingAudioSource = {
+          source: existing.source,
+          gain: existing.gain,
+          panner: existing.panner,
+        };
+        fading.timer = setTimeout(() => {
+          fadingAudioSources.delete(fading);
+          try { fading.source.stop(); } catch { /* ignore */ }
+          fading.source.disconnect();
+          fading.gain.disconnect();
+          fading.panner?.disconnect();
+        }, Math.round((MUSIC_RESUME_CROSSFADE_SEC + 0.04) * 1000));
+        fadingAudioSources.add(fading);
+
+        // Start a deterministic master-clock source fading in over ~150 ms
+        if (buf && masterOffsetSec !== undefined) {
+          const nextEntry = startAudioClipNode(ctx, dest, pc, buf, masterOffsetSec, 0, playbackRate, nowMs, false);
+          nextEntry.crossfadeUntilSec = nowTime + MUSIC_RESUME_CROSSFADE_SEC + 0.01;
+          try {
+            nextEntry.gain.gain.cancelScheduledValues(nowTime);
+            nextEntry.gain.gain.setValueCurveAtTime(buildEqualPowerFadeIn(targetClipGain), nowTime, MUSIC_RESUME_CROSSFADE_SEC);
+          } catch {
+            nextEntry.crossfadeUntilSec = undefined;
+            nextEntry.gain.gain.setValueAtTime(0, nowTime);
+            nextEntry.gain.gain.linearRampToValueAtTime(targetClipGain, nowTime + MUSIC_RESUME_CROSSFADE_SEC);
+          }
         }
         continue;
       }
-      const targetClipGain = evaluateAudioClipGainSorted(clip, pc.gainKeyframes, nowMs) * effectiveScale;
+
       if (!existing) {
         const buf = audioBufferCache.get(withCacheBust(pc.url));
         if (!buf) continue;
-        const offsetSec = ((clip.trim_start_ms ?? 0) + (nowMs - clip.start_ms)) / 1000;
-        if (offsetSec >= buf.duration) continue;
-        const src = ctx.createBufferSource();
-        src.buffer = buf;
-        src.playbackRate.value = playbackRate;
-        const gain = ctx.createGain();
-        gain.gain.value = targetClipGain;
-        src.connect(gain);
-        const panValue = pc.pan;
-        let panner: StereoPannerNode | undefined;
-        if (panValue !== 0 && typeof ctx.createStereoPanner === 'function') {
-          panner = ctx.createStereoPanner();
-          panner.pan.value = panValue;
-          gain.connect(panner);
-          panner.connect(dest);
-        } else {
-          gain.connect(dest);
-        }
-        const remainingSec = Math.max(0.01, (clip.end_ms - nowMs) / 1000);
-        src.start(0, Math.max(0, offsetSec), remainingSec);
-        src.onended = () => {
-          if (activeAudioSources.get(clip.id)?.source === src) {
-            activeAudioSources.delete(clip.id);
-          }
-        };
-        activeAudioSources.set(clip.id, { clip, source: src, gain, panner });
+        const offsetSec = computeAudioClipBufferOffsetSec(clip, nowMs, buf.duration, manifest.duration_ms);
+        if (offsetSec === undefined) continue;
+        startAudioClipNode(ctx, dest, pc, buf, offsetSec, targetClipGain, playbackRate, nowMs, false);
       } else {
         existing.source.playbackRate.value = playbackRate;
-        existing.gain.gain.setTargetAtTime(targetClipGain, ctx.currentTime, 0.015);
-      }
-    }
-
-    // Soundtrack with ducking (including projected unmuted child speech)
-    if (playSoundtrack && manifest.soundtrack && soundtrackBuffer) {
-      const audioState = host.getAudioState();
-      const extraSpeech = getProjectedSpeechWindows();
-      const duckedGain = evaluatePreparedSoundtrackGain(
-        timeline,
-        nowMs,
-        extraSpeech,
-      );
-      const targetGain = duckedGain * (audioState.musicMuted ? 0 : audioState.musicVolume) * effectiveScale;
-      if (!soundtrackSource) {
-        const src = ctx.createBufferSource();
-        src.buffer = soundtrackBuffer;
-        src.loop = true;
-        src.playbackRate.value = playbackRate;
-        const g = ctx.createGain();
-        g.gain.value = targetGain;
-        src.connect(g);
-        g.connect(dest);
-        soundtrackStartOffsetSec = (nowMs / 1000) % Math.max(0.01, soundtrackBuffer.duration);
-        src.start(0, soundtrackStartOffsetSec);
-        soundtrackSource = src;
-        soundtrackGain = g;
-      } else if (soundtrackGain) {
-        soundtrackSource.playbackRate.value = playbackRate;
-        soundtrackGain.gain.setTargetAtTime(targetGain, ctx.currentTime, 0.03);
+        if (existing.crossfadeUntilSec !== undefined) {
+          if (ctx.currentTime < existing.crossfadeUntilSec) continue;
+          existing.crossfadeUntilSec = undefined;
+        }
+        existing.gain.gain.setTargetAtTime(targetClipGain, ctx.currentTime, pc.isMusic ? 0.03 : 0.015);
       }
     }
 
     // Nested webvideo audio synced on shared master bus
-    for (const sub of subVideos.values()) {
+    const subProjectedSpeech = new Map<string, SpeechWindow[]>();
+    for (const [subId, sub] of subVideos.entries()) {
+      if (!sub.stage) continue;
+      const nested = sub.stage.getProjectedSpeechWindows();
+      subProjectedSpeech.set(
+        subId,
+        projectChildSpeechWindows(sub.visual, sub.stage.manifest.audio, sub.stage.manifest.duration_ms, sub.cutIntervals, nested),
+      );
+    }
+    for (const [subId, sub] of subVideos.entries()) {
       if (!sub.stage) continue;
       const v = sub.visual;
       const inLayer = nowMs >= v.start_ms && nowMs < v.end_ms;
@@ -1813,9 +2252,20 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       const childPlaying = subClock.playing && subClock.active;
       let childDiscontinuity = false;
       if (childPlaying && sub.lastAudioParentMs !== undefined && sub.lastAudioChildMs !== undefined) {
-        const expectedChildMs = sub.lastAudioChildMs + (nowMs - sub.lastAudioParentMs) * subClock.rate;
+        const segRate = playbackRate > 0 ? subClock.rate / playbackRate : 0;
+        const expectedChildMs = sub.lastAudioChildMs + (nowMs - sub.lastAudioParentMs) * segRate;
         if (Math.abs(subClock.timeMs - expectedChildMs) > 150) {
           childDiscontinuity = true;
+        } else if (sub.cutIntervals && sub.cutIntervals.length > 0) {
+          const prevSegIdx = sub.cutIntervals.findIndex(
+            seg => sub.lastAudioChildMs! >= seg.startMs && sub.lastAudioChildMs! < seg.endMs,
+          );
+          const nextSegIdx = sub.cutIntervals.findIndex(
+            seg => subClock.timeMs >= seg.startMs && subClock.timeMs < seg.endMs,
+          );
+          if (prevSegIdx !== nextSegIdx) {
+            childDiscontinuity = true;
+          }
         }
       }
       if (childPlaying) {
@@ -1825,6 +2275,27 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         sub.lastAudioParentMs = undefined;
         sub.lastAudioChildMs = undefined;
       }
+      let projectedParentSpeech: SpeechWindow[] | undefined;
+      if (sub.stage.hasAudibleMusic()) {
+        const allExternalSpeech: SpeechWindow[] = [
+          ...timeline.speechWindows,
+          ...(externalSpeechWindows ?? []),
+        ];
+        for (const [otherId, wins] of subProjectedSpeech.entries()) {
+          if (otherId !== subId) {
+            for (const w of wins) allExternalSpeech.push(w);
+          }
+        }
+        if (allExternalSpeech.length > 0) {
+          projectedParentSpeech = projectParentSpeechToChild(
+            v,
+            allExternalSpeech,
+            sub.stage.manifest.duration_ms,
+            sub.cutIntervals,
+            nowMs,
+          );
+        }
+      }
       sub.stage.syncAudio(
         subClock.timeMs,
         childPlaying,
@@ -1832,6 +2303,8 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         forceRestart || childDiscontinuity,
         1,
         childMuted,
+        pauseReason,
+        projectedParentSpeech,
       );
     }
   }
@@ -1919,7 +2392,9 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
 
   function resetInteractionClock(): void {
     lastInteractionPlayMs = undefined;
+    includeInteractionStartNext = false;
     for (const sub of subVideos.values()) {
+      sub.lastRenderedChildMs = undefined;
       sub.stage?.resetInteractionClock();
     }
   }
@@ -1927,7 +2402,9 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
   function resetInteractionPauses(): void {
     triggeredPauses.clear();
     lastInteractionPlayMs = undefined;
+    includeInteractionStartNext = false;
     for (const sub of subVideos.values()) {
+      sub.lastRenderedChildMs = undefined;
       sub.stage?.resetInteractionPauses();
     }
   }
@@ -1974,7 +2451,6 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     triggeredPauses.clear();
     renderedInteractionIds.clear();
     audioBufferCache.clear();
-    soundtrackBuffer = undefined;
     rawAudioCache.clear();
     failedAudioUrls.clear();
     pendingAudioFetches.clear();
@@ -1995,11 +2471,19 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     renderEffectsOnly,
     syncAudio,
     stopAllAudio,
+    stopNonContinuingAudio,
     suspendMedia,
     preloadAudio,
     isAudioReady,
+    hasAudibleMusic,
     handleWindowMessage,
     getProjectedSpeechWindows,
+    flushInteractionPause,
+    findEarliestInteractionPause,
+    setInteractionClock,
+    getTriggeredPauses,
+    restoreTriggeredPauses,
+    setAllowReveal,
     resetInteractionPauses,
     resetInteractionClock,
     destroy,

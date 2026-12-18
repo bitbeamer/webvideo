@@ -46,9 +46,9 @@ Opening a WebVideo gives its publisher no more access than visiting the publishe
 
 Press Play to start. Drag the timeline to seek or hover over a chapter to preview its thumbnail. Pause to select text in HTML layers that allow interaction.
 
-- **Companion** opens with `T`. Search with `/`, select a transcript word to seek, or use **Follow narrator** to resume scrolling. The other tabs list chapters and cuts, copyable code and links. Following a reference link pauses playback.
-- **Audio and captions** include volume, mute, a separate music level for soundtracks and **CC** for captions. The language selector switches manifests while keeping the current chapter. In compact layouts, look in Settings for secondary controls.
-- **Share** creates a link to a chapter, time or cut. Changing chapters or cuts can clear the timestamp. Select whether the link should open the Companion or enable captions.
+- **Companion** opens with `T`. Search with `/`, select a transcript word to seek, or use **Follow narrator** to resume scrolling. The other tabs list chapters and cuts, copyable code and links. Following a reference link pauses playback. Triggering a stage `reveal` action pauses playback, opens the Companion, clears any active search filter, highlights the target snippet or link card with a stateful **↩ Return** button back to that moment, and shows derived scene-jump chips for every interaction referencing that card.
+- **Audio and captions** include volume, mute, a shared music mixer (`♫`) whenever any `kind: "music"` clip is present, and **CC** for captions. The language selector switches manifests while keeping the current chapter. In compact layouts, look in Settings for secondary controls.
+- **Share** creates a link to a chapter, time (preserving millisecond precision such as `?t=5.3` when needed) or cut. Changing chapters or cuts can clear the timestamp. Select whether the link should open the Companion or enable captions.
 - **Settings** includes Cinema mode, theme, accent color and shortcuts. The browser remembers preferences locally.
 
 ## Playback URL parameters

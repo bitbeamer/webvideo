@@ -9,12 +9,13 @@ export interface NormalizedBox {
     width: number;
     height: number;
 }
-export type TransitionType = 'fade' | 'scale' | 'slide-up' | 'slide-down' | 'slide-left' | 'slide-right' | 'wipe-right' | 'wipe-left' | 'wipe-down' | 'wipe-up' | 'blur';
+export type TransitionKind = 'fade' | 'scale' | 'slide-up' | 'slide-down' | 'slide-left' | 'slide-right' | 'wipe-right' | 'wipe-left' | 'wipe-down' | 'wipe-up' | 'blur';
 export type CubicBezierTuple = [number, number, number, number];
 export type EasingName = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'spring';
 export type Easing = EasingName | CubicBezierTuple;
+export type WebVideoMeta = Record<string, unknown>;
 export interface LayerTransition {
-    type: TransitionType;
+    kind: TransitionKind;
     duration_ms: number;
     easing?: Easing;
 }
@@ -82,6 +83,7 @@ export interface VisualLayerBase {
     enter?: LayerTransition;
     exit?: LayerTransition;
     motion?: VisualMotion;
+    meta?: WebVideoMeta;
 }
 export interface VideoPlaybackSegment {
     start_ms: number;
@@ -134,19 +136,21 @@ export interface WebVideoSubVisual extends VisualLayerBase {
     segments?: VideoPlaybackSegment[];
     muted?: boolean;
     volume?: number;
-    soundtrack?: boolean;
+    music?: boolean;
 }
 export type WebVideoVisual = HtmlVisual | SvgVisual | ImageVisual | VideoVisual | WebVideoSubVisual;
 export interface AudioGainKeyframe {
     at_ms: number;
     value: number;
 }
-export interface WebVideoAudioClip {
+export interface WebVideoAudioDucking {
+    gain: number;
+    attack_ms?: number;
+    release_ms?: number;
+}
+export interface WebVideoAudioClipBase {
     id: string;
-    kind?: 'speech' | 'sfx';
     src: string;
-    start_ms: number;
-    end_ms: number;
     duration_ms: number;
     trim_start_ms?: number;
     volume?: number;
@@ -154,22 +158,27 @@ export interface WebVideoAudioClip {
     fade_out_ms?: number;
     pan?: number;
     gain?: AudioGainKeyframe[];
+    loop?: boolean;
+}
+export interface WebVideoSpeechOrSfxClip extends WebVideoAudioClipBase {
+    kind?: 'speech' | 'sfx';
+    start_ms: number;
+    end_ms: number;
     speaker?: string;
     text?: string;
+    ducking?: never;
+    continue_on_pause?: never;
 }
-export interface WebVideoSoundtrackDucking {
-    gain: number;
-    attack_ms?: number;
-    release_ms?: number;
+export interface WebVideoMusicClip extends WebVideoAudioClipBase {
+    kind: 'music';
+    start_ms?: number;
+    end_ms?: number;
+    ducking?: WebVideoAudioDucking;
+    continue_on_pause?: boolean;
+    speaker?: never;
+    text?: never;
 }
-export interface WebVideoSoundtrack {
-    src: string;
-    duration_ms: number;
-    volume?: number;
-    fade_in_ms?: number;
-    fade_out_ms?: number;
-    ducking?: WebVideoSoundtrackDucking;
-}
+export type WebVideoAudioClip = WebVideoSpeechOrSfxClip | WebVideoMusicClip;
 export interface WebVideoCaptionCue {
     index: number;
     start_ms: number;
@@ -331,6 +340,7 @@ export interface WebVideoTranscriptBlock {
     words: WebVideoTranscriptWord[];
 }
 export interface WebVideoSnippet {
+    id?: string;
     kind: 'code' | 'terminal';
     label?: string;
     language?: string;
@@ -338,12 +348,13 @@ export interface WebVideoSnippet {
     copy_text?: string;
 }
 export interface WebVideoLink {
+    id?: string;
     label: string;
     url: string;
 }
 export interface WebVideoChapter {
     id: string;
-    index: number;
+    index?: number;
     title: string;
     start_ms: number;
     end_ms: number;
@@ -351,41 +362,104 @@ export interface WebVideoChapter {
     transcript: WebVideoTranscriptBlock[];
     snippets: WebVideoSnippet[];
     links: WebVideoLink[];
+    meta?: WebVideoMeta;
 }
+export type WebVideoCutSegment = {
+    chapter: string;
+    start_ms?: never;
+    end_ms?: never;
+} | {
+    start_ms: number;
+    end_ms: number;
+    chapter?: never;
+};
 export interface WebVideoCut {
     id: string;
     label: string;
-    chapters: string[];
+    segments: WebVideoCutSegment[];
 }
-export type WebVideoInteractionAction = {
-    type: 'resume';
+export type WebVideoCompanionTab = 'all' | 'chapters' | 'code' | 'links';
+export type WebVideoAction = {
+    kind: 'resume';
+    chapter?: never;
+    at_ms?: never;
+    snippet?: never;
+    link?: never;
+    tab?: never;
+    url?: never;
 } | {
-    type: 'seek';
-    chapter?: string;
-    at_ms?: number;
+    kind: 'seek';
+    chapter: string;
+    at_ms?: never;
+    snippet?: never;
+    link?: never;
+    tab?: never;
+    url?: never;
 } | {
-    type: 'link';
+    kind: 'seek';
+    at_ms: number;
+    chapter?: never;
+    snippet?: never;
+    link?: never;
+    tab?: never;
+    url?: never;
+} | {
+    kind: 'reveal';
+    snippet: string;
+    link?: never;
+    tab?: never;
+    chapter?: never;
+    at_ms?: never;
+    url?: never;
+} | {
+    kind: 'reveal';
+    link: string;
+    snippet?: never;
+    tab?: never;
+    chapter?: never;
+    at_ms?: never;
+    url?: never;
+} | {
+    kind: 'reveal';
+    tab: WebVideoCompanionTab;
+    snippet?: never;
+    link?: never;
+    chapter?: never;
+    at_ms?: never;
+    url?: never;
+} | {
+    kind: 'link';
     url: string;
+    chapter?: never;
+    at_ms?: never;
+    snippet?: never;
+    link?: never;
+    tab?: never;
 };
 export interface WebVideoInteractionChoice {
+    id?: string;
     label: string;
-    chapter?: string;
-    at_ms?: number;
-    url?: string;
+    action: WebVideoAction;
 }
-export interface WebVideoInteraction {
+export interface WebVideoInteractionBase {
     id: string;
     start_ms: number;
     end_ms: number;
     visual?: string;
     pause?: 'start' | 'end';
-    kind: 'cta' | 'hotspot' | 'choice';
     label?: string;
     target?: EffectTarget;
-    action?: WebVideoInteractionAction;
-    choices?: WebVideoInteractionChoice[];
+    meta?: WebVideoMeta;
 }
-export type WebVideoCompanionTab = 'all' | 'chapters' | 'code' | 'links';
+export type WebVideoInteraction = (WebVideoInteractionBase & {
+    kind: 'cta' | 'hotspot';
+    action: WebVideoAction;
+    choices?: never;
+}) | (WebVideoInteractionBase & {
+    kind: 'choice';
+    choices: WebVideoInteractionChoice[];
+    action?: never;
+});
 export interface WebVideoCompanionCue {
     at_ms: number;
     open?: boolean;
@@ -419,7 +493,6 @@ export interface WebVideoManifest {
     duration_ms: number;
     visuals: WebVideoVisual[];
     audio?: WebVideoAudioClip[];
-    soundtrack?: WebVideoSoundtrack;
     captions?: WebVideoCaptionTrack[];
     camera?: WebVideoCameraMove[];
     effects?: WebVideoEffect[];
@@ -430,6 +503,7 @@ export interface WebVideoManifest {
     locales?: WebVideoLocale[];
     fonts?: string;
     files?: WebVideoFileEntry[];
+    meta?: WebVideoMeta;
 }
 export interface WebVideoStepMediaSync {
     target: string;

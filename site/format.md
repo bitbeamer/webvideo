@@ -27,7 +27,7 @@ my-video/
 ### Path resolution & containment
 
 - Every relative path in `webvideo.json` resolves against the directory containing the active manifest.
-- Asset paths (`visuals[].src` for ordinary media, `frames[].src`, `mask.src`, `audio[].src`, `soundtrack.src`, `captions[].vtt`, `poster`, `chapters[].thumbnail`, `fonts`, `locales[].src`, `files[].path`) stay inside the bundle directory.
+- Asset paths (`visuals[].src` for ordinary media, `frames[].src`, `mask.src`, `audio[].src`, `captions[].vtt`, `poster`, `chapters[].thumbnail`, `fonts`, `locales[].src`, `files[].path`) stay inside the bundle directory.
 - Give each `kind: "html"` application its own subfolder under `views/` (for example `views/console/index.html`) so its relative scripts, stylesheets, and fonts remain isolated.
 - External URLs are used only for reference `links[]`, stage `interactions[]`, and sibling or cross-origin `kind: "webvideo"` sub-compositions.
 
@@ -61,8 +61,9 @@ Only `version`, `viewport`, `duration_ms` and `visuals` are required. This field
   "viewport": { "width": 1280, "height": 720 },
   "duration_ms": 30000,
   "visuals": [],
-  "audio": [],
-  "soundtrack": { "src": "assets/bed.m4a", "duration_ms": 30000 },
+  "audio": [
+    { "id": "score", "kind": "music", "src": "assets/bed.m4a", "duration_ms": 30000 }
+  ],
   "captions": [],
   "camera": [],
   "effects": [],
@@ -71,7 +72,8 @@ Only `version`, `viewport`, `duration_ms` and `visuals` are required. This field
   "interactions": [],
   "companion": { "cues": [] },
   "locales": [],
-  "files": []
+  "files": [],
+  "meta": {}
 }
 ```
 
@@ -85,17 +87,19 @@ Only `version`, `viewport`, `duration_ms` and `visuals` are required. This field
 | `lang` | No | BCP-47 language tag of this manifest (such as `"en"` or `"de"`). |
 | `poster` | No | Relative path to a preview image displayed before first playback and used for [social link previews](/publishing#poster-social-link-previews). |
 | `background`, `accent` | No | Stage backdrop hex color (default `#0b0f19`) and UI accent hex color. |
-| `audio[]` | No | Discrete `"speech"` and `"sfx"` clips with fades, keyframed `gain[]`, and stereo `pan`. See [Audio, ducking & captions](/audio). |
-| `soundtrack` | No | Background music bed with automatic speech-triggered `ducking`. |
+| `audio[]` | No | Unified `"speech"`, `"sfx"`, and `"music"` clips with fades, keyframed `gain[]`, stereo `pan`, looping, speech-triggered `ducking`, and optional `continue_on_pause`. See [Audio, ducking & captions](/audio). |
 | `captions[]` | No | [Subtitle tracks](/audio#multi-track-captions-captions) with inline `cues[]` for the reference player. |
 | `camera[]` | No | Smooth stage pans and zooms across `space: "stage"` layers. See [Camera, effects & interactions](/effects). |
 | `effects[]` | No | Seven vector attention overlays (`highlight`, `underline`, `spotlight`, `laser`, `arrow`, `stamp`, `cursor`). |
-| `chapters[]` | No | [Navigable timeline segments](/navigation) with `thumbnail`, word-timed `transcript[]`, copyable `snippets[]`, and `links[]`. |
-| `cuts[]` | No | Named subsets of `chapters[]` (such as a 30-second highlights cut) sharing the same manifest. |
-| `interactions[]` | No | Timed clickable `cta`, `hotspot`, and branching `choice` overlays with optional auto-pause. |
+| `chapters[]` | No | [Navigable timeline segments](/navigation) with optional `index`, `thumbnail`, word-timed `transcript[]`, copyable `snippets[]` (with optional `id`), and `links[]` (with optional `id`). |
+| `cuts[]` | No | Named sub-timeline edits (`segments[]` of `{ chapter }` or `{ start_ms, end_ms }`) sharing the same manifest. |
+| `interactions[]` | No | Timed clickable `cta`, `hotspot`, and branching `choice` overlays sharing one `kind`-discriminated `action` model (`resume`, `seek`, `reveal`, `link`) with optional auto-pause. |
 | `companion` | No | Default Companion panel `open`/`tab` state and timed `cues[]` (`{ at_ms, open?, tab? }`). |
 | `locales[]` | No | Sibling localized manifests (`webvideo.<lang>.json`) sharing neutral `assets/`. |
 | `generated_at`, `fonts`, `files[]` | No | ISO-8601 build timestamp, relative font manifest path, and `{ path, bytes?, sha256? }` integrity inventory. |
+| `meta` | No | Optional freeform JSON metadata object (also available on `chapters[]`, `visuals[]`, and `interactions[]`). Conforming players ignore `meta`. |
+
+Every discriminated union inside `webvideo.json` uses `kind` (`visuals[]`, `mask`, `effects[]`, `interactions[]`, `action`, `snippets[]`, `audio[]`, and `enter` / `exit` transitions); `type` is reserved for `postMessage` bridge messages.
 
 ## Validating your package
 

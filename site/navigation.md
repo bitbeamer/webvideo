@@ -5,33 +5,49 @@ description: Add chapter navigation, searchable transcripts, code, links, shorte
 
 # Chapters, cuts & languages
 
-A chapter gives part of the timeline a name and a stable ID. A cut selects chapters to play. A locale loads a separate timeline so translated speech can run at a different pace.
+A chapter gives part of the timeline a name and a stable ID. A cut selects chapter or time-range segments to play. A locale loads a separate timeline so translated speech can run at a different pace.
 
 ## Add chapter navigation
 
-Start from [Explore WebVideo](/examples/basic/webvideo.json). Its two visuals change at 5,000 ms. Replace the `chapters` property with the following fragment and add `cuts` alongside it.
+Start from [Explore WebVideo](/examples/basic/webvideo.json). Its two visuals change at 5,000 ms. Replace the `chapters` property with the following fragment and add `cuts` alongside it. Chapter `index` is optional—when omitted, players derive 1-based numbering from array position (or pass an explicit integer such as `0` for a prologue).
 
 ```json
 "chapters": [
   {
-    "id": "intro", "index": 1, "title": "Introduction",
+    "id": "intro", "title": "Introduction",
     "start_ms": 0, "end_ms": 5000,
     "transcript": [], "snippets": [],
-    "links": [{ "label": "WebVideo", "url": "https://webvideo.dev/" }]
+    "links": [{ "id": "site", "label": "WebVideo", "url": "https://webvideo.dev/" }]
   },
   {
-    "id": "link", "index": 2, "title": "Share a chapter",
+    "id": "link", "title": "Share a chapter",
     "start_ms": 5000, "end_ms": 10000,
     "transcript": [], "links": [],
-    "snippets": [{ "kind": "code", "code": "?chapter=link&panel=1&tab=code" }]
+    "snippets": [{ "id": "share-url", "kind": "code", "code": "?chapter=link&panel=1&tab=code" }]
   }
 ],
 "cuts": [
-  { "id": "short", "label": "Code only", "chapters": ["link"] }
+  {
+    "id": "short",
+    "label": "Code only",
+    "segments": [
+      { "chapter": "link" }
+    ]
+  },
+  {
+    "id": "teaser",
+    "label": "Sub-chapter highlight",
+    "segments": [
+      { "start_ms": 1500, "end_ms": 4000 },
+      { "chapter": "link" }
+    ]
+  }
 ]
 ```
 
-Every chapter requires `transcript`, `snippets` and `links` arrays, even when empty. Add a relative `thumbnail` image for the scrubber. Open `?chapter=link&panel=1&tab=code` to see the snippet or `?cut=short` to skip the introduction. The cut reuses the original timestamps.
+Every chapter requires `transcript`, `snippets` and `links` arrays, even when empty. Optional `id` fields on `snippets[]` and `links[]` make them targetable from stage `reveal` actions. Add a relative `thumbnail` image for the scrubber. Open `?chapter=link&panel=1&tab=code` to see the snippet or `?cut=short` to skip the introduction.
+
+Each item in `cuts[].segments[]` is mutually exclusive: either `{ "chapter": "<chapter-id>" }` or `{ "start_ms": <ms>, "end_ms": <ms> }`, in strictly chronological, non-overlapping order (time-only cuts are valid even without `chapters[]`). During cut playback, the scrubber and time readout show the cut's projected duration while actions, host timestamps, and shared `?t=` links stay on the source clock (preserving millisecond precision such as `?t=5.3`). Seeks inside excluded gaps snap forward to the next included instant, and pauses and Companion cues flush through the last included millisecond before jumping across a gap.
 
 ## Synchronize the Companion
 

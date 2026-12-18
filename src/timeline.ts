@@ -10,18 +10,21 @@ import type {
   WebVideoCompanionCue,
   WebVideoEffect,
   WebVideoManifest,
+  WebVideoMusicClip,
   WebVideoVisual,
 } from './contracts.js';
 import {
   computeLayerStackOrder,
   evaluateAudioClipPan,
   evaluateCameraPrepared,
-  evaluateSoundtrackGainWithWindows,
+  evaluateMusicClipGainWithWindows,
+  evaluateMusicClipPauseGain,
   evaluateVideoSegmentTimeSorted,
   evaluateVisualState,
   findLastAtOrBefore,
   formatMaskCss,
   isAudibleSpeechClip,
+  resolveAudioClipBounds,
   resolveKeyframes,
   type CameraTransform,
   type CutInterval,
@@ -60,9 +63,20 @@ export interface PreparedVisual {
 export interface PreparedAudioClip {
   readonly clip: WebVideoAudioClip;
   readonly url: string;
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly loop: boolean;
+  readonly isMusic: boolean;
+  readonly continueOnPause: boolean;
   readonly gainKeyframes?: readonly AudioGainKeyframe[];
   readonly audibleSpeech: boolean;
   readonly pan: number;
+}
+
+export interface PreparedRevealReference {
+  readonly interactionId: string;
+  readonly startMs: number;
+  readonly label: string;
 }
 
 export interface PreparedMeasureTarget {
@@ -87,6 +101,7 @@ export interface PreparedTimeline {
   readonly cameraMoves: readonly WebVideoCameraMove[];
   readonly cameraPrevIdx: readonly number[];
   readonly audioClips: readonly PreparedAudioClip[];
+  readonly hasMusic: boolean;
   readonly speechWindows: readonly SpeechWindow[];
   readonly stageEffects: readonly WebVideoEffect[];
   readonly effectsByVisual: ReadonlyMap<string, readonly WebVideoEffect[]>;
@@ -95,6 +110,8 @@ export interface PreparedTimeline {
   readonly chapters: readonly WebVideoChapter[];
   readonly chaptersById: ReadonlyMap<string, { chapter: WebVideoChapter; index: number }>;
   readonly companionCues: readonly PreparedCompanionCue[];
+  readonly revealRefsBySnippet: ReadonlyMap<string, readonly PreparedRevealReference[]>;
+  readonly revealRefsByLink: ReadonlyMap<string, readonly PreparedRevealReference[]>;
 }
 
 function needsDomMeasurement(target: EffectTarget | undefined): boolean {
@@ -249,10 +266,13 @@ export function prepareTimeline(manifest: WebVideoManifest, manifestUrl: URL): P
     }
   }
 
-  // Audio clips: pre-sort gain envelopes, resolve asset URLs, extract speech windows
+  // Audio clips: pre-sort gain envelopes, resolve asset URLs, extract speech windows & music flags
   const audioClips: PreparedAudioClip[] = [];
   const speechWindows: SpeechWindow[] = [];
+  let hasMusic = false;
   for (const clip of manifest.audio ?? []) {
+    const { startMs, endMs, loop, isMusic } = resolveAudioClipBounds(clip, manifest.duration_ms);
+    if (isMusic) hasMusic = true;
     const audibleSpeech = isAudibleSpeechClip(clip);
     const gainKeyframes = clip.gain && clip.gain.length > 0
       ? [...clip.gain].sort((a, b) => a.at_ms - b.at_ms)
@@ -260,12 +280,17 @@ export function prepareTimeline(manifest: WebVideoManifest, manifestUrl: URL): P
     audioClips.push({
       clip,
       url: assetUrl(clip.src),
+      startMs,
+      endMs,
+      loop,
+      isMusic,
+      continueOnPause: clip.kind === 'music' && Boolean(clip.continue_on_pause),
       gainKeyframes,
       audibleSpeech,
       pan: evaluateAudioClipPan(clip),
     });
     if (audibleSpeech) {
-      speechWindows.push({ start_ms: clip.start_ms, end_ms: clip.end_ms });
+      speechWindows.push({ start_ms: startMs, end_ms: endMs });
     }
   }
 
@@ -320,6 +345,63 @@ export function prepareTimeline(manifest: WebVideoManifest, manifestUrl: URL): P
         .sort((a, b) => a.cue.at_ms - b.cue.at_ms || a.index - b.index)
     : [];
 
+  // Derive reverse scene-jump references for Companion snippets and links from reveal interactions
+  const revealRefsBySnippet = new Map<string, PreparedRevealReference[]>();
+  const revealRefsByLink = new Map<string, PreparedRevealReference[]>();
+  const addRevealRef = (
+    map: Map<string, PreparedRevealReference[]>,
+    targetId: string,
+    ref: PreparedRevealReference,
+  ): void => {
+    let list = map.get(targetId);
+    if (!list) {
+      list = [];
+      map.set(targetId, list);
+    }
+    if (!list.some(item => item.startMs === ref.startMs && item.label === ref.label)) {
+      list.push(ref);
+    }
+  };
+  for (const inter of manifest.interactions ?? []) {
+    if (inter.action?.kind === 'reveal') {
+      const label = inter.label?.trim() || inter.id;
+      if (inter.action.snippet) {
+        addRevealRef(revealRefsBySnippet, inter.action.snippet, {
+          interactionId: inter.id,
+          startMs: inter.start_ms,
+          label,
+        });
+      } else if (inter.action.link) {
+        addRevealRef(revealRefsByLink, inter.action.link, {
+          interactionId: inter.id,
+          startMs: inter.start_ms,
+          label,
+        });
+      }
+    }
+    if (inter.kind === 'choice' && inter.choices) {
+      for (const ch of inter.choices) {
+        if (ch.action.kind !== 'reveal') continue;
+        const label = inter.label?.trim() || ch.label;
+        if (ch.action.snippet) {
+          addRevealRef(revealRefsBySnippet, ch.action.snippet, {
+            interactionId: inter.id,
+            startMs: inter.start_ms,
+            label,
+          });
+        } else if (ch.action.link) {
+          addRevealRef(revealRefsByLink, ch.action.link, {
+            interactionId: inter.id,
+            startMs: inter.start_ms,
+            label,
+          });
+        }
+      }
+    }
+  }
+  for (const list of revealRefsBySnippet.values()) list.sort((a, b) => a.startMs - b.startMs);
+  for (const list of revealRefsByLink.values()) list.sort((a, b) => a.startMs - b.startMs);
+
   return {
     manifest,
     manifestUrl,
@@ -332,6 +414,7 @@ export function prepareTimeline(manifest: WebVideoManifest, manifestUrl: URL): P
     cameraMoves,
     cameraPrevIdx,
     audioClips,
+    hasMusic,
     speechWindows,
     stageEffects,
     effectsByVisual: effectsByVisualMut,
@@ -340,6 +423,8 @@ export function prepareTimeline(manifest: WebVideoManifest, manifestUrl: URL): P
     chapters,
     chaptersById,
     companionCues,
+    revealRefsBySnippet,
+    revealRefsByLink,
   };
 }
 
@@ -423,6 +508,7 @@ export function evaluatePreparedSubVideoClock(
   const mapped = mapCutLocalTime(seg.timeSec * 1000, cutIntervals, childDurationMs);
   return {
     active: seg.active && !mapped.ended,
+    ended: mapped.ended,
     timeMs: mapped.timeMs,
     playing: seg.playing && !mapped.ended,
     rate: seg.rate,
@@ -431,18 +517,34 @@ export function evaluatePreparedSubVideoClock(
   };
 }
 
-export function evaluatePreparedSoundtrackGain(
+export function evaluatePreparedMusicClipGain(
   timeline: PreparedTimeline,
+  prepared: PreparedAudioClip,
   elapsedMs: number,
   extraSpeechWindows?: readonly SpeechWindow[],
 ): number {
-  if (!timeline.manifest.soundtrack) return 0;
-  return evaluateSoundtrackGainWithWindows(
-    timeline.manifest.soundtrack,
+  if (prepared.clip.kind !== 'music') return 0;
+  return evaluateMusicClipGainWithWindows(
+    prepared.clip as WebVideoMusicClip,
+    prepared.gainKeyframes,
     timeline.speechWindows,
     elapsedMs,
     timeline.manifest.duration_ms,
     extraSpeechWindows,
+  );
+}
+
+export function evaluatePreparedMusicClipPauseGain(
+  timeline: PreparedTimeline,
+  prepared: PreparedAudioClip,
+  elapsedMs: number,
+): number {
+  if (prepared.clip.kind !== 'music') return 0;
+  return evaluateMusicClipPauseGain(
+    prepared.clip as WebVideoMusicClip,
+    prepared.gainKeyframes,
+    elapsedMs,
+    timeline.manifest.duration_ms,
   );
 }
 

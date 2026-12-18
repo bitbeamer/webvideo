@@ -1,11 +1,30 @@
 import type { WebVideoChapter, WebVideoCut, WebVideoSnippet, WebVideoLink } from './contracts.js';
-import { findLastAtOrBefore } from './motion.js';
-import { findChapterIndexAt } from './timeline.js';
+import {
+  cutToSourceTime,
+  findLastAtOrBefore,
+  firstIncludedTimeForChapter,
+  getChapterIndex,
+  getCutTotalDuration,
+  projectChapterSlicesForCut,
+  resolveCutIntervals,
+  sourceToCutTime,
+  type CutInterval,
+  type ProjectedCutChapterSlice,
+} from './motion.js';
+import { findChapterIndexAt, type PreparedRevealReference } from './timeline.js';
 
 export type CompanionTab = 'all' | 'chapters' | 'code' | 'links';
 
+export interface CompanionRevealOptions {
+  snippet?: string;
+  link?: string;
+  tab?: CompanionTab;
+  returnMs?: number;
+}
+
 export interface CompanionCallbacks {
   onSeek(ms: number): void;
+  onReturn?(ms: number): void;
   onChapterSelect(chapter: WebVideoChapter): void;
   onCutSelect?(cutId: string): void;
   onCopy(snippet: WebVideoSnippet, chapterId: string): void;
@@ -17,6 +36,11 @@ export interface CompanionCallbacks {
 export interface CompanionController {
   setChapters(chapters: WebVideoChapter[], durationMs: number): void;
   setCuts(cuts: WebVideoCut[], activeCutId?: string): void;
+  setRevealRefs(
+    refsBySnippet: ReadonlyMap<string, readonly PreparedRevealReference[]>,
+    refsByLink: ReadonlyMap<string, readonly PreparedRevealReference[]>,
+  ): void;
+  reveal(options: CompanionRevealOptions): void;
   setActiveTime(elapsedMs: number, playing?: boolean): void;
   setVisible?(visible: boolean): void;
   setTab(tab: CompanionTab): void;
@@ -26,7 +50,12 @@ export interface CompanionController {
 }
 
 export interface ScrubberController {
-  update(elapsedMs: number, durationMs: number, chapters?: WebVideoChapter[]): void;
+  update(
+    elapsedMs: number,
+    durationMs: number,
+    chapters?: WebVideoChapter[],
+    cutIntervals?: readonly CutInterval[],
+  ): void;
   isDragging(): boolean;
 }
 
@@ -98,6 +127,14 @@ export const companionCss = `
 .wv-scrub-fill { position:absolute; inset:0 auto 0 0; width:0%; border-radius:999px; background:var(--wv-accent, #60a5fa) }
 .wv-scrub-thumb { position:absolute; top:50%; left:0%; width:13px; height:13px; border-radius:50%; background:var(--wv-accent, #60a5fa); transform:translate(-50%,-50%) scale(0.85); transition:transform .12s; box-shadow:0 0 0 2px var(--wv-surface, #151d28); pointer-events:none; z-index:2 }
 .wv-scrub:hover .wv-scrub-thumb, .wv-scrub.dragging .wv-scrub-thumb { transform:translate(-50%,-50%) scale(1.12) }
+.wv-reveal-highlight { outline:2px solid var(--wv-accent, #60a5fa); outline-offset:2px; border-radius:10px; box-shadow:0 0 0 4px color-mix(in srgb, var(--wv-accent, #60a5fa) 22%, transparent) }
+.wv-reveal-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:7px 10px; border-top:1px solid #8596ad24; background:color-mix(in srgb, var(--wv-surface, #151d28) 70%, transparent) }
+.wv-reveal-return { appearance:none; border:1px solid var(--wv-accent, #60a5fa); background:color-mix(in srgb, var(--wv-accent, #60a5fa) 18%, transparent); color:var(--wv-fg, #e2e8f0); font:600 11px/1.2 system-ui,-apple-system,sans-serif; padding:4px 9px; border-radius:999px; cursor:pointer }
+.wv-reveal-return:hover { background:color-mix(in srgb, var(--wv-accent, #60a5fa) 32%, transparent) }
+.wv-scene-chip { appearance:none; border:1px solid #8596ad3d; background:#8596ad16; color:var(--wv-fg, #e2e8f0); font:500 11px/1.2 system-ui,-apple-system,sans-serif; padding:4px 8px; border-radius:999px; cursor:pointer }
+.wv-scene-chip:hover { border-color:var(--wv-accent, #60a5fa); color:var(--wv-accent, #60a5fa) }
+.wv-link-item { display:flex; flex-direction:column; gap:5px; border-radius:10px }
+.wv-link-item .wv-reveal-bar { border-top:none; padding:2px 4px 4px; background:transparent }
 .wv-scrub-tip { position:absolute; bottom:calc(100% + 8px); left:0; transform:translateX(-50%); pointer-events:none; background:var(--wv-surface, #151d28); color:var(--wv-ink, #f1f5f9); border:1px solid var(--wv-line, #8996aa42); border-radius:10px; padding:6px; font:600 12px/1.3 system-ui,-apple-system,sans-serif; white-space:nowrap; box-shadow:0 10px 28px rgba(0,0,0,.45); opacity:0; transition:opacity .12s; z-index:20; display:flex; flex-direction:column; gap:5px }
 .wv-scrub-tip.visible { opacity:1 }
 .wv-scrub-tip-img { display:block; width:168px; aspect-ratio:16/9; object-fit:cover; border-radius:6px; background:#0b0f19 }
@@ -179,9 +216,12 @@ export function mountScrubber(
   let currentDuration = 1;
   let currentElapsed = 0;
   let currentChapters: WebVideoChapter[] = [];
+  let currentCutIntervals: readonly CutInterval[] = [];
+  let currentProjectedSlices: ProjectedCutChapterSlice[] = [];
   let segNodes: Array<{ el: HTMLElement; fill: HTMLElement; startMs: number; endMs: number; lastPct: number; lastActive: boolean }> = [];
   let dragging = false;
   let lastChaptersRef: WebVideoChapter[] | undefined;
+  let lastCutIntervalsRef: readonly CutInterval[] | undefined;
   let lastDurationForSegs = -1;
   let lastSegSig = '';
   let lastThumbLeft = '';
@@ -193,32 +233,49 @@ export function mountScrubber(
   let pendingSeekTimer: number | undefined;
   let pendingSeekMs: number | undefined;
 
-  const clientXToMs = (clientX: number): { ms: number; pct: number } => {
+  const clientXToDisplayMs = (clientX: number): { displayMs: number; sourceMs: number; pct: number } => {
     const rect = scrub.getBoundingClientRect();
-    if (rect.width <= 0) return { ms: 0, pct: 0 };
+    if (rect.width <= 0) return { displayMs: 0, sourceMs: cutToSourceTime(currentCutIntervals, 0), pct: 0 };
     const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    return { ms: pct * currentDuration, pct };
+    const displayMs = pct * currentDuration;
+    const sourceMs = currentCutIntervals.length > 0
+      ? cutToSourceTime(currentCutIntervals, displayMs)
+      : displayMs;
+    return { displayMs, sourceMs, pct };
   };
 
-  const chapterAt = (ms: number): WebVideoChapter | undefined => {
-    const idx = findChapterIndexAt(currentChapters, ms);
-    return idx >= 0 ? currentChapters[idx] : undefined;
+  const chapterInfoAtDisplayMs = (displayMs: number): { chapter: WebVideoChapter; displayIndex: number } | undefined => {
+    if (currentCutIntervals.length > 0) {
+      if (currentProjectedSlices.length === 0) return undefined;
+      for (const slice of currentProjectedSlices) {
+        if (displayMs >= slice.startMs && displayMs < slice.endMs) {
+          const arrIdx = currentChapters.indexOf(slice.chapter);
+          return { chapter: slice.chapter, displayIndex: getChapterIndex(slice.chapter, Math.max(0, arrIdx)) };
+        }
+      }
+      const last = currentProjectedSlices[currentProjectedSlices.length - 1];
+      const arrIdx = currentChapters.indexOf(last.chapter);
+      return { chapter: last.chapter, displayIndex: getChapterIndex(last.chapter, Math.max(0, arrIdx)) };
+    }
+    const idx = findChapterIndexAt(currentChapters, displayMs);
+    if (idx < 0) return undefined;
+    return { chapter: currentChapters[idx], displayIndex: getChapterIndex(currentChapters[idx], idx) };
   };
 
   const showTip = (clientX: number) => {
     const rect = scrub.getBoundingClientRect();
     if (rect.width <= 0) return;
-    const { ms, pct } = clientXToMs(clientX);
-    const ch = chapterAt(ms);
-    const thumbUrl = ch ? resolveThumbnail?.(ch) : undefined;
+    const { displayMs, pct } = clientXToDisplayMs(clientX);
+    const info = chapterInfoAtDisplayMs(displayMs);
+    const thumbUrl = info ? resolveThumbnail?.(info.chapter) : undefined;
     if (thumbUrl) {
       if (tipImg.getAttribute('src') !== thumbUrl) tipImg.src = thumbUrl;
       tipImg.hidden = false;
     } else {
       tipImg.hidden = true;
     }
-    tipTitle.textContent = ch ? `${String(ch.index).padStart(2, '0')} · ${ch.title}` : '';
-    tipTime.textContent = formatTimeMs(ms);
+    tipTitle.textContent = info ? `${String(info.displayIndex).padStart(2, '0')} · ${info.chapter.title}` : '';
+    tipTime.textContent = formatTimeMs(displayMs);
     tip.classList.add('visible');
     const tipW = tip.offsetWidth || 180;
     const rawLeft = pct * rect.width;
@@ -265,23 +322,23 @@ export function mountScrubber(
     dragging = true;
     scrub.classList.add('dragging');
     scrub.setPointerCapture(e.pointerId);
-    const { ms } = clientXToMs(e.clientX);
+    const { sourceMs } = clientXToDisplayMs(e.clientX);
     showTip(e.clientX);
-    throttledSeek(ms, true);
+    throttledSeek(sourceMs, true);
   });
   scrub.addEventListener('pointermove', (e: PointerEvent) => {
     showTip(e.clientX);
     if (dragging) {
-      const { ms } = clientXToMs(e.clientX);
-      throttledSeek(ms, false);
+      const { sourceMs } = clientXToDisplayMs(e.clientX);
+      throttledSeek(sourceMs, false);
     }
   });
   scrub.addEventListener('pointerup', (e: PointerEvent) => {
     if (!dragging) return;
     dragging = false;
     scrub.classList.remove('dragging');
-    const { ms } = clientXToMs(e.clientX);
-    throttledSeek(ms, true);
+    const { sourceMs } = clientXToDisplayMs(e.clientX);
+    throttledSeek(sourceMs, true);
   });
   scrub.addEventListener('pointercancel', () => {
     dragging = false;
@@ -294,40 +351,50 @@ export function mountScrubber(
 
   scrub.addEventListener('keydown', (e: KeyboardEvent) => {
     const step = e.shiftKey ? 5000 : 1000;
+    const toSource = (displayMs: number) => (
+      currentCutIntervals.length > 0 ? cutToSourceTime(currentCutIntervals, displayMs) : displayMs
+    );
     if (e.key === 'ArrowLeft') {
       e.preventDefault();
       e.stopPropagation();
-      onSeek(Math.max(0, currentElapsed - step));
+      onSeek(toSource(Math.max(0, currentElapsed - step)));
     } else if (e.key === 'ArrowRight') {
       e.preventDefault();
       e.stopPropagation();
-      onSeek(Math.min(currentDuration, currentElapsed + step));
+      onSeek(toSource(Math.min(currentDuration, currentElapsed + step)));
     } else if (e.key === 'Home') {
       e.preventDefault();
       e.stopPropagation();
-      onSeek(0);
+      onSeek(toSource(0));
     } else if (e.key === 'End') {
       e.preventDefault();
       e.stopPropagation();
-      onSeek(currentDuration);
+      onSeek(toSource(currentDuration));
     } else if (e.key === '[' || e.key === ']') {
-      if (currentChapters.length === 0) return;
+      if (currentProjectedSlices.length === 0) return;
       e.preventDefault();
       e.stopPropagation();
-      let idx = currentChapters.findIndex(c => currentElapsed >= c.start_ms && currentElapsed < c.end_ms);
+      let idx = currentProjectedSlices.findIndex(s => currentElapsed >= s.startMs && currentElapsed < s.endMs);
       if (idx < 0) idx = 0;
-      const next = Math.max(0, Math.min(currentChapters.length - 1, idx + (e.key === ']' ? 1 : -1)));
-      onSeek(currentChapters[next].start_ms);
+      const next = Math.max(0, Math.min(currentProjectedSlices.length - 1, idx + (e.key === ']' ? 1 : -1)));
+      onSeek(currentProjectedSlices[next].sourceStartMs);
     }
   });
 
-  function rebuildSegments(durationMs: number, chapters?: WebVideoChapter[]): void {
-    if (chapters === lastChaptersRef && durationMs === lastDurationForSegs) return;
+  function rebuildSegments(
+    durationMs: number,
+    chapters?: WebVideoChapter[],
+    cutIntervals?: readonly CutInterval[],
+  ): void {
+    const normalizedIntervals = cutIntervals ?? [];
+    if (chapters === lastChaptersRef && normalizedIntervals === lastCutIntervalsRef && durationMs === lastDurationForSegs) return;
     lastChaptersRef = chapters;
+    lastCutIntervalsRef = normalizedIntervals;
     lastDurationForSegs = durationMs;
 
-    const list = chapters && chapters.length > 0
-      ? chapters.map(c => ({ startMs: c.start_ms, endMs: Math.max(c.start_ms + 1, c.end_ms) }))
+    currentProjectedSlices = projectChapterSlicesForCut(chapters ?? [], normalizedIntervals);
+    const list = currentProjectedSlices.length > 0
+      ? currentProjectedSlices.map(s => ({ startMs: s.startMs, endMs: Math.max(s.startMs + 1, s.endMs) }))
       : [{ startMs: 0, endMs: Math.max(1, durationMs) }];
 
     const sig = `${durationMs}|${list.map(s => `${s.startMs}-${s.endMs}`).join(',')}`;
@@ -373,13 +440,23 @@ export function mountScrubber(
   }
 
   return {
-    update(elapsedMs: number, durationMs: number, chapters?: WebVideoChapter[]) {
-      currentDuration = Math.max(1, durationMs);
-      currentElapsed = elapsedMs;
-      currentChapters = chapters ?? [];
-      rebuildSegments(currentDuration, chapters);
+    update(
+      elapsedMs: number,
+      durationMs: number,
+      chapters?: WebVideoChapter[],
+      cutIntervals?: readonly CutInterval[],
+    ) {
+      currentCutIntervals = cutIntervals ?? [];
+      const hasCut = currentCutIntervals.length > 0;
+      const displayDuration = Math.max(1, hasCut ? getCutTotalDuration(currentCutIntervals) : durationMs);
+      const displayElapsed = hasCut ? sourceToCutTime(currentCutIntervals, elapsedMs) : elapsedMs;
 
-      const pct = Math.max(0, Math.min(100, (elapsedMs / currentDuration) * 100));
+      currentDuration = displayDuration;
+      currentElapsed = displayElapsed;
+      currentChapters = chapters ?? [];
+      rebuildSegments(displayDuration, chapters, currentCutIntervals);
+
+      const pct = Math.max(0, Math.min(100, (displayElapsed / displayDuration) * 100));
       const thumbLeft = `${pct}%`;
       if (lastThumbLeft !== thumbLeft) {
         lastThumbLeft = thumbLeft;
@@ -390,7 +467,7 @@ export function mountScrubber(
         lastAriaNow = ariaNow;
         scrub.setAttribute('aria-valuenow', ariaNow);
       }
-      const ariaText = `${formatTimeMs(elapsedMs)} of ${formatTimeMs(currentDuration)}`;
+      const ariaText = `${formatTimeMs(displayElapsed)} of ${formatTimeMs(displayDuration)}`;
       if (lastAriaText !== ariaText) {
         lastAriaText = ariaText;
         scrub.setAttribute('aria-valuetext', ariaText);
@@ -398,23 +475,23 @@ export function mountScrubber(
 
       if (segNodes.length === 0) return;
       if (!segsSortedNonOverlapping) {
-        for (let i = 0; i < segNodes.length; i++) syncSegNode(segNodes[i], elapsedMs);
+        for (let i = 0; i < segNodes.length; i++) syncSegNode(segNodes[i], displayElapsed);
         lastActiveSegIdx = -1;
         return;
       }
-      const nextActiveIdx = Math.max(0, findLastAtOrBefore(segNodes, elapsedMs, s => s.startMs));
+      const nextActiveIdx = Math.max(0, findLastAtOrBefore(segNodes, displayElapsed, s => s.startMs));
       if (lastActiveSegIdx === nextActiveIdx && segNodes[nextActiveIdx].lastPct >= 0) {
         // Sequential playback within the same segment: update only this segment
-        syncSegNode(segNodes[nextActiveIdx], elapsedMs);
+        syncSegNode(segNodes[nextActiveIdx], displayElapsed);
       } else if (lastActiveSegIdx >= 0 && Math.abs(nextActiveIdx - lastActiveSegIdx) <= 2) {
         // Adjacent segment transition: update only affected range
         const lo = Math.max(0, Math.min(lastActiveSegIdx, nextActiveIdx));
         const hi = Math.min(segNodes.length - 1, Math.max(lastActiveSegIdx, nextActiveIdx));
-        for (let i = lo; i <= hi; i++) syncSegNode(segNodes[i], elapsedMs);
+        for (let i = lo; i <= hi; i++) syncSegNode(segNodes[i], displayElapsed);
         lastActiveSegIdx = nextActiveIdx;
       } else {
         // Initial render or long seek: update only segments whose fill/active state actually differs
-        for (let i = 0; i < segNodes.length; i++) syncSegNode(segNodes[i], elapsedMs);
+        for (let i = 0; i < segNodes.length; i++) syncSegNode(segNodes[i], displayElapsed);
         lastActiveSegIdx = nextActiveIdx;
       }
     },
@@ -431,6 +508,9 @@ export function mountCompanionPanel(
   let chapters: WebVideoChapter[] = [];
   let cuts: WebVideoCut[] = [];
   let activeCutId: string | undefined;
+  let revealRefsBySnippet: ReadonlyMap<string, readonly PreparedRevealReference[]> = new Map();
+  let revealRefsByLink: ReadonlyMap<string, readonly PreparedRevealReference[]> = new Map();
+  let activeReveal: { kind: 'snippet' | 'link'; id: string; returnMs?: number } | undefined;
   let activeTab: CompanionTab = 'all';
   let query = '';
   let currentMs = 0;
@@ -586,7 +666,7 @@ export function mountCompanionPanel(
     let renderedCount = 0;
 
     const activeCut = activeCutId ? cuts.find(c => c.id === activeCutId) : undefined;
-    const includedIds = activeCut ? new Set(activeCut.chapters) : undefined;
+    const activeCutIntervals = activeCut ? resolveCutIntervals(chapters, activeCut) : [];
 
     if (activeTab === 'chapters' && cuts.length > 0) {
       const bar = document.createElement('div');
@@ -611,7 +691,8 @@ export function mountCompanionPanel(
       body.appendChild(bar);
     }
 
-    for (const ch of chapters) {
+    for (let ci = 0; ci < chapters.length; ci++) {
+      const ch = chapters[ci];
       const matchesTitle = !q || ch.title.toLowerCase().includes(q);
       const matchingTranscript = ch.transcript.filter(b => !q || b.text.toLowerCase().includes(q));
       const matchingSnippets = ch.snippets.filter(s => !q || s.code.toLowerCase().includes(q) || (s.label ?? '').toLowerCase().includes(q));
@@ -628,9 +709,12 @@ export function mountCompanionPanel(
       }
       if (activeTab === 'chapters' && q && !matchesTitle) continue;
 
+      const firstIncludedMs = activeCut ? firstIncludedTimeForChapter(activeCutIntervals, ch) : ch.start_ms;
+      const excludedByCut = Boolean(activeCut && firstIncludedMs === undefined);
+
       renderedCount++;
       const card = document.createElement('section');
-      card.className = includedIds && !includedIds.has(ch.id) && activeTab === 'chapters'
+      card.className = excludedByCut && activeTab === 'chapters'
         ? 'wv-chapter wv-chapter-excluded'
         : 'wv-chapter';
       card.dataset.chapterId = ch.id;
@@ -654,17 +738,22 @@ export function mountCompanionPanel(
       }
       const numEl = document.createElement('span');
       numEl.className = 'wv-chapter-num';
-      numEl.textContent = String(ch.index);
+      numEl.textContent = String(getChapterIndex(ch, ci));
       const titleEl = document.createElement('span');
       titleEl.textContent = ch.title;
       const timeEl = document.createElement('span');
       timeEl.className = 'wv-chapter-time';
-      timeEl.textContent = formatTimeMs(ch.start_ms);
+      timeEl.textContent = formatTimeMs(firstIncludedMs ?? ch.start_ms);
       head.append(numEl, titleEl, timeEl);
-      head.addEventListener('click', () => {
-        callbacks.onChapterSelect(ch);
-        callbacks.onSeek(ch.start_ms);
-      });
+      if (excludedByCut) {
+        head.disabled = true;
+        head.setAttribute('aria-disabled', 'true');
+      } else {
+        head.addEventListener('click', () => {
+          callbacks.onChapterSelect(ch);
+          callbacks.onSeek(firstIncludedMs ?? ch.start_ms);
+        });
+      }
       card.appendChild(head);
 
       let progFill: HTMLElement | null = null;
@@ -734,10 +823,55 @@ export function mountCompanionPanel(
         }
       }
 
+      const appendRevealBar = (
+        container: HTMLElement,
+        targetKind: 'snippet' | 'link',
+        itemId: string | undefined,
+        refs: readonly PreparedRevealReference[] | undefined,
+      ): void => {
+        const isRevealed = Boolean(itemId && activeReveal?.kind === targetKind && activeReveal.id === itemId);
+        const returnMs = isRevealed ? activeReveal?.returnMs : undefined;
+        const hasRefs = Boolean(refs && refs.length > 0);
+        if (returnMs === undefined && !hasRefs) return;
+        const bar = document.createElement('div');
+        bar.className = 'wv-reveal-bar';
+        if (returnMs !== undefined) {
+          const retBtn = document.createElement('button');
+          retBtn.type = 'button';
+          retBtn.className = 'wv-reveal-return';
+          retBtn.dataset.returnMs = String(returnMs);
+          retBtn.textContent = `↩ Return (${formatTimeMs(returnMs)})`;
+          retBtn.addEventListener('click', () => {
+            activeReveal = undefined;
+            if (callbacks.onReturn) callbacks.onReturn(returnMs);
+            else callbacks.onSeek(returnMs);
+            render();
+          });
+          bar.appendChild(retBtn);
+        }
+        if (refs) {
+          for (const ref of refs) {
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'wv-scene-chip';
+            chip.dataset.startMs = String(ref.startMs);
+            chip.dataset.interactionId = ref.interactionId;
+            chip.textContent = `${ref.label} · ${formatTimeMs(ref.startMs)}`;
+            chip.addEventListener('click', () => {
+              callbacks.onSeek(ref.startMs);
+            });
+            bar.appendChild(chip);
+          }
+        }
+        container.appendChild(bar);
+      };
+
       if (activeTab === 'code' || (activeTab === 'all' && Boolean(q))) {
         for (const sn of matchingSnippets) {
           const box = document.createElement('div');
-          box.className = 'wv-snippet';
+          const isRevealed = Boolean(sn.id && activeReveal?.kind === 'snippet' && activeReveal.id === sn.id);
+          box.className = isRevealed ? 'wv-snippet wv-reveal-highlight' : 'wv-snippet';
+          if (sn.id) box.dataset.snippetId = sn.id;
           const sh = document.createElement('div');
           sh.className = 'wv-snippet-head';
           const title = document.createElement('span');
@@ -769,6 +903,7 @@ export function mountCompanionPanel(
           code.textContent = sn.code;
           pre.appendChild(code);
           box.append(sh, pre);
+          appendRevealBar(box, 'snippet', sn.id, sn.id ? revealRefsBySnippet.get(sn.id) : undefined);
           card.appendChild(box);
         }
       }
@@ -780,6 +915,10 @@ export function mountCompanionPanel(
           wrap.className = 'wv-links';
           for (const ln of validLinks) {
             const href = safeHref(ln.url)!;
+            const item = document.createElement('div');
+            const isRevealed = Boolean(ln.id && activeReveal?.kind === 'link' && activeReveal.id === ln.id);
+            item.className = isRevealed ? 'wv-link-item wv-reveal-highlight' : 'wv-link-item';
+            if (ln.id) item.dataset.linkId = ln.id;
             const a = document.createElement('a');
             a.className = 'wv-link';
             a.href = href;
@@ -793,7 +932,9 @@ export function mountCompanionPanel(
             hostEl.textContent = formatLinkHost(href);
             a.append(lbl, hostEl);
             a.addEventListener('click', () => callbacks.onLink(ln, ch.id));
-            wrap.appendChild(a);
+            item.appendChild(a);
+            appendRevealBar(item, 'link', ln.id, ln.id ? revealRefsByLink.get(ln.id) : undefined);
+            wrap.appendChild(item);
           }
           card.appendChild(wrap);
         }
@@ -958,6 +1099,7 @@ export function mountCompanionPanel(
   return {
     setChapters(nextChapters: WebVideoChapter[]) {
       chapters = nextChapters;
+      activeReveal = undefined;
       updateTabCounts();
       render();
     },
@@ -965,6 +1107,51 @@ export function mountCompanionPanel(
       cuts = nextCuts;
       activeCutId = nextActiveCutId;
       render();
+    },
+    setRevealRefs(
+      refsBySnippet: ReadonlyMap<string, readonly PreparedRevealReference[]>,
+      refsByLink: ReadonlyMap<string, readonly PreparedRevealReference[]>,
+    ) {
+      revealRefsBySnippet = refsBySnippet;
+      revealRefsByLink = refsByLink;
+      render();
+    },
+    reveal(options: CompanionRevealOptions) {
+      if (query || searchInput.value) {
+        query = '';
+        searchInput.value = '';
+      }
+      const nextTab: CompanionTab = options.snippet
+        ? 'code'
+        : options.link
+          ? 'links'
+          : (options.tab ?? activeTab);
+      activeReveal = options.snippet
+        ? { kind: 'snippet', id: options.snippet, returnMs: options.returnMs }
+        : options.link
+          ? { kind: 'link', id: options.link, returnMs: options.returnMs }
+          : undefined;
+      activeTab = nextTab;
+      for (const b of tabBtns) {
+        const isCurrent = b.dataset.tab === nextTab;
+        b.classList.toggle('active', isCurrent);
+        b.setAttribute('aria-selected', isCurrent ? 'true' : 'false');
+      }
+      render();
+      const targetAttr = options.snippet
+        ? `[data-snippet-id="${typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(options.snippet) : options.snippet.replaceAll('"', '\\"')}"]`
+        : options.link
+          ? `[data-link-id="${typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(options.link) : options.link.replaceAll('"', '\\"')}"]`
+          : undefined;
+      if (targetAttr) {
+        const el = body.querySelector<HTMLElement>(targetAttr);
+        if (el) {
+          programmaticScrollUntil = performance.now() + 700;
+          el.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+          el.tabIndex = -1;
+          el.focus?.({ preventScroll: true });
+        }
+      }
     },
     setActiveTime(elapsedMs: number, playing = false) {
       currentMs = elapsedMs;

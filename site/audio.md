@@ -1,15 +1,15 @@
 ---
 title: Audio, Ducking & Captions
-description: Place speech and sound effects on the WebVideo master clock with fade envelopes, keyframed gain automation, stereo pan, automatic soundtrack ducking, and multi-track captions.
+description: Place speech, sound effects, and background music on the WebVideo master clock with fade envelopes, keyframed gain automation, stereo pan, automatic ducking, interaction-pause music, and multi-track captions.
 ---
 
 # Audio, ducking & captions
 
-WebVideo mixes discrete audio clips and background music through one shared Web Audio bus synchronized to the master clock.
+WebVideo mixes speech, sound effects, and background music through one unified `audio[]` array and shared Web Audio bus synchronized to the master clock.
 
-## Discrete audio clips (`audio[]`)
+## Speech and sound effects (`kind: "speech" | "sfx"`)
 
-Each entry in `audio[]` places a `kind: "speech"` (default) or `kind: "sfx"` clip on the timeline:
+Each entry in `audio[]` defaults to `kind: "speech"` (or set `kind: "sfx"` for sound effects) and requires `start_ms` and `end_ms`:
 
 ```json
 {
@@ -35,26 +35,35 @@ Each entry in `audio[]` places a `kind: "speech"` (default) or `kind: "sfx"` cli
 - **`gain[]`**: Keyframed volume automation on the master clock (`{ at_ms, value }`, multiplied with `volume`).
 - **`pan`**: Stereo placement from `-1` (hard left) to `1` (hard right) via `StereoPannerNode`.
 
-## Background music & automatic ducking (`soundtrack`)
+## Background music & automatic ducking (`kind: "music"`)
 
-Configure a looping background bed with optional speech-triggered ducking:
+Place one or more `kind: "music"` clips in `audio[]` for full-video scores, multi-act beds, or branch-specific tracks. On `kind: "music"`, `start_ms` defaults to `0`, `end_ms` defaults to `duration_ms`, and `loop` defaults to `true`:
 
 ```json
-"soundtrack": {
-  "src": "assets/bed.m4a",
-  "duration_ms": 64000,
-  "volume": 0.32,
-  "fade_in_ms": 600,
-  "fade_out_ms": 1800,
-  "ducking": {
-    "gain": 0.28,
-    "attack_ms": 180,
-    "release_ms": 420
+"audio": [
+  {
+    "id": "score",
+    "kind": "music",
+    "src": "assets/bed.m4a",
+    "duration_ms": 64000,
+    "volume": 0.32,
+    "fade_in_ms": 600,
+    "fade_out_ms": 1800,
+    "ducking": {
+      "gain": 0.28,
+      "attack_ms": 180,
+      "release_ms": 420
+    },
+    "continue_on_pause": true
   }
-}
+]
 ```
 
-The music begins to fade `attack_ms` before audible speech starts and returns to its regular level over `release_ms` after speech ends. Silent speech clips (`volume: 0` or an all-zero `gain[]` envelope) and muted child segments do not trigger ducking on either root or nested timelines. Viewers also get an independent music mixer (`♫`) in the player bar.
+The music begins to fade `attack_ms` before audible speech starts and returns to its regular level over `release_ms` after speech ends. Silent speech clips (`volume: 0` or an all-zero `gain[]` envelope) and muted child segments do not trigger ducking on either root or nested timelines. Whenever at least one `kind: "music"` clip is present, the reference player shows an independent music mixer (`♫`) controlling a shared gain bus for all music clips.
+
+### Keeping music alive on interaction pauses (`continue_on_pause`)
+
+Set `continue_on_pause: true` on a `kind: "music"` clip so it keeps playing at pause/ducked gain (`ducking.gain ?? 1` multiplied by the clip's evaluated gain at the paused timestamp) during scheduled interaction pauses (`pause: "start" | "end"`). Non-looping clips (`loop: false`) stop naturally if they reach their source end, and playback stops immediately on manual pause, mute, music-mute, or seek. When the viewer resumes or seeks, playback deterministically recovers to the master-clock buffer offset (with a ~150 ms equal-power crossfade in `@webvideo/player`).
 
 ## Multi-track captions (`captions[]`)
 

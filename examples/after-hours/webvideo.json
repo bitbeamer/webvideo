@@ -111,7 +111,7 @@
       "end_ms": 4000,
       "z": 3,
       "exit": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 200
       }
     },
@@ -123,11 +123,11 @@
       "end_ms": 8000,
       "z": 3,
       "enter": {
-        "type": "slide-up",
+        "kind": "slide-up",
         "duration_ms": 300
       },
       "exit": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 200
       }
     },
@@ -139,11 +139,11 @@
       "end_ms": 12000,
       "z": 3,
       "enter": {
-        "type": "slide-up",
+        "kind": "slide-up",
         "duration_ms": 300
       },
       "exit": {
-        "type": "fade",
+        "kind": "fade",
         "duration_ms": 200
       }
     }

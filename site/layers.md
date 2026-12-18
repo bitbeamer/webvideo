@@ -15,7 +15,7 @@ Every visual in `visuals[]` renders natively in the browser and shares one spati
 | `svg` | Crisp titles, diagrams, HUD badges, vector overlays | `src` |
 | `image` | Still photography or timed frame sequences | `src` or `frames: [{ at_ms, src }]` |
 | `video` | Background loops, screen captures, picture-in-picture clips | `src`, `segments[]`, `muted`, `volume` |
-| `webvideo` | Synchronized sub-compositions on the shared master clock | `src`, `cut`, `lang`, `segments[]`, `muted`, `volume`, `soundtrack` |
+| `webvideo` | Synchronized sub-compositions on the shared master clock | `src`, `cut`, `lang`, `segments[]`, `muted`, `volume`, `music` |
 
 ## Geometry & coordinate spaces
 
@@ -59,7 +59,7 @@ Layers map directly onto hardware-accelerated CSS compositing:
 
 ## Transitions, keyframes & custom easing
 
-Every layer supports `enter` and `exit` transitions (`type`: `"fade"`, `"scale"`, `"slide-up"`, `"slide-down"`, `"slide-left"`, `"slide-right"`, `"wipe-right"`, `"wipe-left"`, `"wipe-down"`, `"wipe-up"`, `"blur"`; `duration_ms`; optional `easing`).
+Every layer supports `enter` and `exit` transitions (`kind`: `"fade"`, `"scale"`, `"slide-up"`, `"slide-down"`, `"slide-left"`, `"slide-right"`, `"wipe-right"`, `"wipe-left"`, `"wipe-down"`, `"wipe-up"`, `"blur"`; `duration_ms`; optional `easing`).
 
 For continuous motion, add `motion.keyframes[]` with `"interpolation": "linear"` or Catmull-Rom `"smooth"`. Keyframes animate `box`, `x`, `y`, `crop`, `radius`, `opacity`, `scale`, `rotation_deg`, and `blur` (for deterministic rack-focus pulls).
 
@@ -81,11 +81,11 @@ Compose one WebVideo inside another stage-only (no nested transport chrome, Comp
   "kind": "webvideo",
   "src": "../totality/webvideo.json",
   "muted": true,
-  "soundtrack": false,
+  "music": false,
   "start_ms": 1200,
   "end_ms": 16000,
   "box": { "x": 0.67, "y": 0.16, "width": 0.29, "height": 0.29 },
-  "enter": { "type": "scale", "duration_ms": 460, "easing": "spring" },
+  "enter": { "kind": "scale", "duration_ms": 460, "easing": "spring" },
   "segments": [
     { "start_ms": 1200, "end_ms": 6500, "trim_start_ms": 12600, "rate": 1.25 },
     { "start_ms": 9000, "end_ms": 16000, "trim_start_ms": 23600, "rate": 1 }
@@ -95,5 +95,5 @@ Compose one WebVideo inside another stage-only (no nested transport chrome, Comp
 
 - Use `segments[]` to trim (`trim_start_ms`), vary playback `rate`, or leave gaps between segments. During a gap, the reference player holds the preceding segment’s end until the next segment starts.
 - Set `cut` or `lang` to select a named cut or localized variant of the child manifest.
-- Unmuted child `speech` clips route through the shared Web Audio bus and automatically duck the parent `soundtrack` (`soundtrack` on child layers defaults to `false`). Circular manifest graphs (`A -> B -> A`) and nesting deeper than `2` levels are rejected. When a child lives in a sibling folder, [preview the shared directory tree](/cli#preview-nested-bundles). See the [Nested Composition example](/examples#nested-composition) and [Format specification](/spec#visual-primitives).
-- **Origin boundaries & failure isolation**: Each nested manifest is evaluated in its own origin context—relative assets and `kind: "html"` views resolve against the child manifest URL, and active `kind: "html"` views must stay on that child’s own HTTP(S) origin (running in a sandboxed iframe without transferring host or parent permissions when cross-origin to the player). Passive media (`video`, `image`, `svg`, `audio`, `soundtrack`, `captions`) loads without script execution and may reference external HTTP(S) media URLs (subject to CORS where required). If a nested child manifest cannot load (for example due to a network error, CORS restriction, or invalid manifest), the parent’s audio, captions, seeking, and remaining layers continue working normally.
+- Unmuted child `speech` clips route through the shared Web Audio bus and automatically duck parent `kind: "music"` clips (`music` on child layers defaults to `false`). Nested stages have no Companion panel, so child `reveal` actions are suppressed and any child pause left with zero usable actions is skipped. Circular manifest graphs (`A -> B -> A`) and nesting deeper than `2` levels are rejected. When a child lives in a sibling folder, [preview the shared directory tree](/cli#preview-nested-bundles). See the [Nested Composition example](/examples#nested-composition) and [Format specification](/spec#visual-primitives).
+- **Origin boundaries & failure isolation**: Each nested manifest is evaluated in its own origin context—relative assets and `kind: "html"` views resolve against the child manifest URL, and active `kind: "html"` views must stay on that child’s own HTTP(S) origin (running in a sandboxed iframe without transferring host or parent permissions when cross-origin to the player). Passive media (`video`, `image`, `svg`, `audio`, `captions`) loads without script execution and may reference external HTTP(S) media URLs (subject to CORS where required). If a nested child manifest cannot load (for example due to a network error, CORS restriction, or invalid manifest), the parent’s audio, captions, seeking, and remaining layers continue working normally.

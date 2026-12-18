@@ -85,12 +85,12 @@
         "height": 0.064
       },
       "enter": {
-        "type": "scale",
+        "kind": "scale",
         "duration_ms": 260,
         "easing": "spring"
       },
       "exit": {
-        "type": "blur",
+        "kind": "blur",
         "duration_ms": 300
       },
       "motion": {
@@ -241,13 +241,15 @@
       "text": "Then daylight returns.",
       "fade_in_ms": 20,
       "fade_out_ms": 40
+    },
+    {
+      "id": "score",
+      "kind": "music",
+      "src": "assets/audio/music-ff128b0654581bb8.m4a",
+      "duration_ms": 48980,
+      "volume": 0.08912509381337455
     }
   ],
-  "soundtrack": {
-    "src": "assets/audio/music-ff128b0654581bb8.m4a",
-    "duration_ms": 48980,
-    "volume": 0.08912509381337455
-  },
   "captions": [
     {
       "lang": "en",
@@ -1269,17 +1271,25 @@
     {
       "id": "highlight",
       "label": "Totality highlight (0:26)",
-      "chapters": [
-        "totality",
-        "close"
+      "segments": [
+        {
+          "chapter": "totality"
+        },
+        {
+          "chapter": "close"
+        }
       ]
     },
     {
       "id": "geometry",
       "label": "Orbital geometry (0:17)",
-      "chapters": [
-        "alignment",
-        "path"
+      "segments": [
+        {
+          "chapter": "alignment"
+        },
+        {
+          "chapter": "path"
+        }
       ]
     }
   ],
@@ -1299,7 +1309,7 @@
         }
       },
       "action": {
-        "type": "link",
+        "kind": "link",
         "url": "https://science.nasa.gov/eclipses/types/"
       }
     },
@@ -1318,7 +1328,7 @@
         }
       },
       "action": {
-        "type": "seek",
+        "kind": "seek",
         "chapter": "totality"
       }
     }

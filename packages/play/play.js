@@ -259,24 +259,112 @@ const VALID_INTERACTION_KINDS = /* @__PURE__ */ new Set([
 	"hotspot",
 	"choice"
 ]);
+const VALID_AUDIO_KINDS = /* @__PURE__ */ new Set([
+	"speech",
+	"sfx",
+	"music"
+]);
+const VALID_COMPANION_TABS = /* @__PURE__ */ new Set([
+	"all",
+	"chapters",
+	"code",
+	"links"
+]);
+const VALID_TRANSITION_KINDS = /* @__PURE__ */ new Set([
+	"fade",
+	"scale",
+	"slide-up",
+	"slide-down",
+	"slide-left",
+	"slide-right",
+	"wipe-right",
+	"wipe-left",
+	"wipe-down",
+	"wipe-up",
+	"blur"
+]);
+function isPlainObject(value) {
+	return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+function validateMeta(label, value) {
+	if (value === void 0) return null;
+	if (!isPlainObject(value)) return `${label} meta must be an object`;
+	return null;
+}
+function validateTransition(label, value) {
+	if (value === void 0) return null;
+	if (!isPlainObject(value)) return `${label} must be an object`;
+	if ("type" in value && value.type !== void 0) return `${label} must use "kind" instead of "type"`;
+	if (!isNonEmptyString(value.kind) || !VALID_TRANSITION_KINDS.has(value.kind)) return `${label} has unsupported kind "${String(value.kind)}"`;
+	if (!isFiniteNumber(value.duration_ms) || value.duration_ms < 0) return `${label} requires duration_ms >= 0`;
+	return null;
+}
+function validateAction(label, value, chapterIds, snippetIds, linkIds) {
+	if (!isPlainObject(value)) return `${label} action must be an object`;
+	if ("type" in value && value.type !== void 0) return `${label} action must use "kind" instead of "type"`;
+	const kind = value.kind;
+	const hasChapter = value.chapter !== void 0;
+	const hasAtMs = value.at_ms !== void 0;
+	const hasSnippet = value.snippet !== void 0;
+	const hasLink = value.link !== void 0;
+	const hasTab = value.tab !== void 0;
+	const hasUrl = value.url !== void 0;
+	switch (kind) {
+		case "resume":
+			if (hasChapter || hasAtMs || hasSnippet || hasLink || hasTab || hasUrl) return `${label} resume action must not specify any target fields`;
+			return null;
+		case "link":
+			if (hasChapter || hasAtMs || hasSnippet || hasLink || hasTab) return `${label} link action must only specify url`;
+			if (!isNonEmptyString(value.url)) return `${label} link action requires a non-empty url`;
+			return null;
+		case "seek":
+			if (hasSnippet || hasLink || hasTab || hasUrl) return `${label} seek action may only specify chapter or at_ms`;
+			if ((hasChapter ? 1 : 0) + (hasAtMs ? 1 : 0) !== 1) return `${label} seek action must specify exactly one of chapter or at_ms`;
+			if (hasChapter) {
+				if (!isNonEmptyString(value.chapter) || !chapterIds.has(value.chapter)) return `${label} seek action references missing chapter "${String(value.chapter)}"`;
+			} else if (!isFiniteNumber(value.at_ms) || value.at_ms < 0) return `${label} seek action requires at_ms >= 0`;
+			return null;
+		case "reveal":
+			if (hasChapter || hasAtMs || hasUrl) return `${label} reveal action may only specify snippet, link, or tab`;
+			if ((hasSnippet ? 1 : 0) + (hasLink ? 1 : 0) + (hasTab ? 1 : 0) !== 1) return `${label} reveal action must specify exactly one of snippet, link, or tab`;
+			if (hasSnippet) {
+				if (!isNonEmptyString(value.snippet) || !snippetIds.has(value.snippet)) return `${label} reveal action references missing snippet "${String(value.snippet)}"`;
+			} else if (hasLink) {
+				if (!isNonEmptyString(value.link) || !linkIds.has(value.link)) return `${label} reveal action references missing link "${String(value.link)}"`;
+			} else if (!isNonEmptyString(value.tab) || !VALID_COMPANION_TABS.has(value.tab)) return `${label} reveal action has invalid tab "${String(value.tab)}"`;
+			return null;
+		default: return `${label} action has unsupported kind "${String(kind)}"`;
+	}
+}
 function validateWebVideoManifest(value) {
-	if (!value || typeof value !== "object") return "Manifest must be a JSON object";
+	if (!isPlainObject(value)) return "Manifest must be a JSON object";
 	const candidate = value;
 	if (candidate.version !== 1) return "Manifest version must be 1";
+	if ("soundtrack" in candidate && candidate.soundtrack !== void 0) return "Manifest soundtrack is not supported; use audio[] with kind \"music\"";
+	const rootMetaErr = validateMeta("Manifest", candidate.meta);
+	if (rootMetaErr) return rootMetaErr;
 	if (!Array.isArray(candidate.visuals)) return "Manifest visuals must be an array";
 	if (!isFiniteNumber(candidate.duration_ms) || candidate.duration_ms <= 0) return "Manifest duration_ms must be a positive number";
+	const durationMs = candidate.duration_ms;
 	const vp = candidate.viewport;
 	if (!vp || typeof vp !== "object" || !isFiniteNumber(vp.width) || !isFiniteNumber(vp.height) || vp.width <= 0 || vp.height <= 0) return "Manifest viewport requires positive width and height";
 	const byId = /* @__PURE__ */ new Map();
 	for (let i = 0; i < candidate.visuals.length; i++) {
 		const item = candidate.visuals[i];
-		if (!item || typeof item !== "object") return `Visual[${i}] must be an object`;
+		if (!isPlainObject(item)) return `Visual[${i}] must be an object`;
 		const v = item;
 		if (!isNonEmptyString(v.id)) return `Visual[${i}] requires a non-empty string id`;
 		if (byId.has(v.id)) return `Duplicate visual id "${v.id}"`;
 		if (!isNonEmptyString(v.kind) || !VALID_VISUAL_KINDS.has(v.kind)) return `Visual "${v.id}" has unsupported kind "${String(v.kind)}"`;
 		const intervalErr = validateInterval(`Visual "${v.id}"`, v.start_ms, v.end_ms);
 		if (intervalErr) return intervalErr;
+		const enterErr = validateTransition(`Visual "${v.id}" enter`, v.enter);
+		if (enterErr) return enterErr;
+		const exitErr = validateTransition(`Visual "${v.id}" exit`, v.exit);
+		if (exitErr) return exitErr;
+		const metaErr = validateMeta(`Visual "${v.id}"`, v.meta);
+		if (metaErr) return metaErr;
+		if (v.kind === "webvideo" && "soundtrack" in v && v.soundtrack !== void 0) return `Visual "${v.id}" must use "music" instead of "soundtrack"`;
 		if (v.kind === "video" || v.kind === "webvideo") {
 			const segErr = validateSegments(`Visual "${v.id}"`, v.segments);
 			if (segErr) return segErr;
@@ -314,43 +402,136 @@ function validateWebVideoManifest(value) {
 		const audioIds = /* @__PURE__ */ new Set();
 		for (let i = 0; i < candidate.audio.length; i++) {
 			const item = candidate.audio[i];
-			if (!item || typeof item !== "object") return `Audio[${i}] must be an object`;
+			if (!isPlainObject(item)) return `Audio[${i}] must be an object`;
 			const a = item;
 			if (!isNonEmptyString(a.id)) return `Audio[${i}] requires a non-empty string id`;
 			if (audioIds.has(a.id)) return `Duplicate audio id "${a.id}"`;
 			audioIds.add(a.id);
 			if (!isNonEmptyString(a.src)) return `Audio "${a.id}" requires a non-empty src`;
-			const intervalErr = validateInterval(`Audio "${a.id}"`, a.start_ms, a.end_ms);
-			if (intervalErr) return intervalErr;
+			const kind = a.kind === void 0 ? "speech" : a.kind;
+			if (!isNonEmptyString(kind) || !VALID_AUDIO_KINDS.has(kind)) return `Audio "${a.id}" has unsupported kind "${String(a.kind)}"`;
 			if (!isFiniteNumber(a.duration_ms) || a.duration_ms <= 0) return `Audio "${a.id}" requires duration_ms > 0`;
+			if (a.loop !== void 0 && typeof a.loop !== "boolean") return `Audio "${a.id}" loop must be a boolean`;
+			if (a.trim_start_ms !== void 0 && (!isFiniteNumber(a.trim_start_ms) || a.trim_start_ms < 0)) return `Audio "${a.id}" trim_start_ms must be >= 0`;
+			if (a.volume !== void 0 && (!isFiniteNumber(a.volume) || a.volume < 0 || a.volume > 2)) return `Audio "${a.id}" volume must be in [0, 2]`;
+			if (a.fade_in_ms !== void 0 && (!isFiniteNumber(a.fade_in_ms) || a.fade_in_ms < 0)) return `Audio "${a.id}" fade_in_ms must be >= 0`;
+			if (a.fade_out_ms !== void 0 && (!isFiniteNumber(a.fade_out_ms) || a.fade_out_ms < 0)) return `Audio "${a.id}" fade_out_ms must be >= 0`;
+			if (a.pan !== void 0 && (!isFiniteNumber(a.pan) || a.pan < -1 || a.pan > 1)) return `Audio "${a.id}" pan must be in [-1, 1]`;
+			if (a.gain !== void 0) {
+				if (!Array.isArray(a.gain) || a.gain.length === 0) return `Audio "${a.id}" gain must be a non-empty array`;
+				for (let g = 0; g < a.gain.length; g++) {
+					const kf = a.gain[g];
+					if (!isPlainObject(kf) || !isFiniteNumber(kf.at_ms) || kf.at_ms < 0 || !isFiniteNumber(kf.value) || kf.value < 0 || kf.value > 2) return `Audio "${a.id}" gain[${g}] requires at_ms >= 0 and value in [0, 2]`;
+				}
+			}
+			if (kind === "music") {
+				const startMs = a.start_ms === void 0 ? 0 : a.start_ms;
+				const endMs = a.end_ms === void 0 ? durationMs : a.end_ms;
+				const intervalErr = validateInterval(`Audio "${a.id}"`, startMs, endMs);
+				if (intervalErr) return intervalErr;
+				if (endMs > durationMs) return `Audio "${a.id}" end_ms cannot exceed manifest duration_ms`;
+				if (a.speaker !== void 0) return `Audio "${a.id}" speaker is not valid on kind "music"`;
+				if (a.text !== void 0) return `Audio "${a.id}" text is not valid on kind "music"`;
+				if (a.continue_on_pause !== void 0 && typeof a.continue_on_pause !== "boolean") return `Audio "${a.id}" continue_on_pause must be a boolean`;
+				if (a.ducking !== void 0) {
+					if (!isPlainObject(a.ducking)) return `Audio "${a.id}" ducking must be an object`;
+					if (!isFiniteNumber(a.ducking.gain) || a.ducking.gain < 0 || a.ducking.gain > 1) return `Audio "${a.id}" ducking.gain must be in [0, 1]`;
+					if (a.ducking.attack_ms !== void 0 && (!isFiniteNumber(a.ducking.attack_ms) || a.ducking.attack_ms < 0)) return `Audio "${a.id}" ducking.attack_ms must be >= 0`;
+					if (a.ducking.release_ms !== void 0 && (!isFiniteNumber(a.ducking.release_ms) || a.ducking.release_ms < 0)) return `Audio "${a.id}" ducking.release_ms must be >= 0`;
+				}
+			} else {
+				const intervalErr = validateInterval(`Audio "${a.id}"`, a.start_ms, a.end_ms);
+				if (intervalErr) return intervalErr;
+				if (a.ducking !== void 0) return `Audio "${a.id}" ducking is only valid on kind "music"`;
+				if (a.continue_on_pause !== void 0) return `Audio "${a.id}" continue_on_pause is only valid on kind "music"`;
+			}
 		}
 	}
-	const chapterIds = /* @__PURE__ */ new Set();
+	const chapterMap = /* @__PURE__ */ new Map();
+	const snippetIds = /* @__PURE__ */ new Set();
+	const linkIds = /* @__PURE__ */ new Set();
 	if (candidate.chapters !== void 0) {
 		if (!Array.isArray(candidate.chapters)) return "Manifest chapters must be an array";
 		for (let i = 0; i < candidate.chapters.length; i++) {
 			const item = candidate.chapters[i];
-			if (!item || typeof item !== "object") return `Chapter[${i}] must be an object`;
+			if (!isPlainObject(item)) return `Chapter[${i}] must be an object`;
 			const ch = item;
 			if (!isNonEmptyString(ch.id)) return `Chapter[${i}] requires a non-empty string id`;
-			if (chapterIds.has(ch.id)) return `Duplicate chapter id "${ch.id}"`;
-			chapterIds.add(ch.id);
+			if (chapterMap.has(ch.id)) return `Duplicate chapter id "${ch.id}"`;
+			if (ch.index !== void 0 && (!Number.isInteger(ch.index) || ch.index < 0)) return `Chapter "${ch.id}" index must be an integer >= 0`;
 			const intervalErr = validateInterval(`Chapter "${ch.id}"`, ch.start_ms, ch.end_ms);
 			if (intervalErr) return intervalErr;
+			if (ch.end_ms > durationMs) return `Chapter "${ch.id}" end_ms cannot exceed manifest duration_ms`;
+			const metaErr = validateMeta(`Chapter "${ch.id}"`, ch.meta);
+			if (metaErr) return metaErr;
+			chapterMap.set(ch.id, {
+				startMs: ch.start_ms,
+				endMs: ch.end_ms
+			});
+			if (ch.snippets !== void 0) {
+				if (!Array.isArray(ch.snippets)) return `Chapter "${ch.id}" snippets must be an array`;
+				for (let s = 0; s < ch.snippets.length; s++) {
+					const snip = ch.snippets[s];
+					if (!isPlainObject(snip)) return `Chapter "${ch.id}" snippet[${s}] must be an object`;
+					if (snip.id !== void 0) {
+						if (!isNonEmptyString(snip.id)) return `Chapter "${ch.id}" snippet[${s}] id must be a non-empty string`;
+						if (snippetIds.has(snip.id)) return `Duplicate snippet id "${snip.id}"`;
+						snippetIds.add(snip.id);
+					}
+				}
+			}
+			if (ch.links !== void 0) {
+				if (!Array.isArray(ch.links)) return `Chapter "${ch.id}" links must be an array`;
+				for (let l = 0; l < ch.links.length; l++) {
+					const link = ch.links[l];
+					if (!isPlainObject(link)) return `Chapter "${ch.id}" link[${l}] must be an object`;
+					if (link.id !== void 0) {
+						if (!isNonEmptyString(link.id)) return `Chapter "${ch.id}" link[${l}] id must be a non-empty string`;
+						if (linkIds.has(link.id)) return `Duplicate link id "${link.id}"`;
+						linkIds.add(link.id);
+					}
+				}
+			}
 		}
 	}
+	const chapterIds = new Set(chapterMap.keys());
 	if (candidate.cuts !== void 0) {
 		if (!Array.isArray(candidate.cuts)) return "Manifest cuts must be an array";
 		const cutIds = /* @__PURE__ */ new Set();
 		for (let i = 0; i < candidate.cuts.length; i++) {
 			const item = candidate.cuts[i];
-			if (!item || typeof item !== "object") return `Cut[${i}] must be an object`;
+			if (!isPlainObject(item)) return `Cut[${i}] must be an object`;
 			const cut = item;
 			if (!isNonEmptyString(cut.id)) return `Cut[${i}] requires a non-empty string id`;
 			if (cutIds.has(cut.id)) return `Duplicate cut id "${cut.id}"`;
 			cutIds.add(cut.id);
-			if (!Array.isArray(cut.chapters) || cut.chapters.length === 0) return `Cut "${cut.id}" requires a non-empty chapters array`;
-			for (const chId of cut.chapters) if (!isNonEmptyString(chId) || !chapterIds.has(chId)) return `Cut "${cut.id}" references missing chapter "${String(chId)}"`;
+			if ("chapters" in cut && cut.chapters !== void 0) return `Cut "${cut.id}" must use "segments" instead of "chapters"`;
+			if (!Array.isArray(cut.segments) || cut.segments.length === 0) return `Cut "${cut.id}" requires a non-empty segments array`;
+			let prevEndMs;
+			for (let s = 0; s < cut.segments.length; s++) {
+				const seg = cut.segments[s];
+				if (!isPlainObject(seg)) return `Cut "${cut.id}" segment[${s}] must be an object`;
+				const hasChapter = seg.chapter !== void 0;
+				const hasStart = seg.start_ms !== void 0;
+				const hasEnd = seg.end_ms !== void 0;
+				let startMs;
+				let endMs;
+				if (hasChapter && !hasStart && !hasEnd) {
+					if (!isNonEmptyString(seg.chapter) || !chapterMap.has(seg.chapter)) return `Cut "${cut.id}" segment[${s}] references missing chapter "${String(seg.chapter)}"`;
+					const ch = chapterMap.get(seg.chapter);
+					startMs = ch.startMs;
+					endMs = ch.endMs;
+					if (endMs > durationMs) return `Cut "${cut.id}" segment[${s}] end_ms cannot exceed manifest duration_ms`;
+				} else if (!hasChapter && hasStart && hasEnd) {
+					const segErr = validateInterval(`Cut "${cut.id}" segment[${s}]`, seg.start_ms, seg.end_ms);
+					if (segErr) return segErr;
+					startMs = seg.start_ms;
+					endMs = seg.end_ms;
+					if (endMs > durationMs) return `Cut "${cut.id}" segment[${s}] end_ms cannot exceed manifest duration_ms`;
+				} else return `Cut "${cut.id}" segment[${s}] must specify either chapter or both start_ms and end_ms`;
+				if (prevEndMs !== void 0 && startMs < prevEndMs) return `Cut "${cut.id}" segment[${s}] must be strictly chronological and non-overlapping`;
+				prevEndMs = endMs;
+			}
 		}
 	}
 	if (candidate.camera !== void 0) {
@@ -358,7 +539,7 @@ function validateWebVideoManifest(value) {
 		const cameraIds = /* @__PURE__ */ new Set();
 		for (let i = 0; i < candidate.camera.length; i++) {
 			const item = candidate.camera[i];
-			if (!item || typeof item !== "object") return `Camera[${i}] must be an object`;
+			if (!isPlainObject(item)) return `Camera[${i}] must be an object`;
 			const cam = item;
 			if (!isNonEmptyString(cam.id)) return `Camera[${i}] requires a non-empty string id`;
 			if (cameraIds.has(cam.id)) return `Duplicate camera id "${cam.id}"`;
@@ -381,7 +562,7 @@ function validateWebVideoManifest(value) {
 		const interIds = /* @__PURE__ */ new Set();
 		for (let i = 0; i < candidate.interactions.length; i++) {
 			const item = candidate.interactions[i];
-			if (!item || typeof item !== "object") return `Interaction[${i}] must be an object`;
+			if (!isPlainObject(item)) return `Interaction[${i}] must be an object`;
 			const inter = item;
 			if (!isNonEmptyString(inter.id)) return `Interaction[${i}] requires a non-empty string id`;
 			if (interIds.has(inter.id)) return `Duplicate interaction id "${inter.id}"`;
@@ -389,7 +570,32 @@ function validateWebVideoManifest(value) {
 			if (!isNonEmptyString(inter.kind) || !VALID_INTERACTION_KINDS.has(inter.kind)) return `Interaction "${inter.id}" has unsupported kind "${String(inter.kind)}"`;
 			const intervalErr = validateInterval(`Interaction "${inter.id}"`, inter.start_ms, inter.end_ms);
 			if (intervalErr) return intervalErr;
+			const metaErr = validateMeta(`Interaction "${inter.id}"`, inter.meta);
+			if (metaErr) return metaErr;
 			if (inter.visual !== void 0 && (!isNonEmptyString(inter.visual) || !visualIds.has(inter.visual))) return `Interaction "${inter.id}" references missing visual "${String(inter.visual)}"`;
+			if (inter.kind === "choice") {
+				if (inter.action !== void 0) return `Interaction "${inter.id}" (choice) must not specify a top-level action`;
+				if (!Array.isArray(inter.choices) || inter.choices.length === 0) return `Interaction "${inter.id}" (choice) requires a non-empty choices array`;
+				const choiceIds = /* @__PURE__ */ new Set();
+				for (let c = 0; c < inter.choices.length; c++) {
+					const choice = inter.choices[c];
+					if (!isPlainObject(choice)) return `Interaction "${inter.id}" choice[${c}] must be an object`;
+					if (!isNonEmptyString(choice.label)) return `Interaction "${inter.id}" choice[${c}] requires a non-empty label`;
+					if (choice.id !== void 0) {
+						if (!isNonEmptyString(choice.id)) return `Interaction "${inter.id}" choice[${c}] id must be a non-empty string`;
+						if (choiceIds.has(choice.id)) return `Interaction "${inter.id}" has duplicate choice id "${choice.id}"`;
+						choiceIds.add(choice.id);
+					}
+					if (choice.chapter !== void 0 || choice.at_ms !== void 0 || choice.url !== void 0) return `Interaction "${inter.id}" choice[${c}] must use action instead of flat chapter/at_ms/url`;
+					const actionErr = validateAction(`Interaction "${inter.id}" choice[${c}]`, choice.action, chapterIds, snippetIds, linkIds);
+					if (actionErr) return actionErr;
+				}
+			} else {
+				if (inter.choices !== void 0) return `Interaction "${inter.id}" (${inter.kind}) must not specify choices`;
+				if (inter.action === void 0) return `Interaction "${inter.id}" (${inter.kind}) requires an action`;
+				const actionErr = validateAction(`Interaction "${inter.id}"`, inter.action, chapterIds, snippetIds, linkIds);
+				if (actionErr) return actionErr;
+			}
 		}
 	}
 	return null;

@@ -609,7 +609,7 @@ test('#50: host/player/view bridges allow controls, choices, and active geometry
         end_ms: 2000,
         label: 'Pick destination',
         target: { box: { x: 0.5, y: 0.5, width: 0.2, height: 0.1 } },
-        choices: [{ label: 'Jump to v2', at_ms: 2500 }],
+        choices: [{ id: 'jump-v2', label: 'Jump to v2', action: { kind: 'seek', at_ms: 2500 } }],
       },
     ],
   };
