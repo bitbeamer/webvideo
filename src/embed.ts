@@ -29,7 +29,27 @@ const FORWARDED_EVENTS = new Set([
   'webvideo:copy',
   'webvideo:link',
   'webvideo:interaction',
+  'webvideo:fullscreen',
 ]);
+
+const activeFullscreenHosts = new Set<HTMLElement>();
+let savedDocOverflow: string | undefined;
+
+function setHostFullscreenLock(host: HTMLElement, active: boolean): void {
+  host.toggleAttribute('data-wv-fullscreen', active);
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  if (active) {
+    if (activeFullscreenHosts.size === 0) {
+      savedDocOverflow = root.style.overflow;
+      root.style.overflow = 'hidden';
+    }
+    activeFullscreenHosts.add(host);
+  } else if (activeFullscreenHosts.delete(host) && activeFullscreenHosts.size === 0) {
+    root.style.overflow = savedDocOverflow ?? '';
+    savedDocOverflow = undefined;
+  }
+}
 
 class WebVideoPlayerElement extends HTMLElement {
   static observedAttributes = [...OBSERVED_ATTRIBUTES];
@@ -75,6 +95,10 @@ class WebVideoPlayerElement extends HTMLElement {
           }
         }
       }
+      if (msg.type === 'webvideo:fullscreen') {
+        // Fallback fullscreen inside the iframe: grow the host element to fill the viewport.
+        setHostFullscreenLock(this, rawDetail.active === true);
+      }
       if (msg.type === 'webvideo:state' || msg.type === 'webvideo:ready') {
         this.#state = { ...this.#state, ...sanitizePlayerStatePatch(rawDetail) };
       }
@@ -97,6 +121,7 @@ class WebVideoPlayerElement extends HTMLElement {
 
   disconnectedCallback(): void {
     window.removeEventListener('message', this.#onMessage);
+    setHostFullscreenLock(this, false);
     this.#clearRevealTimer();
   }
 
@@ -231,7 +256,7 @@ class WebVideoPlayerElement extends HTMLElement {
     const bgAttr = this.getAttribute('background')?.trim().toLowerCase();
     const hostBg = bgAttr === 'transparent' ? 'transparent' : theme === 'light' ? '#e6ecf2' : '#0b0f19';
     const scheme = bgAttr === 'transparent' ? 'normal' : theme === 'light' ? 'light' : 'dark';
-    const css = `:host{display:block;width:100%;aspect-ratio:${aspect};border-radius:var(--wv-radius,var(--sv-radius,12px));overflow:hidden;background:${hostBg};color-scheme:${scheme}}\niframe{display:block;width:100%;height:100%;border:0;background:${hostBg};color-scheme:${scheme};opacity:0;transition:opacity .16s ease}\niframe.ready{opacity:1}`;
+    const css = `:host{display:block;width:100%;aspect-ratio:${aspect};border-radius:var(--wv-radius,var(--sv-radius,12px));overflow:hidden;background:${hostBg};color-scheme:${scheme}}\niframe{display:block;width:100%;height:100%;border:0;background:${hostBg};color-scheme:${scheme};opacity:0;transition:opacity .16s ease}\niframe.ready{opacity:1}\n:host([data-wv-fullscreen]){position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;max-width:none;aspect-ratio:auto;border-radius:0;z-index:2147483647}`;
 
     if (!this.#frame) {
       shadow.innerHTML = `<style>${css}</style>`;
@@ -259,6 +284,7 @@ class WebVideoPlayerElement extends HTMLElement {
       const value = new URL(srcUrl).searchParams.get(changed);
       this.#send('setAppearance', { [changed]: changed === 'theme' ? (value === 'light' ? 'light' : 'dark') : value });
     } else {
+      setHostFullscreenLock(this, false);
       this.#ready = false;
       this.#pendingCommands.length = 0;
       this.#clearRevealTimer();

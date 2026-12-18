@@ -83,7 +83,7 @@ Append query parameters to any reference player page to deep-link into an exact 
 | `C` | Toggle captions |
 | `T` | Toggle Companion panel |
 | `/` | Open Companion panel and focus search |
-| `F` | Toggle full-player fullscreen (stage + Companion) |
+| `F` | Toggle full-player fullscreen (stage + Companion); falls back to filling the browser viewport where the Fullscreen API is unavailable |
 | `S` | Toggle stage-only fullscreen |
 | `?` | Open keyboard shortcuts dialog |
 | `Escape` | Close open popovers or shortcuts dialog |

@@ -108,6 +108,7 @@ player.addEventListener('webvideo:interaction', event => {
 | `webvideo:copy` | Viewer copied a Companion code or terminal snippet (`chapterId`, `kind`, `label`, `language`). |
 | `webvideo:link` | Viewer followed a Companion reference link (`chapterId`, `label`, `url`). |
 | `webvideo:interaction` | Viewer activated a stage `cta`, `hotspot`, or `choice` (`id`, `kind`, `label`, `action`, `choice`). |
+| `webvideo:fullscreen` | The player entered or left its viewport-filling fallback (`active`) because the browser has no usable Fullscreen API, for example Brave or other WebKit views on iPadOS/iOS. `<webvideo-player>` grows itself to the viewport while `active` is `true`. |
 | `webvideo:ended` | Playback reached the end of the timeline or active cut (`elapsedMs`). |
 | `webvideo:error` | A reported load or language switch failed (`message`). Check browser requests separately for missing media. |
 
