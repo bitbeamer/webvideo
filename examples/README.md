@@ -14,6 +14,7 @@ Every subfolder in `examples/` is a schema-validated [WebVideo 1.0](../SPEC.md) 
 | [`above-the-ridge/`](above-the-ridge/) | **Above the Ridge** | Multi-object Catmull-Rom `smooth` curves (PNG balloon + `svg` birds) over a moving landscape while typography stays pinned in `space: "frame"`. |
 | [`interactive-tour/`](interactive-tour/) | **Interactive Dashboard Tour** | Timed `image` `frames[]` sequence paired with a bound `cursor` effect (glides & click ripples), named `cuts[]`, and auto-pausing (`pause: "start" \| "end"`) `hotspot`, `choice`, and `cta` stage interactions. |
 | [`nested/`](nested/) | **Nested Composition** | Composes `dive` (`cut: "short"`), `totality` (variable-rate `segments[]`), and `above-the-ridge` as synchronized `kind: "webvideo"` layers on one master clock with wipes, spring scale, and blur dissolve. |
+| [`elk-bugle/`](elk-bugle/) | **Yellowstone Elk Bugle** | A transparent [HTML view](elk-bugle/views/comic/index.html) draws comic speech bubbles with SVG tails that track the elk’s muzzle. The MP4 keeps its original stereo audio. The clip and stills come from [Elk Bugle Three](https://www.nps.gov/media/video/view.htm?id=D6BBF79D-155D-451F-67E2164CFD4ED5DB) by NPS/Neal Herbert (public domain). |
 | [`basic/`](basic/) | **Explore WebVideo** | Minimal two-chapter `svg` + copyable `code` snippet bundle referenced by [`SPEC.md`](../SPEC.md) and unit tests. |
 
 All examples above are also hosted live at **[webvideo.dev/examples.html](https://webvideo.dev/examples.html)**.

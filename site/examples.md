@@ -69,6 +69,12 @@ Composes **Beneath the Surface** (`cut: "short"`), **Totality** (variable-rate `
 
 [Preview the shared examples tree](/cli#preview-nested-bundles) to keep all three child manifests reachable.
 
+## Yellowstone Elk Bugle
+
+Can an elk use his inside voice? Comic speech bubbles follow his muzzle while the MP4 plays its original stereo recording. [Jump to the call](/examples/elk-bugle/?chapter=bugle) or turn on captions to follow the sound.
+
+<Example src="/examples/elk-bugle/webvideo.json" title="Yellowstone Elk Bugle" />
+
 ## Explore WebVideo
 
 The smallest example: two SVG files and two chapters. At 0:05 the title changes. [Open the second chapter with its code snippet](/examples/basic/?chapter=link&panel=1&tab=code), inspect [the manifest](/examples/basic/webvideo.json) or [copy the source files](https://github.com/webvideo-dev/webvideo/tree/main/examples/basic). The [CLI guide](/cli) explains local playback.

@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "title": "Yellowstone Elk Bugle",
+  "description": "A bull elk at Mammoth Hot Springs tries to use his inside voice. Comic speech bubbles follow his movements over the original Yellowstone field recording.",
+  "lang": "en",
+  "poster": "poster.jpg",
+  "accent": "#e8b565",
+  "viewport": { "width": 1280, "height": 720 },
+  "duration_ms": 15061,
+  "visuals": [
+    {
+      "id": "elk",
+      "kind": "video",
+      "src": "assets/elk-bugle.mp4",
+      "muted": false,
+      "volume": 1,
+      "start_ms": 0,
+      "end_ms": 15061
+    },
+    {
+      "id": "dialogue",
+      "kind": "html",
+      "title": "The elk’s inside voice",
+      "src": "views/comic/index.html",
+      "view": "comic",
+      "interactive_on_pause": false,
+      "z": 1,
+      "start_ms": 0,
+      "end_ms": 15061
+    }
+  ],
+  "chapters": [
+    {
+      "id": "sagebrush",
+      "index": 1,
+      "title": "Through the sagebrush",
+      "start_ms": 0,
+      "end_ms": 7000,
+      "thumbnail": "assets/sagebrush.jpg",
+      "transcript": [],
+      "links": [],
+      "snippets": []
+    },
+    {
+      "id": "bugle",
+      "index": 2,
+      "title": "The bugle",
+      "start_ms": 7000,
+      "end_ms": 15061,
+      "thumbnail": "poster.jpg",
+      "transcript": [],
+      "links": [
+        {
+          "label": "Elk Bugle Three · NPS/Neal Herbert (public domain)",
+          "url": "https://www.nps.gov/media/video/view.htm?id=D6BBF79D-155D-451F-67E2164CFD4ED5DB"
+        }
+      ],
+      "snippets": []
+    }
+  ],
+  "captions": [
+    {
+      "lang": "en",
+      "label": "English",
+      "cues": [
+        { "index": 1, "start_ms": 7700, "end_ms": 11100, "text": "[A soft grunt, then a high, echoing bugle]" }
+      ]
+    }
+  ],
+  "files": [
+    {
+      "path": "assets/elk-bugle.mp4",
+      "bytes": 5795780,
+      "sha256": "81ccc045257c9d51b5dd3269f00833c31c33295fe1b52245e7d7879c276846bd"
+    },
+    {
+      "path": "assets/fonts/bangers-latin.woff2",
+      "bytes": 23528,
+      "sha256": "04f54ff42ea2b8fc50b4259c29c60b1e05e606b769c2fb541c98624346c9767c"
+    },
+    {
+      "path": "assets/fonts/OFL.txt",
+      "bytes": 4387,
+      "sha256": "01f0dea3bc499f7fcc471577fe3a8d7df6e74e6b456d2228b767a239740811ae"
+    },
+    {
+      "path": "assets/sagebrush.jpg",
+      "bytes": 11889,
+      "sha256": "4df223e9c7a48c365aed30ebb30a488fbb65e73c8efe4cdbf3fe988b1d277d14"
+    },
+    {
+      "path": "poster.jpg",
+      "bytes": 75811,
+      "sha256": "f627c00c1e2da5ebeb6cfd568a488f145760d1033586c9633ddcc808cf2637fb"
+    },
+    {
+      "path": "views/comic/index.html",
+      "bytes": 8531,
+      "sha256": "22007f9cb666c2f5b97ab6e558aa311fb40f4e3d4f5dcabe73685b4e9fa31ca1"
+    }
+  ]
+}
