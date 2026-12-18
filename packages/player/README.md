@@ -155,7 +155,8 @@ The reference player (`player.js`) implements a complete interactive viewing int
 
 | Key | Action |
 | --- | --- |
-| `Space` | Play / pause |
+| `Space` | Play / pause across player controls (hotspots, choices, transcript entries, and Companion buttons); preserves native typing in inputs, selects, editable fields, editors, and dialogs |
+| `Enter` | Activate the focused control (hotspot, choice, button, link, tab, or transcript entry) |
 | `←` / `→` | Seek ±5 seconds (when scrubber is focused: ±1s, or `Shift` + arrow for ±5s) |
 | `Home` / `End` | Jump to start / end (when scrubber is focused) |
 | `[` / `]` | Previous / next chapter |

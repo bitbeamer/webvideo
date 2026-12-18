@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Make boxed `hotspot` interactions clickable across their full `target.box` during playback (aligned through motion, camera moves, resizing, and fullscreen), preserve playback by default on `reveal` (with optional `playback: "pause"`), and keep plain `Space` mapped to play/pause across focused player controls while `Enter` activates the focused control.
 - Reduce playback work for long cuts and nested videos by reusing chapter and speech timing data, skipping unchanged Web Audio settings and updating interactive controls only at their time boundaries.
 
 ## 1.5.2

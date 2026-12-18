@@ -786,7 +786,7 @@ export function mountCompanionPanel(
           p.setAttribute('role', 'button');
           p.setAttribute('aria-label', `Jump to ${formatTimeMs(block.start_ms)}`);
           p.addEventListener('keydown', (e: KeyboardEvent) => {
-            if (e.key === 'Enter' || e.key === ' ') {
+            if (e.key === 'Enter') {
               e.preventDefault();
               callbacks.onSeek(block.start_ms);
             }

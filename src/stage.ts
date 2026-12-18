@@ -455,7 +455,8 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
   const visualsById = timeline.rawVisualsById;
   const visualsWithEffects = timeline.visualsWithEffects;
   const triggeredPauses = new Set<string>();
-  const renderedInteractions = new Map<string, HTMLDivElement>();
+  const renderedInteractions = new Map<string, { wrap: HTMLElement; isBoxed: boolean; lastStyleKey: string }>();
+  let lastCam = { scale: 1, tx: 0, ty: 0 };
 
   const audioBufferCache = new Map<string, AudioBuffer>();
   const failedAudioUrls = new Set<string>();
@@ -1378,18 +1379,76 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     rebuildSurfaceInteractions();
     renderedInteractions.clear();
     interactionsHost.innerHTML = '';
-    syncInteractions(lastRenderedNowMs, false);
+    syncInteractions(lastRenderedNowMs, false, lastCam);
   }
 
-  function syncInteractions(nowMs: number, playing: boolean): void {
-    lastInteractionPlayMs = playing ? nowMs : undefined;
-    includeInteractionStartNext = false;
+  function resolveInteractionBox(
+    inter: WebVideoInteraction,
+    nowMs: number,
+    cam: { scale: number; tx: number; ty: number },
+  ): NormalizedBox {
+    let box: NormalizedBox = (inter.target ? resolveGeometry(inter.id, inter.target, inter.visual)?.box : undefined)
+      ?? inter.target?.box
+      ?? { x: 0.5, y: 0.5, width: 0, height: 0 };
+    let isFrameSpace = false;
+    if (inter.visual) {
+      const pv = timeline.visualsById.get(inter.visual);
+      if (pv) {
+        isFrameSpace = pv.visual.space === 'frame';
+        const vs = evaluatePreparedVisualState(timeline, pv, nowMs);
+        box = {
+          x: vs.box.x + vs.offsetX + box.x * vs.box.width,
+          y: vs.box.y + vs.offsetY + box.y * vs.box.height,
+          width: box.width * vs.box.width,
+          height: box.height * vs.box.height,
+        };
+      }
+    }
+    if (!isFrameSpace && (cam.scale !== 1 || cam.tx !== 0 || cam.ty !== 0)) {
+      box = {
+        x: 0.5 + (box.x - 0.5 + cam.tx) * cam.scale,
+        y: 0.5 + (box.y - 0.5 + cam.ty) * cam.scale,
+        width: box.width * cam.scale,
+        height: box.height * cam.scale,
+      };
+    }
+    return box;
+  }
 
+  function positionInteractionElement(
+    entry: { wrap: HTMLElement; isBoxed: boolean; lastStyleKey: string },
+    box: NormalizedBox,
+  ): void {
+    if (entry.isBoxed) {
+      const left = `${box.x * 100}%`;
+      const top = `${box.y * 100}%`;
+      const width = `${box.width * 100}%`;
+      const height = `${box.height * 100}%`;
+      const key = `${left}|${top}|${width}|${height}`;
+      if (key === entry.lastStyleKey) return;
+      entry.lastStyleKey = key;
+      entry.wrap.style.left = left;
+      entry.wrap.style.top = top;
+      entry.wrap.style.width = width;
+      entry.wrap.style.height = height;
+    } else {
+      const left = `${(box.x + box.width / 2) * 100}%`;
+      const top = `${(box.y + box.height / 2) * 100}%`;
+      const key = `${left}|${top}`;
+      if (key === entry.lastStyleKey) return;
+      entry.lastStyleKey = key;
+      entry.wrap.style.left = left;
+      entry.wrap.style.top = top;
+    }
+  }
+
+  function updateActiveInteractions(nowMs: number): void {
     // Membership is stable between boundaries, even when seeking backwards.
+    // Geometry can still change on every frame.
     if (nowMs >= activeFromMs && nowMs < activeUntilMs) return;
     for (const inter of activeInteractions) {
       if (nowMs >= inter.start_ms && nowMs < inter.end_ms) continue;
-      renderedInteractions.get(inter.id)?.remove();
+      renderedInteractions.get(inter.id)?.wrap.remove();
       renderedInteractions.delete(inter.id);
     }
     activeInteractions.length = 0;
@@ -1406,88 +1465,86 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         activeInteractions.push(inter);
       }
     }
-
-    for (let i = 0; i < activeInteractions.length; i++) {
-      const inter = activeInteractions[i];
-      let wrap = renderedInteractions.get(inter.id);
-      if (!wrap) {
-        wrap = createInteractionElement(inter);
-        renderedInteractions.set(inter.id, wrap);
-        interactionsHost.insertBefore(wrap, interactionsHost.children.item(i));
-      }
-
-      let box: NormalizedBox = inter.target?.box ?? { x: 0.5, y: 0.5, width: 0, height: 0 };
-      if (inter.visual) {
-        const pv = timeline.visualsById.get(inter.visual);
-        if (pv) {
-          const vs = evaluatePreparedVisualState(timeline, pv, nowMs);
-          box = {
-            x: vs.box.x + vs.offsetX + box.x * vs.box.width,
-            y: vs.box.y + vs.offsetY + box.y * vs.box.height,
-            width: box.width * vs.box.width,
-            height: box.height * vs.box.height,
-          };
-        }
-      }
-      const cx = (box.x + box.width / 2) * 100;
-      const cy = (box.y + box.height / 2) * 100;
-      wrap.style.left = `${cx}%`;
-      wrap.style.top = `${cy}%`;
-    }
   }
 
-  function createInteractionElement(inter: WebVideoInteraction): HTMLDivElement {
-    const wrap = document.createElement('div');
-    wrap.className = 'wv-inter-item';
-    wrap.dataset.interactionId = inter.id;
-
-    const runAction = (action: WebVideoAction | undefined, choice?: WebVideoInteractionChoice) => {
-      host.onInteractionAction?.(inter, action, choice);
-    };
-
-    if (inter.kind === 'cta') {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'wv-inter-cta';
-      btn.textContent = inter.label || 'Continue';
-      btn.addEventListener('click', e => { e.stopPropagation(); runAction(inter.action); });
-      wrap.appendChild(btn);
-    } else if (inter.kind === 'hotspot') {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'wv-inter-hotspot';
-      btn.setAttribute('aria-label', inter.label || 'Interactive hotspot');
-      if (inter.label) {
-        const lbl = document.createElement('span');
-        lbl.textContent = inter.label;
-        btn.appendChild(lbl);
+  function syncInteractions(
+    nowMs: number,
+    playing: boolean,
+    cam: { scale: number; tx: number; ty: number } = lastCam,
+  ): void {
+    lastInteractionPlayMs = playing ? nowMs : undefined;
+    includeInteractionStartNext = false;
+    updateActiveInteractions(nowMs);
+    for (let i = 0; i < activeInteractions.length; i++) {
+      const inter = activeInteractions[i];
+      const existing = renderedInteractions.get(inter.id);
+      const box = resolveInteractionBox(inter, nowMs, cam);
+      const isBoxed = inter.kind === 'hotspot' && box.width > 0 && box.height > 0;
+      if (existing && existing.isBoxed === isBoxed) {
+        positionInteractionElement(existing, box);
+        continue;
       }
-      btn.addEventListener('click', e => { e.stopPropagation(); runAction(inter.action); });
-      wrap.appendChild(btn);
-    } else if (inter.kind === 'choice') {
-      const card = document.createElement('div');
-      card.className = 'wv-inter-choice';
-      if (inter.label) {
-        const h = document.createElement('p');
-        h.className = 'wv-inter-choice-title';
-        h.textContent = inter.label;
-        card.appendChild(h);
+      if (existing) {
+        existing.wrap.remove();
+        renderedInteractions.delete(inter.id);
       }
-      const list = document.createElement('div');
-      list.className = 'wv-inter-choice-list';
-      for (const ch of inter.choices ?? []) {
+
+      const wrap = document.createElement('div');
+      wrap.className = isBoxed ? 'wv-inter-item wv-inter-item-box' : 'wv-inter-item';
+      wrap.dataset.interactionId = inter.id;
+
+      const runAction = (action: WebVideoAction | undefined, choice?: WebVideoInteractionChoice) => {
+        host.onInteractionAction?.(inter, action, choice);
+      };
+
+      if (inter.kind === 'cta') {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'wv-inter-choice-btn';
-        if (ch.id) btn.dataset.choiceId = ch.id;
-        btn.textContent = ch.label;
-        btn.addEventListener('click', e => { e.stopPropagation(); runAction(ch.action, ch); });
-        list.appendChild(btn);
+        btn.className = 'wv-inter-cta';
+        btn.textContent = inter.label || 'Continue';
+        btn.addEventListener('click', e => { e.stopPropagation(); runAction(inter.action); });
+        wrap.appendChild(btn);
+      } else if (inter.kind === 'hotspot') {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = isBoxed ? 'wv-inter-hotspot wv-inter-hotspot-box' : 'wv-inter-hotspot';
+        btn.setAttribute('aria-label', inter.label || 'Interactive hotspot');
+        if (inter.label) {
+          const lbl = document.createElement('span');
+          if (isBoxed) lbl.className = 'wv-inter-hotspot-label';
+          lbl.textContent = inter.label;
+          btn.appendChild(lbl);
+        }
+        btn.addEventListener('click', e => { e.stopPropagation(); runAction(inter.action); });
+        wrap.appendChild(btn);
+      } else if (inter.kind === 'choice') {
+        const card = document.createElement('div');
+        card.className = 'wv-inter-choice';
+        if (inter.label) {
+          const h = document.createElement('p');
+          h.className = 'wv-inter-choice-title';
+          h.textContent = inter.label;
+          card.appendChild(h);
+        }
+        const list = document.createElement('div');
+        list.className = 'wv-inter-choice-list';
+        for (const ch of inter.choices ?? []) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'wv-inter-choice-btn';
+          if (ch.id) btn.dataset.choiceId = ch.id;
+          btn.textContent = ch.label;
+          btn.addEventListener('click', e => { e.stopPropagation(); runAction(ch.action, ch); });
+          list.appendChild(btn);
+        }
+        card.appendChild(list);
+        wrap.appendChild(card);
       }
-      card.appendChild(list);
-      wrap.appendChild(card);
+      const entry = { wrap, isBoxed, lastStyleKey: '' };
+      positionInteractionElement(entry, box);
+      renderedInteractions.set(inter.id, entry);
+      interactionsHost.insertBefore(wrap, interactionsHost.children.item(i));
     }
-    return wrap;
   }
 
   function resize(widthPx: number, heightPx: number): boolean {
@@ -1562,6 +1619,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       }
       return FULL_STAGE_BOX;
     });
+    lastCam = cam;
     const nextStageTransform = cam.scale !== 1
       ? `scale(${cam.scale}) translate(${cam.tx * 100}%, ${cam.ty * 100}%)`
       : '';
@@ -1838,7 +1896,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
 
     // 5. Vector effects & stage interactions
     renderEffectsOnly(visualNowMs);
-    syncInteractions(visualNowMs, playing);
+    syncInteractions(visualNowMs, playing, cam);
   }
 
   function stopSingleActiveSource(clipId: string): void {

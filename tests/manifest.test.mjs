@@ -115,7 +115,14 @@ test('schema and runtime reject ambiguous actions, obsolete fields and invalid a
   rejectBoth('seek with both chapter and at_ms', m => { m.interactions[0].action = { kind: 'seek', chapter: 'ch1', at_ms: 500 }; });
   rejectBoth('reveal with zero targets', m => { m.interactions[0].action = { kind: 'reveal' }; });
   rejectBoth('reveal with two targets', m => { m.interactions[0].action = { kind: 'reveal', snippet: 'snip-1', tab: 'code' }; });
+  rejectBoth('reveal with invalid playback value', m => { m.interactions[0].action = { kind: 'reveal', snippet: 'snip-1', playback: 'resume' }; });
+  rejectBoth('seek with playback field', m => { m.interactions[0].action = { kind: 'seek', at_ms: 500, playback: 'pause' }; });
   rejectBoth('link without url', m => { m.interactions[0].action = { kind: 'link' }; });
+
+  const withRevealPause = structuredClone(valid);
+  withRevealPause.interactions[0].action = { kind: 'reveal', snippet: 'snip-1', playback: 'pause' };
+  assert.equal(validate(withRevealPause), true, 'Ajv should accept reveal with playback: "pause"');
+  assert.equal(validateWebVideoManifest(withRevealPause), null, 'Runtime should accept reveal with playback: "pause"');
   rejectBoth('legacy action.type', m => { m.interactions[0].action = { type: 'resume' }; });
   rejectBoth('legacy enter.type', m => { m.visuals[0].enter = { type: 'fade', duration_ms: 200 }; });
   rejectBoth('legacy soundtrack', m => { m.soundtrack = { src: 'bed.wav', duration_ms: 5000 }; });

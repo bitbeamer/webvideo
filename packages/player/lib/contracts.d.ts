@@ -386,6 +386,7 @@ export type WebVideoAction = {
     snippet?: never;
     link?: never;
     tab?: never;
+    playback?: never;
     url?: never;
 } | {
     kind: 'seek';
@@ -394,6 +395,7 @@ export type WebVideoAction = {
     snippet?: never;
     link?: never;
     tab?: never;
+    playback?: never;
     url?: never;
 } | {
     kind: 'seek';
@@ -402,10 +404,12 @@ export type WebVideoAction = {
     snippet?: never;
     link?: never;
     tab?: never;
+    playback?: never;
     url?: never;
 } | {
     kind: 'reveal';
     snippet: string;
+    playback?: 'pause';
     link?: never;
     tab?: never;
     chapter?: never;
@@ -414,6 +418,7 @@ export type WebVideoAction = {
 } | {
     kind: 'reveal';
     link: string;
+    playback?: 'pause';
     snippet?: never;
     tab?: never;
     chapter?: never;
@@ -422,6 +427,7 @@ export type WebVideoAction = {
 } | {
     kind: 'reveal';
     tab: WebVideoCompanionTab;
+    playback?: 'pause';
     snippet?: never;
     link?: never;
     chapter?: never;
@@ -435,6 +441,7 @@ export type WebVideoAction = {
     snippet?: never;
     link?: never;
     tab?: never;
+    playback?: never;
 };
 export interface WebVideoInteractionChoice {
     id?: string;
