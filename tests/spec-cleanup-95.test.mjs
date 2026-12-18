@@ -1591,6 +1591,14 @@ test('nested segment pause and resume mapping, trim offsets, 4x music stability,
     audio: [{ id: 'short', kind: 'music', src: '/short.wav', duration_ms: 1500, loop: false, continue_on_pause: true }],
     interactions: [{ id: 'incoming', kind: 'cta', start_ms: 3000, end_ms: 3900, pause: 'start', action: { kind: 'resume' } }],
   };
+  manifests['/quick-pauses.json'] = {
+    ...manifests['/r4-child.json'],
+    audio: [{ id: 'music', kind: 'music', src: '/bed6s.wav', duration_ms: 6000, continue_on_pause: true }],
+    interactions: [500, 550].map(start_ms => ({
+      id: 'pause-' + start_ms, kind: 'cta', start_ms, end_ms: start_ms + 200,
+      pause: 'start', action: { kind: 'resume' },
+    })),
+  };
   manifests['/incoming-parent.json'] = {
     ...manifests['/r3-parent.json'],
     visuals: [{ ...manifests['/r3-parent.json'].visuals[0], src: '/incoming.json' }],
@@ -1623,7 +1631,7 @@ test('nested segment pause and resume mapping, trim offsets, 4x music stability,
   try {
     // Drive the real player in exact 100 ms frames so the boundary is always
     // crossed in a single frame, regardless of the browser's refresh rate.
-    const playFrames = async (path, count, resume = false) => {
+    const playFrames = async (path, count, resumes = 0) => {
       await cdp.navigate(base + '/' + path);
       return cdp.evalJs(`(async () => {
         const wait = async predicate => {
@@ -1642,6 +1650,17 @@ test('nested segment pause and resume mapping, trim offsets, 4x music stability,
         const stop = proto.stop;
         proto.start = function(...args) { starts.push(args[1]); return start.apply(this, args); };
         proto.stop = function(...args) { stops++; return stop.apply(this, args); };
+        // An already-started curve can survive cancellation in Chromium.
+        const ends = new WeakMap();
+        const overlaps = [];
+        for (const method of ['setValueCurveAtTime', 'setTargetAtTime']) {
+          const native = AudioParam.prototype[method];
+          AudioParam.prototype[method] = function(...args) {
+            if (args[1] < ends.get(this)) overlaps.push(method);
+            if (method === 'setValueCurveAtTime') ends.set(this, args[1] + args[2]);
+            return native.apply(this, args);
+          };
+        }
         const frames = new Map();
         let id = 0;
         window.requestAnimationFrame = fn => { frames.set(++id, fn); return id; };
@@ -1656,22 +1675,31 @@ test('nested segment pause and resume mapping, trim offsets, 4x music stability,
         play.click();
         await wait(() => frames.size > 0 && (get('#wv-music-btn').hidden || starts.length > 0));
         let ts = performance.now();
-        for (let i = 0; i < ${count}; i++) {
+        const step = () => {
           ts += 100;
           const batch = [...frames.values()];
           frames.clear();
           for (const fn of batch) fn(ts);
-        }
+        };
+        for (let i = 0; i < ${count}; i++) step();
         const paused = play.getAttribute('aria-label') === 'Play';
         const time = shareTime();
         const button = get('[data-interaction-id] button');
-        if (${resume}) button.click();
+        for (let i = 0; i < ${resumes}; i++) {
+          if (i) step();
+          if (play.getAttribute('aria-label') !== 'Play') throw new Error('Expected an interaction pause');
+          get('[data-interaction-id] button').click();
+        }
         return { paused, time, hasButton: !!button, starts, stops,
-          resumedAt: ${resume} ? shareTime() : undefined };
+          overlaps, resumedAt: ${resumes} ? shareTime() : undefined };
       })()`);
     };
 
-    const repeated = await playFrames('r1-parent/index.html?t=1.49&rate=4', 1, true);
+    const quick = await playFrames('quick-pauses/index.html?t=0.46&rate=1', 1, 2);
+    assert.deepEqual(quick.overlaps, []);
+    assert.deepEqual(quick.starts.map(t => Math.round(t * 1000)), [460, 500, 550]);
+
+    const repeated = await playFrames('r1-parent/index.html?t=1.49&rate=4', 1, 1);
     assert.ok(repeated.paused);
     assert.equal(repeated.time, 1.499);
     assert.equal(repeated.resumedAt, 1.5, 'Resume must stay in the second occurrence');

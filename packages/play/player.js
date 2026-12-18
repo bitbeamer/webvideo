@@ -4458,13 +4458,8 @@ function createWebVideoStage(options) {
 				if (existing) {
 					existing.pausedContinue = true;
 					existing.source.playbackRate.value = 1;
-					if (existing.crossfadeUntilSec !== void 0 && ctx.currentTime < existing.crossfadeUntilSec) {
-						const curVal = Math.max(0, existing.gain.gain.value);
-						existing.gain.gain.cancelScheduledValues(0);
-						existing.gain.gain.setValueAtTime(curVal, ctx.currentTime);
-						existing.crossfadeUntilSec = void 0;
-					}
-					existing.gain.gain.setTargetAtTime(pauseGain, ctx.currentTime, .03);
+					const pauseAt = Math.max(ctx.currentTime, existing.fadeIn?.untilSec ?? 0);
+					existing.gain.gain.setTargetAtTime(pauseGain, pauseAt, .03);
 				} else if (!endedDuringPauseIds.has(pc.clip.id)) {
 					const buf = audioBufferCache.get(withCacheBust(pc.url));
 					if (!buf) continue;
@@ -4518,13 +4513,14 @@ function createWebVideoStage(options) {
 				const masterOffsetSec = buf ? computeAudioClipBufferOffsetSec(clip, nowMs, buf.duration, manifest.duration_ms) : void 0;
 				activeAudioSources.delete(clip.id);
 				const nowTime = ctx.currentTime;
-				const currentGain = Math.max(0, existing.gain.gain.value);
+				const fadeStart = Math.max(nowTime, existing.fadeIn?.untilSec ?? 0);
+				const currentGain = existing.fadeIn && nowTime < existing.fadeIn.untilSec ? existing.fadeIn.targetGain : Math.max(0, existing.gain.gain.value);
 				try {
-					existing.gain.gain.cancelScheduledValues(0);
-					existing.gain.gain.setValueCurveAtTime(buildEqualPowerFadeOut(currentGain), nowTime, MUSIC_RESUME_CROSSFADE_SEC);
+					existing.gain.gain.cancelScheduledValues(fadeStart);
+					existing.gain.gain.setValueCurveAtTime(buildEqualPowerFadeOut(currentGain), fadeStart, MUSIC_RESUME_CROSSFADE_SEC);
 				} catch {
-					existing.gain.gain.setValueAtTime(currentGain, nowTime);
-					existing.gain.gain.linearRampToValueAtTime(0, nowTime + MUSIC_RESUME_CROSSFADE_SEC);
+					existing.gain.gain.setValueAtTime(currentGain, fadeStart);
+					existing.gain.gain.linearRampToValueAtTime(0, fadeStart + MUSIC_RESUME_CROSSFADE_SEC);
 				}
 				const fading = {
 					source: existing.source,
@@ -4539,19 +4535,20 @@ function createWebVideoStage(options) {
 					fading.source.disconnect();
 					fading.gain.disconnect();
 					fading.panner?.disconnect();
-				}, Math.round(190));
+				}, Math.round((fadeStart - nowTime + MUSIC_RESUME_CROSSFADE_SEC + .04) * 1e3));
 				fadingAudioSources.add(fading);
 				if (buf && masterOffsetSec !== void 0) {
 					const nextEntry = startAudioClipNode(ctx, dest, pc, buf, masterOffsetSec, 0, playbackRate, nowMs, false);
-					nextEntry.crossfadeUntilSec = nowTime + MUSIC_RESUME_CROSSFADE_SEC + .01;
 					try {
-						nextEntry.gain.gain.cancelScheduledValues(nowTime);
-						nextEntry.gain.gain.setValueCurveAtTime(buildEqualPowerFadeIn(targetClipGain), nowTime, MUSIC_RESUME_CROSSFADE_SEC);
+						nextEntry.gain.gain.setValueCurveAtTime(buildEqualPowerFadeIn(targetClipGain), fadeStart, MUSIC_RESUME_CROSSFADE_SEC);
 					} catch {
-						nextEntry.crossfadeUntilSec = void 0;
-						nextEntry.gain.gain.setValueAtTime(0, nowTime);
-						nextEntry.gain.gain.linearRampToValueAtTime(targetClipGain, nowTime + MUSIC_RESUME_CROSSFADE_SEC);
+						nextEntry.gain.gain.setValueAtTime(0, fadeStart);
+						nextEntry.gain.gain.linearRampToValueAtTime(targetClipGain, fadeStart + MUSIC_RESUME_CROSSFADE_SEC);
 					}
+					nextEntry.fadeIn = {
+						untilSec: Math.max(fadeStart, ctx.currentTime) + MUSIC_RESUME_CROSSFADE_SEC,
+						targetGain: targetClipGain
+					};
 				}
 				continue;
 			}
@@ -4563,9 +4560,9 @@ function createWebVideoStage(options) {
 				startAudioClipNode(ctx, dest, pc, buf, offsetSec, targetClipGain, playbackRate, nowMs, false);
 			} else {
 				existing.source.playbackRate.value = playbackRate;
-				if (existing.crossfadeUntilSec !== void 0) {
-					if (ctx.currentTime < existing.crossfadeUntilSec) continue;
-					existing.crossfadeUntilSec = void 0;
+				if (existing.fadeIn) {
+					if (ctx.currentTime < existing.fadeIn.untilSec) continue;
+					existing.fadeIn = void 0;
 				}
 				existing.gain.gain.setTargetAtTime(targetClipGain, ctx.currentTime, pc.isMusic ? .03 : .015);
 			}

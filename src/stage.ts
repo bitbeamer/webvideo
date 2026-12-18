@@ -198,7 +198,7 @@ interface ActiveAudioSource {
   gain: GainNode;
   panner?: StereoPannerNode;
   pausedContinue?: boolean;
-  crossfadeUntilSec?: number;
+  fadeIn?: { untilSec: number; targetGain: number };
 }
 
 interface FadingAudioSource {
@@ -2108,13 +2108,9 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         if (existing) {
           existing.pausedContinue = true;
           existing.source.playbackRate.value = 1;
-          if (existing.crossfadeUntilSec !== undefined && ctx.currentTime < existing.crossfadeUntilSec) {
-            const curVal = Math.max(0, existing.gain.gain.value);
-            existing.gain.gain.cancelScheduledValues(0);
-            existing.gain.gain.setValueAtTime(curVal, ctx.currentTime);
-            existing.crossfadeUntilSec = undefined;
-          }
-          existing.gain.gain.setTargetAtTime(pauseGain, ctx.currentTime, 0.03);
+          // Chromium can retain a running value curve after cancellation.
+          const pauseAt = Math.max(ctx.currentTime, existing.fadeIn?.untilSec ?? 0);
+          existing.gain.gain.setTargetAtTime(pauseGain, pauseAt, 0.03);
         } else if (!endedDuringPauseIds.has(pc.clip.id)) {
           const buf = audioBufferCache.get(withCacheBust(pc.url));
           if (!buf) continue;
@@ -2194,13 +2190,17 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
 
         // Fade out the drifted interaction-pause source over ~150 ms (equal-power)
         const nowTime = ctx.currentTime;
-        const currentGain = Math.max(0, existing.gain.gain.value);
+        const fadeStart = Math.max(nowTime, existing.fadeIn?.untilSec ?? 0);
+        const currentGain = existing.fadeIn && nowTime < existing.fadeIn.untilSec
+          ? existing.fadeIn.targetGain
+          : Math.max(0, existing.gain.gain.value);
         try {
-          existing.gain.gain.cancelScheduledValues(0);
-          existing.gain.gain.setValueCurveAtTime(buildEqualPowerFadeOut(currentGain), nowTime, MUSIC_RESUME_CROSSFADE_SEC);
+          // Remove queued pause automation without touching an earlier fade-in.
+          existing.gain.gain.cancelScheduledValues(fadeStart);
+          existing.gain.gain.setValueCurveAtTime(buildEqualPowerFadeOut(currentGain), fadeStart, MUSIC_RESUME_CROSSFADE_SEC);
         } catch {
-          existing.gain.gain.setValueAtTime(currentGain, nowTime);
-          existing.gain.gain.linearRampToValueAtTime(0, nowTime + MUSIC_RESUME_CROSSFADE_SEC);
+          existing.gain.gain.setValueAtTime(currentGain, fadeStart);
+          existing.gain.gain.linearRampToValueAtTime(0, fadeStart + MUSIC_RESUME_CROSSFADE_SEC);
         }
         const fading: FadingAudioSource = {
           source: existing.source,
@@ -2213,21 +2213,24 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
           fading.source.disconnect();
           fading.gain.disconnect();
           fading.panner?.disconnect();
-        }, Math.round((MUSIC_RESUME_CROSSFADE_SEC + 0.04) * 1000));
+        }, Math.round((fadeStart - nowTime + MUSIC_RESUME_CROSSFADE_SEC + 0.04) * 1000));
         fadingAudioSources.add(fading);
 
         // Start a deterministic master-clock source fading in over ~150 ms
         if (buf && masterOffsetSec !== undefined) {
           const nextEntry = startAudioClipNode(ctx, dest, pc, buf, masterOffsetSec, 0, playbackRate, nowMs, false);
-          nextEntry.crossfadeUntilSec = nowTime + MUSIC_RESUME_CROSSFADE_SEC + 0.01;
           try {
-            nextEntry.gain.gain.cancelScheduledValues(nowTime);
-            nextEntry.gain.gain.setValueCurveAtTime(buildEqualPowerFadeIn(targetClipGain), nowTime, MUSIC_RESUME_CROSSFADE_SEC);
+            nextEntry.gain.gain.setValueCurveAtTime(buildEqualPowerFadeIn(targetClipGain), fadeStart, MUSIC_RESUME_CROSSFADE_SEC);
           } catch {
-            nextEntry.crossfadeUntilSec = undefined;
-            nextEntry.gain.gain.setValueAtTime(0, nowTime);
-            nextEntry.gain.gain.linearRampToValueAtTime(targetClipGain, nowTime + MUSIC_RESUME_CROSSFADE_SEC);
+            nextEntry.gain.gain.setValueAtTime(0, fadeStart);
+            nextEntry.gain.gain.linearRampToValueAtTime(targetClipGain, fadeStart + MUSIC_RESUME_CROSSFADE_SEC);
           }
+          // The audio clock can advance while creating the source. A start in
+          // the past is clamped by Web Audio to the actual scheduling time.
+          nextEntry.fadeIn = {
+            untilSec: Math.max(fadeStart, ctx.currentTime) + MUSIC_RESUME_CROSSFADE_SEC,
+            targetGain: targetClipGain,
+          };
         }
         continue;
       }
@@ -2240,9 +2243,9 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         startAudioClipNode(ctx, dest, pc, buf, offsetSec, targetClipGain, playbackRate, nowMs, false);
       } else {
         existing.source.playbackRate.value = playbackRate;
-        if (existing.crossfadeUntilSec !== undefined) {
-          if (ctx.currentTime < existing.crossfadeUntilSec) continue;
-          existing.crossfadeUntilSec = undefined;
+        if (existing.fadeIn) {
+          if (ctx.currentTime < existing.fadeIn.untilSec) continue;
+          existing.fadeIn = undefined;
         }
         existing.gain.gain.setTargetAtTime(targetClipGain, ctx.currentTime, pc.isMusic ? 0.03 : 0.015);
       }
