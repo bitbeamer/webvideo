@@ -717,6 +717,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     if (v.kind === 'video') {
       const vid = document.createElement('video');
       vid.src = assetUrl(v.src);
+      if (manifest.poster) vid.poster = assetUrl(manifest.poster);
       vid.playsInline = true;
       vid.preload = 'auto';
       vid.muted = v.muted ?? initialMuted;

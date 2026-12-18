@@ -6,6 +6,7 @@
     "height": 720
   },
   "duration_ms": 12000,
+  "poster": "poster.jpg",
   "visuals": [
     {
       "id": "backdrop",
@@ -209,6 +210,11 @@
       "path": "assets/poster-3.svg",
       "bytes": 708,
       "sha256": "06bdc1077fe9eb31b2c80079e50f8e79e5a60d8c808d687eb98e447c0dfdd24c"
+    },
+    {
+      "path": "poster.jpg",
+      "bytes": 76017,
+      "sha256": "72e89f8a05414aebd463b4faa312fda2fbce01954320d6ae056444c80c4d8375"
     }
   ]
 }
