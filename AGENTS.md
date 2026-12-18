@@ -50,9 +50,9 @@ Update only the documentation whose documented surface changed:
 - **Format contract, schema, or `postMessage` bridge.** Update [SPEC.md](SPEC.md) and [schemas/webvideo.v1.json](schemas/webvideo.v1.json).
 - **Player UI, `<webvideo-player>` attributes/methods/events, or keyboard shortcuts.** Update [packages/player/README.md](packages/player/README.md) and [site/player.md](site/player.md) (or [site/embed.md](site/embed.md)).
 - **`@webvideo/play` CLI flags or server behavior.** Update [packages/play/README.md](packages/play/README.md) and [site/cli.md](site/cli.md).
-- **Examples.** Update [examples/README.md](examples/README.md) or [site/examples.md](site/examples.md) (and keep post-deploy smoke-check paths in `bitbeamer/slidevideo-dev`'s `.github/workflows/deploy-webvideo.yml` aligned when adding/removing hosted site examples).
+- **Examples.** Update [examples/README.md](examples/README.md) or [site/examples.md](site/examples.md) (and keep post-deploy smoke-check paths in `bitbeamer/webvideo-internal`'s `.github/workflows/deploy-webvideo.yml` aligned when adding/removing hosted site examples).
 
 ## Releases and deployment
 
 - **npm packages (`@webvideo/player`, `@webvideo/play`).** Trigger `.github/workflows/release.yml` on `bitbeamer/webvideo` (`main`) with `patch`, `minor`, `major`, or an explicit `version`; it bumps, builds, tests, commits, tags `v*`, and dispatches `.github/workflows/publish.yml` against that tag for npm Trusted Publishing (manual `v*` tag pushes also trigger `publish.yml`).
-- **`https://webvideo.dev/` deployment.** Trigger `.github/workflows/deploy-webvideo.yml` on `bitbeamer/slidevideo-dev` (`main`), which checks out `bitbeamer/webvideo`, runs `build` + `test` + `site:build`, syncs S3 + CloudFront, and verifies HTTPS, MIME types, and `Access-Control-Allow-Origin: *`.
+- **`https://webvideo.dev/` deployment.** Trigger `.github/workflows/deploy-webvideo.yml` on `bitbeamer/webvideo-internal` (`main`), which checks out `bitbeamer/webvideo`, runs `build` + `test` + `site:build`, syncs S3 + CloudFront, and verifies HTTPS, MIME types, and `Access-Control-Allow-Origin: *`.

@@ -6,3 +6,4 @@ site/spec.md
 site/changelog.md
 site/.vitepress/cache/
 site/.vitepress/dist/
+private/
