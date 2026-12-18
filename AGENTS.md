@@ -13,6 +13,8 @@ WebVideo is an open, browser-native format and reference runtime for interactive
 ## Execution and token discipline
 
 - **Skip unrequested ceremonies.** Work directly on local, reversible changes without writing unrequested plans or worklists.
+- **Read only what answers the question.** Locate the relevant symbol or heading with `rg`, then read the matching lines and enough surrounding code to understand them. Reuse earlier excerpts unless the file changed or more context is needed.
+- **Limit routine tool output to 1,000 tokens per call.** Filter command and web search results before returning them to the main thread. Keep full build and test logs in temporary files and return the exit status, a short summary and relevant failures.
 - **Guard the main context window.** Never read PNG, JPEG, or WebP screenshots/thumbnails or large generated `webvideo.json` manifests into the main thread. Query JSON fields with `node -e` or `jq`. Delegate Playwright visual checks, screenshot inspection, and `ffmpeg`/`ffprobe` probes to `verifier` ([.agents/agents/verifier/agent.md](.agents/agents/verifier/agent.md) in Antigravity; [.codex/agents/verifier.toml](.codex/agents/verifier.toml) in Codex). Never spawn `self` for verification.
 - **Preview servers.** Bind local preview servers to `0.0.0.0` on standard browser-safe HTTP ports such as `8080` or `4173` (avoid browser-restricted ports like `4190`). Restart `vitepress preview` after `npm run site:build` so it serves the fresh `site/.vitepress/dist/` tree.
 - **Verify once per edit batch.** Finish related edits before building or testing. Reuse passing checks when inputs are unchanged.
