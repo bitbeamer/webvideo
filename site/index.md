@@ -13,7 +13,7 @@ const { isDark } = useData()
 <div class="wv-home">
 <header>
 <div>
-<span class="version">FORMAT VERSION 1.0</span>
+<span class="version">FORMAT VERSION 1.0 · APACHE-2.0</span>
 <h1><img :src="isDark ? '/logo-dark.svg' : '/logo-light.svg'" alt="">WebVideo</h1>
 <p>WebVideo is an open format for interactive video. A JSON timeline tells a browser player when to show HTML, SVG, images and clips, play audio, and let viewers choose what happens next.</p>
 </div>

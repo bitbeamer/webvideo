@@ -9,6 +9,7 @@ const Ajv = createRequire(join(root, 'package.json'))('ajv')
 
 const SITE_URL = 'https://webvideo.dev'
 const DEFAULT_DESCRIPTION = 'Interactive browser-native video rendered live with WebVideo 1.0.'
+const DEFAULT_UPLOAD_DATE = '2026-12-15T00:00:00Z'
 
 function escapeAttr(value) {
   return String(value ?? '')
@@ -18,6 +19,18 @@ function escapeAttr(value) {
     .replaceAll('>', '&gt;')
 }
 
+function formatIsoDuration(durationMs) {
+  const totalSeconds = Math.max(1, Math.round(Number(durationMs || 0) / 1000))
+  const hours = Math.floor(totalSeconds / 3600)
+  const minutes = Math.floor((totalSeconds % 3600) / 60)
+  const seconds = totalSeconds % 60
+  return `PT${hours ? `${hours}H` : ''}${minutes ? `${minutes}M` : ''}${seconds || (!hours && !minutes) ? `${seconds}S` : ''}`
+}
+
+function safeJsonLd(data) {
+  return JSON.stringify(data).replaceAll('<', '\\u003c')
+}
+
 async function playerPage(folder, title, script, manifest, viewport = { width: 1280, height: 720 }, noindex = false, meta = {}) {
   await mkdir(folder, { recursive: true })
   const aspect = `${viewport.width} / ${viewport.height}`
@@ -25,6 +38,16 @@ async function playerPage(folder, title, script, manifest, viewport = { width: 1
   const desc = escapeAttr(meta.description || DEFAULT_DESCRIPTION)
   const ogImage = escapeAttr(meta.posterUrl || `${SITE_URL}/og-preview.jpg`)
   const canonical = meta.canonicalUrl ? escapeAttr(meta.canonicalUrl) : ''
+  const videoJsonLd = !noindex && meta.canonicalUrl ? `\n<script type="application/ld+json">${safeJsonLd({
+    '@context': 'https://schema.org',
+    '@type': 'VideoObject',
+    name: title,
+    description: meta.description || DEFAULT_DESCRIPTION,
+    thumbnailUrl: [meta.posterUrl || `${SITE_URL}/og-preview.jpg`],
+    uploadDate: meta.uploadDate || DEFAULT_UPLOAD_DATE,
+    ...(meta.durationMs ? { duration: formatIsoDuration(meta.durationMs) } : {}),
+    embedUrl: meta.canonicalUrl,
+  })}</script>` : ''
   const socialTags = noindex ? '\n<meta name="robots" content="noindex">' : `
 <meta name="description" content="${desc}">${canonical ? `\n<link rel="canonical" href="${canonical}">` : ''}
 <meta property="og:site_name" content="WebVideo">
@@ -37,7 +60,7 @@ async function playerPage(folder, title, script, manifest, viewport = { width: 1
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="${safeTitle}">
 <meta name="twitter:description" content="${desc}">
-<meta name="twitter:image" content="${ogImage}">`
+<meta name="twitter:image" content="${ogImage}">${videoJsonLd}`
   await writeFile(join(folder, 'index.html'), `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">${socialTags}
@@ -125,8 +148,9 @@ for (const entry of entries) {
   }
 
   const primary = await json(join(dstDir, 'webvideo.json'))
+  const exampleBaseUrl = `${SITE_URL}/examples/${slug}/`
   const posterUrl = primary.poster
-    ? (/^https?:\/\//i.test(primary.poster) ? primary.poster : `${SITE_URL}/examples/${slug}/${primary.poster}`)
+    ? new URL(primary.poster, exampleBaseUrl).href
     : `${SITE_URL}/og-preview.jpg`
   await playerPage(
     dstDir,
@@ -138,7 +162,9 @@ for (const entry of entries) {
     {
       description: primary.description,
       posterUrl,
-      canonicalUrl: `${SITE_URL}/examples/${slug}/`,
+      canonicalUrl: exampleBaseUrl,
+      uploadDate: primary.generated_at,
+      durationMs: primary.duration_ms,
     },
   )
 
