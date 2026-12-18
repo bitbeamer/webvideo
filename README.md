@@ -84,12 +84,13 @@ my-video/
 
 ### B. Examples (`examples/`)
 
-All nine reference and showcase WebVideo 1.0 bundles live directly under `examples/<slug>/` with their committed `webvideo.json` manifests and assets:
+Each WebVideo 1.0 example lives under `examples/<slug>/` with its `webvideo.json` manifest and assets.
 
 - **[`examples/drones/`](examples/drones/)** ([*2,400 Drone Show*](https://webvideo.dev/examples/drones/)) — Interactive Three.js WebGL HTML view: 2,400 luminous drones pause at `0:07` so viewers can type up to 8 characters or pick the `webvideo.dev` logo to draw live in 3D, branch into two 5-second endings at `0:20`, and auto-open the Companion Links tab via `companion.cues`.
 - **[`examples/dive/`](examples/dive/)** (*Beneath the Surface*) and **[`examples/totality/`](examples/totality/)** (*Totality*) — Full-featured interactive productions combining native primitives, procedural HTML/Canvas views, camera moves, vector effects, Web Audio ducking, cuts, thumbnails, and stage interactions.
 - **[`examples/molecular-ramen/`](examples/molecular-ramen/)** (*Impossible Kitchen: Molecular Ramen*) — Branching, playable food film assembled live from ~20 transparent image layers, with word-timed typography and topping drops, physics baked into motion keyframes, and a live physics playground at each pause.
 - **[`examples/nested/`](examples/nested/)** (*Nested Composition*) — Composes `dive`, `totality`, and `above-the-ridge` simultaneously as `kind: "webvideo"` layers on one synchronized master clock with a moving frosted-glass overlay.
+- **[`examples/elk-bugle/`](examples/elk-bugle/)** (*Yellowstone Elk Bugle*) — Comic speech bubbles follow an elk in an MP4 with its original stereo audio and optional sound captions.
 - **[`examples/after-hours/`](examples/after-hours/)**, **[`examples/above-the-ridge/`](examples/above-the-ridge/)**, **[`examples/interactive-tour/`](examples/interactive-tour/)**, and **[`examples/basic/`](examples/basic/)** — Focused reference bundles covering motion posters, multi-curve Catmull-Rom paths, `frames[]` + `cursor` tours with auto-pause interactions, and minimal SVG timelines.
 
 See **[`examples/README.md`](examples/README.md)** for the full breakdown and local playback commands, or try them live at **[webvideo.dev/examples.html](https://webvideo.dev/examples.html)**.
