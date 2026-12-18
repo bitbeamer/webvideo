@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reduce playback work for long cuts and nested videos by reusing chapter and speech timing data, skipping unchanged Web Audio settings and updating interactive controls only at their time boundaries.
+
 ## 1.5.2
 
 - **Breaking spec cleanup (WebVideo 1.0):**

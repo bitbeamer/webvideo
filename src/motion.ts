@@ -1020,6 +1020,26 @@ export interface SpeechWindow {
   end_ms: number;
 }
 
+function mapSpeechWindows(
+  windows: readonly SpeechWindow[],
+  durationMs: number,
+  intervals: readonly CutInterval[] | undefined,
+  direction: 'toCut' | 'toSource',
+): SpeechWindow[] {
+  if (!windows.length) return [];
+  if (intervals?.length) {
+    return projectAcrossCut(windows, intervals, direction, (_, start_ms, end_ms) => ({ start_ms, end_ms }));
+  }
+  const cap = durationMs > 0 ? durationMs : Number.POSITIVE_INFINITY;
+  const clipped: SpeechWindow[] = [];
+  for (const win of windows) {
+    const lo = Math.max(0, win.start_ms);
+    const hi = Math.min(cap, win.end_ms);
+    if (hi > lo) clipped.push({ start_ms: lo, end_ms: hi });
+  }
+  return clipped;
+}
+
 export function isAudibleSpeechClip(clip: WebVideoAudioClip): boolean {
   if (clip.kind === 'music' || clip.kind === 'sfx') return false;
   if (clip.end_ms <= clip.start_ms) return false;
@@ -1045,34 +1065,7 @@ export function projectChildSpeechWindows(
   for (const win of childExtraSpeechWindows ?? []) {
     if (win.end_ms > win.start_ms) rawSpeech.push(win);
   }
-  if (rawSpeech.length === 0) return [];
-
-  // Map child speech intervals into linear cut-local coordinates first
-  const localSpeech: SpeechWindow[] = [];
-  if (cutIntervals && cutIntervals.length > 0) {
-    let cursor = 0;
-    for (const seg of cutIntervals) {
-      const span = Math.max(0, seg.endMs - seg.startMs);
-      for (const s of rawSpeech) {
-        const lo = Math.max(s.start_ms, seg.startMs);
-        const hi = Math.min(s.end_ms, seg.endMs);
-        if (hi > lo) {
-          localSpeech.push({
-            start_ms: cursor + (lo - seg.startMs),
-            end_ms: cursor + (hi - seg.startMs),
-          });
-        }
-      }
-      cursor += span;
-    }
-  } else {
-    const cap = childDurationMs > 0 ? childDurationMs : Number.POSITIVE_INFINITY;
-    for (const s of rawSpeech) {
-      const lo = Math.max(0, s.start_ms);
-      const hi = Math.min(cap, s.end_ms);
-      if (hi > lo) localSpeech.push({ start_ms: lo, end_ms: hi });
-    }
-  }
+  const localSpeech = mapSpeechWindows(rawSpeech, childDurationMs, cutIntervals, 'toCut');
   if (localSpeech.length === 0) return [];
 
   const segments: VideoPlaybackSegment[] = layer.segments && layer.segments.length > 0
@@ -1150,36 +1143,7 @@ export function projectParentSpeechToChild(
       }
     }
   }
-  if (localWindows.length === 0) return [];
-
-  // Step 2: map cut-local coordinates into child source-clock intervals
-  const childWindows: SpeechWindow[] = [];
-  if (cutIntervals && cutIntervals.length > 0) {
-    let cursor = 0;
-    for (const ci of cutIntervals) {
-      const span = Math.max(0, ci.endMs - ci.startMs);
-      const segEndCursor = cursor + span;
-      for (const lw of localWindows) {
-        const lo = Math.max(lw.start_ms, cursor);
-        const hi = Math.min(lw.end_ms, segEndCursor);
-        if (hi > lo) {
-          childWindows.push({
-            start_ms: ci.startMs + (lo - cursor),
-            end_ms: ci.startMs + (hi - cursor),
-          });
-        }
-      }
-      cursor = segEndCursor;
-    }
-  } else {
-    const cap = childDurationMs > 0 ? childDurationMs : Number.POSITIVE_INFINITY;
-    for (const lw of localWindows) {
-      const lo = Math.max(0, lw.start_ms);
-      const hi = Math.min(cap, lw.end_ms);
-      if (hi > lo) childWindows.push({ start_ms: lo, end_ms: hi });
-    }
-  }
-  return childWindows;
+  return mapSpeechWindows(localWindows, childDurationMs, cutIntervals, 'toSource');
 }
 
 export function evaluateMusicClipGainWithWindows(
@@ -1345,17 +1309,54 @@ export function snapSourceTimeToCut(
   return { timeMs: Math.max(last.startMs, last.endMs - 1), ended: true };
 }
 
+// Validated cuts are chronological and disjoint. At a shared boundary the
+// interval ending there is excluded and the one starting there is included.
+function firstIntervalEndingAfter(intervals: readonly CutInterval[], ms: number): number {
+  return findLastAtOrBefore(intervals, ms, seg => seg.endMs) + 1;
+}
+
+function projectAcrossCut<T extends { start_ms: number; end_ms: number }, R>(
+  items: readonly T[],
+  intervals: readonly CutInterval[],
+  direction: 'toCut' | 'toSource',
+  project: (item: T, startMs: number, endMs: number, inputStartMs: number) => R,
+): R[] {
+  if (!items.length) return [];
+  let cursor = 0;
+  const slices = intervals.map(({ startMs, endMs }) => {
+    const cutStartMs = cursor;
+    cursor += endMs - startMs;
+    return direction === 'toCut'
+      ? { startMs, endMs, outputStartMs: cutStartMs, results: [] as R[] }
+      : { startMs: cutStartMs, endMs: cursor, outputStartMs: startMs, results: [] as R[] };
+  });
+  // Inputs can overlap or arrive out of order. Visit only intersecting slices
+  // and preserve the original item order within each slice.
+  for (const item of items) {
+    const first = firstIntervalEndingAfter(slices, item.start_ms);
+    for (let i = first; i < slices.length && slices[i].startMs < item.end_ms; i++) {
+      const slice = slices[i];
+      const lo = Math.max(item.start_ms, slice.startMs);
+      const hi = Math.min(item.end_ms, slice.endMs);
+      if (hi <= lo) continue;
+      slice.results.push(project(
+        item,
+        slice.outputStartMs + (lo - slice.startMs),
+        slice.outputStartMs + (hi - slice.startMs),
+        lo,
+      ));
+    }
+  }
+  return slices.flatMap(slice => slice.results);
+}
+
 export function firstIncludedTimeForChapter(
   intervals: readonly CutInterval[],
   chapter: Pick<WebVideoChapter, 'start_ms' | 'end_ms'>,
 ): number | undefined {
   if (intervals.length === 0) return chapter.start_ms;
-  for (const seg of intervals) {
-    if (seg.endMs > chapter.start_ms && seg.startMs < chapter.end_ms) {
-      return Math.max(seg.startMs, chapter.start_ms);
-    }
-  }
-  return undefined;
+  const seg = intervals[firstIntervalEndingAfter(intervals, chapter.start_ms)];
+  return seg && seg.startMs < chapter.end_ms ? Math.max(seg.startMs, chapter.start_ms) : undefined;
 }
 
 export interface ProjectedCutChapterSlice {
@@ -1377,25 +1378,9 @@ export function projectChapterSlicesForCut(
       sourceStartMs: chapter.start_ms,
     }));
   }
-  const slices: ProjectedCutChapterSlice[] = [];
-  let cursor = 0;
-  for (const seg of intervals) {
-    const span = Math.max(0, seg.endMs - seg.startMs);
-    for (const ch of chapters) {
-      const lo = Math.max(ch.start_ms, seg.startMs);
-      const hi = Math.min(ch.end_ms, seg.endMs);
-      if (hi > lo) {
-        slices.push({
-          chapter: ch,
-          startMs: cursor + (lo - seg.startMs),
-          endMs: cursor + (hi - seg.startMs),
-          sourceStartMs: lo,
-        });
-      }
-    }
-    cursor += span;
-  }
-  return slices;
+  return projectAcrossCut(chapters, intervals, 'toCut', (chapter, startMs, endMs, sourceStartMs) => ({
+    chapter, startMs, endMs, sourceStartMs,
+  }));
 }
 
 export interface LayerStackEntry {
