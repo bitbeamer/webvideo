@@ -1382,25 +1382,49 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     syncInteractions(lastRenderedNowMs, false, lastCam);
   }
 
-  function resolveInteractionBox(
+  function resolveInteractionGeometry(
     inter: WebVideoInteraction,
     nowMs: number,
     cam: { scale: number; tx: number; ty: number },
-  ): NormalizedBox {
+  ): { box: NormalizedBox; rotationDeg: number } {
     let box: NormalizedBox = (inter.target ? resolveGeometry(inter.id, inter.target, inter.visual)?.box : undefined)
       ?? inter.target?.box
       ?? { x: 0.5, y: 0.5, width: 0, height: 0 };
     let isFrameSpace = false;
+    let rotationDeg = 0;
     if (inter.visual) {
       const pv = timeline.visualsById.get(inter.visual);
       if (pv) {
         isFrameSpace = pv.visual.space === 'frame';
         const vs = evaluatePreparedVisualState(timeline, pv, nowMs);
+        const vx = vs.box.x + vs.offsetX;
+        const vy = vs.box.y + vs.offsetY;
+        const vw = vs.box.width;
+        const vh = vs.box.height;
+        const vcx = vx + vw / 2;
+        const vcy = vy + vh / 2;
+        const s = vs.scale;
+        rotationDeg = vs.rotationDeg;
+        const bw = box.width * vw * s;
+        const bh = box.height * vh * s;
+        let dx = (box.x + box.width / 2 - 0.5) * vw * s;
+        let dy = (box.y + box.height / 2 - 0.5) * vh * s;
+        if (rotationDeg !== 0) {
+          const aspect = manifest.viewport.width / Math.max(1, manifest.viewport.height);
+          const rad = (rotationDeg * Math.PI) / 180;
+          const cos = Math.cos(rad);
+          const sin = Math.sin(rad);
+          const dxA = dx * aspect;
+          dx = (dxA * cos - dy * sin) / aspect;
+          dy = dxA * sin + dy * cos;
+        }
+        const cx = vcx + dx;
+        const cy = vcy + dy;
         box = {
-          x: vs.box.x + vs.offsetX + box.x * vs.box.width,
-          y: vs.box.y + vs.offsetY + box.y * vs.box.height,
-          width: box.width * vs.box.width,
-          height: box.height * vs.box.height,
+          x: cx - bw / 2,
+          y: cy - bh / 2,
+          width: bw,
+          height: bh,
         };
       }
     }
@@ -1412,25 +1436,29 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         height: box.height * cam.scale,
       };
     }
-    return box;
+    return { box, rotationDeg };
   }
 
   function positionInteractionElement(
     entry: { wrap: HTMLElement; isBoxed: boolean; lastStyleKey: string },
-    box: NormalizedBox,
+    geom: { box: NormalizedBox; rotationDeg: number },
   ): void {
+    const { box, rotationDeg } = geom;
     if (entry.isBoxed) {
       const left = `${box.x * 100}%`;
       const top = `${box.y * 100}%`;
       const width = `${box.width * 100}%`;
       const height = `${box.height * 100}%`;
-      const key = `${left}|${top}|${width}|${height}`;
+      const transform = rotationDeg !== 0 ? `rotate(${rotationDeg}deg)` : '';
+      const key = `${left}|${top}|${width}|${height}|${transform}`;
       if (key === entry.lastStyleKey) return;
       entry.lastStyleKey = key;
       entry.wrap.style.left = left;
       entry.wrap.style.top = top;
       entry.wrap.style.width = width;
       entry.wrap.style.height = height;
+      entry.wrap.style.transformOrigin = transform ? 'center center' : '';
+      entry.wrap.style.transform = transform;
     } else {
       const left = `${(box.x + box.width / 2) * 100}%`;
       const top = `${(box.y + box.height / 2) * 100}%`;
@@ -1439,6 +1467,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       entry.lastStyleKey = key;
       entry.wrap.style.left = left;
       entry.wrap.style.top = top;
+      if (entry.wrap.style.transform) entry.wrap.style.transform = '';
     }
   }
 
@@ -1478,10 +1507,10 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     for (let i = 0; i < activeInteractions.length; i++) {
       const inter = activeInteractions[i];
       const existing = renderedInteractions.get(inter.id);
-      const box = resolveInteractionBox(inter, nowMs, cam);
-      const isBoxed = inter.kind === 'hotspot' && box.width > 0 && box.height > 0;
+      const geom = resolveInteractionGeometry(inter, nowMs, cam);
+      const isBoxed = inter.kind === 'hotspot' && geom.box.width > 0 && geom.box.height > 0;
       if (existing && existing.isBoxed === isBoxed) {
-        positionInteractionElement(existing, box);
+        positionInteractionElement(existing, geom);
         continue;
       }
       if (existing) {
@@ -1541,7 +1570,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         wrap.appendChild(card);
       }
       const entry = { wrap, isBoxed, lastStyleKey: '' };
-      positionInteractionElement(entry, box);
+      positionInteractionElement(entry, geom);
       renderedInteractions.set(inter.id, entry);
       interactionsHost.insertBefore(wrap, interactionsHost.children.item(i));
     }

@@ -561,7 +561,7 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
       };
     });
 
-    assert.deepEqual(result, {
+      assert.deepEqual(result, {
       moved: true,
       hitBoxAtCorner: true,
       afterRevealPlaying: true,
@@ -573,6 +573,69 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
       pausedAfterOptIn: true,
       playingAfterStageClick: true,
       pausedAfterSecondStageClick: true,
+    });
+  });
+
+  test('boxed hotspot follows visual scale and rotation transforms', async t => {
+    const run = await openPlayer(t, browser, {
+      video: manifest({
+        duration_ms: 4000,
+        visuals: [
+          {
+            id: 'scaled-card',
+            kind: 'svg',
+            src: 'slide.svg',
+            start_ms: 0,
+            end_ms: 4000,
+            box: { x: 0.35, y: 0.35, width: 0.3, height: 0.3 },
+            motion: {
+              keyframes: [
+                { at_ms: 0, scale: 1, rotation_deg: 0 },
+                { at_ms: 1000, scale: 2, rotation_deg: 20 },
+              ],
+            },
+          },
+        ],
+        chapters: [chapter('ch1', 0, 4000, { snippets: [{ id: 's1', kind: 'code', code: 'scale(2)' }] })],
+        interactions: [
+          {
+            id: 'whole-card',
+            kind: 'hotspot',
+            label: 'Scaled card',
+            visual: 'scaled-card',
+            start_ms: 0,
+            end_ms: 4000,
+            target: { box: { x: 0, y: 0, width: 1, height: 1 } },
+            action: { kind: 'reveal', snippet: 's1' },
+          },
+        ],
+      }),
+      query: 't=1&panel=0',
+    });
+
+    const result = await run(async ({ play, get }) => {
+      await play();
+      const layer = get('#wv-stage-group .wv-layer');
+      const btn = get('[data-interaction-id="whole-card"] button.wv-inter-hotspot-box');
+      const lr = layer.getBoundingClientRect();
+      const br = btn.getBoundingClientRect();
+      // Click near the scaled outer right edge (well outside the unscaled 0.3-wide box)
+      const hitEl = document.elementFromPoint(br.left + br.width * 0.85, br.top + br.height * 0.5);
+      return {
+        widthMatch: Math.abs(br.width - lr.width) < 2,
+        heightMatch: Math.abs(br.height - lr.height) < 2,
+        leftMatch: Math.abs(br.left - lr.left) < 2,
+        topMatch: Math.abs(br.top - lr.top) < 2,
+        edgeHitsHotspot: hitEl === btn || btn.contains(hitEl),
+      };
+    });
+
+    assert.deepEqual(result, {
+      widthMatch: true,
+      heightMatch: true,
+      leftMatch: true,
+      topMatch: true,
+      edgeHitsHotspot: true,
     });
   });
 
@@ -646,7 +709,18 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
       const spSearch = dispatchKey(search, ' ');
       const searchPreserved = playing() && !spSearch.defaultPrevented;
 
-      // 5. Enter on focused hotspot activates seek to 12s
+      // 5. Focused scrubber and panel divider retain ArrowLeft/ArrowRight precedence
+      const scrub = get('.wv-scrub');
+      scrub.focus();
+      dispatchKey(scrub, 'ArrowRight');
+      const scrubStep1s = Number(share().t) === 5;
+      const divider = get('#wv-divider');
+      divider.focus();
+      dispatchKey(divider, 'ArrowLeft');
+      const dividerResizedWithoutSeek = Number(share().t) === 5
+        && get('#wv-workspace').style.getPropertyValue('--wv-panel-width') !== '';
+
+      // 6. Enter on focused hotspot activates seek to 12s
       hotspotBtn.focus();
       dispatchKey(hotspotBtn, 'Enter');
       const seekedOnHotspotEnter = Number(share().t) === 12;
@@ -660,6 +734,8 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
         seekedOnTranscriptEnter,
         playingOnTabSpace,
         searchPreserved,
+        scrubStep1s,
+        dividerResizedWithoutSeek,
         seekedOnHotspotEnter,
       };
     });
@@ -673,6 +749,8 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
       seekedOnTranscriptEnter: true,
       playingOnTabSpace: true,
       searchPreserved: true,
+      scrubStep1s: true,
+      dividerResizedWithoutSeek: true,
       seekedOnHotspotEnter: true,
     });
   });
