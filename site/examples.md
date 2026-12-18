@@ -71,6 +71,6 @@ Composes **Beneath the Surface** (`cut: "short"`), **Totality** (variable-rate `
 
 ## Explore WebVideo
 
-The smallest example: two SVG files and two chapters. At 0:05 the title changes. [Open the second chapter with its code snippet](/examples/basic/?chapter=link&panel=1&tab=code), inspect [the manifest](/examples/basic/webvideo.json) or [copy the source files](https://github.com/bitbeamer/webvideo/tree/main/examples/basic). The [CLI guide](/cli) explains local playback.
+The smallest example: two SVG files and two chapters. At 0:05 the title changes. [Open the second chapter with its code snippet](/examples/basic/?chapter=link&panel=1&tab=code), inspect [the manifest](/examples/basic/webvideo.json) or [copy the source files](https://github.com/webvideo-dev/webvideo/tree/main/examples/basic). The [CLI guide](/cli) explains local playback.
 
 <Example src="/examples/basic/webvideo.json" title="Explore WebVideo" />

@@ -16,7 +16,7 @@ WebVideo is an open, browser-native format and reference runtime for interactive
 - **Guard the main context window.** Never read PNG, JPEG, or WebP screenshots/thumbnails or large generated `webvideo.json` manifests into the main thread. Query JSON fields with `node -e` or `jq`. Delegate Playwright visual checks, screenshot inspection, and `ffmpeg`/`ffprobe` probes to `verifier` ([.agents/agents/verifier/agent.md](.agents/agents/verifier/agent.md) in Antigravity; [.codex/agents/verifier.toml](.codex/agents/verifier.toml) in Codex). Never spawn `self` for verification.
 - **Preview servers.** Bind local preview servers to `0.0.0.0` on standard browser-safe HTTP ports such as `8080` or `4173` (avoid browser-restricted ports like `4190`). Restart `vitepress preview` after `npm run site:build` so it serves the fresh `site/.vitepress/dist/` tree.
 - **Verify once per edit batch.** Finish related edits before building or testing. Reuse passing checks when inputs are unchanged.
-- **Respect delivery boundaries.** A review returns findings only. Implementation stops at local changes unless the user authorizes commits, pushes, PRs, releases, or deployments. Branch PRs cleanly from `origin/main` in `bitbeamer/webvideo`.
+- **Respect delivery boundaries.** A review returns findings only. Implementation stops at local changes unless the user authorizes commits, pushes, PRs, releases, or deployments. Branch PRs cleanly from `origin/main` in `webvideo-dev/webvideo`.
 
 ## Development commands
 
@@ -54,5 +54,5 @@ Update only the documentation whose documented surface changed:
 
 ## Releases and deployment
 
-- **npm packages (`@webvideo/player`, `@webvideo/play`).** Trigger `.github/workflows/release.yml` on `bitbeamer/webvideo` (`main`) with `patch`, `minor`, `major`, or an explicit `version`; it bumps, builds, tests, commits, tags `v*`, and dispatches `.github/workflows/publish.yml` against that tag for npm Trusted Publishing (manual `v*` tag pushes also trigger `publish.yml`).
-- **`https://webvideo.dev/` deployment.** Trigger `.github/workflows/deploy-webvideo.yml` on `bitbeamer/webvideo-internal` (`main`), which checks out `bitbeamer/webvideo`, runs `build` + `test` + `site:build`, syncs S3 + CloudFront, and verifies HTTPS, MIME types, and `Access-Control-Allow-Origin: *`.
+- **npm packages (`@webvideo/player`, `@webvideo/play`).** Trigger `.github/workflows/release.yml` on `webvideo-dev/webvideo` (`main`) with `patch`, `minor`, `major`, or an explicit `version`; it bumps, builds, tests, commits, tags `v*`, and dispatches `.github/workflows/publish.yml` against that tag for npm Trusted Publishing (manual `v*` tag pushes also trigger `publish.yml`).
+- **`https://webvideo.dev/` deployment.** Trigger `.github/workflows/deploy-webvideo.yml` on `bitbeamer/webvideo-internal` (`main`), which checks out `webvideo-dev/webvideo`, runs `build` + `test` + `site:build`, syncs S3 + CloudFront, and verifies HTTPS, MIME types, and `Access-Control-Allow-Origin: *`.

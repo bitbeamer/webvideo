@@ -83,7 +83,7 @@ export default defineConfig({
               operatingSystem: 'Web',
               url: `${SITE_URL}/`,
               license: 'https://www.apache.org/licenses/LICENSE-2.0',
-              codeRepository: 'https://github.com/bitbeamer/webvideo',
+              codeRepository: 'https://github.com/webvideo-dev/webvideo',
               offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
             },
           ],
@@ -145,6 +145,6 @@ export default defineConfig({
       },
     ],
     footer: { message: '<a href="/contact.html">Contact</a> · <a href="/privacy.html">Privacy</a> · <a href="/impressum.html">Imprint</a>' },
-    socialLinks: [{ icon: 'github', link: 'https://github.com/bitbeamer/webvideo' }],
+    socialLinks: [{ icon: 'github', link: 'https://github.com/webvideo-dev/webvideo' }],
   },
 })

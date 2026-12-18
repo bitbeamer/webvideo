@@ -5,7 +5,7 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/bitbeamer/webvideo.git",
+    "url": "git+https://github.com/webvideo-dev/webvideo.git",
     "directory": "packages/player"
   },
   "publishConfig": {

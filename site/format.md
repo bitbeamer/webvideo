@@ -120,6 +120,6 @@ if (!validate(manifest)) throw new Error(JSON.stringify(validate.errors, null, 2
 
 The `isWebVideoManifest` and `validateWebVideoManifest` runtime guards reject malformed manifests before playback starts—including invalid effect payloads, reversed intervals, duplicate IDs, parent cycles, cross-space parenting, and missing visual, parent, or chapter references. Use the full JSON Schema (`schemas/webvideo.v1.json`) in CI to also reject unknown fields.
 
-Schema validation checks structure. It cannot detect missing assets, broken chapter references or unavailable servers. Check the [published files](/publishing#verify-the-upload) separately. For an example of checking local paths in a build, see [validateManifestAndAssets](https://github.com/bitbeamer/webvideo/blob/main/site/generate.mjs).
+Schema validation checks structure. It cannot detect missing assets, broken chapter references or unavailable servers. Check the [published files](/publishing#verify-the-upload) separately. For an example of checking local paths in a build, see [validateManifestAndAssets](https://github.com/webvideo-dev/webvideo/blob/main/site/generate.mjs).
 
 An optional `files[]` inventory lists each relative `path` with optional `bytes` and `sha256`. Your own build or offline cache can use these values to check downloads. Regenerate them after optimizing files.

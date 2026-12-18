@@ -31,7 +31,7 @@ To install the launcher in a project, run `npm install --save-dev @webvideo/play
 The repository includes the built launcher. With Git and Node.js 22 or later, run the following commands.
 
 ```sh
-git clone https://github.com/bitbeamer/webvideo.git
+git clone https://github.com/webvideo-dev/webvideo.git
 cd webvideo
 node packages/play/play.js ./examples/dive
 ```
