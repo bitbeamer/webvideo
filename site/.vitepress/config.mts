@@ -31,6 +31,8 @@ export default defineConfig({
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/logo-light.svg', media: '(prefers-color-scheme: light)' }],
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/logo-dark.svg', media: '(prefers-color-scheme: dark)' }],
     ['script', { type: 'module', src: '/player/v1/embed.js' }],
+    ['script', { async: '', src: 'https://stats.voo.sh/js/pa-WPaCIyY6VbPCs8d10xRRG.js' }],
+    ['script', {}, 'window.plausible=window.plausible||function(){(plausible.q=plausible.q||[]).push(arguments)},plausible.init=plausible.init||function(i){plausible.o=i||{}};plausible.init()'],
   ],
   transformHead({ pageData }) {
     const slug = pageData.relativePath
@@ -106,6 +108,7 @@ export default defineConfig({
       { text: 'Examples', link: '/examples' },
       { text: 'Reference', link: '/spec' },
       { text: 'Changelog', link: '/changelog' },
+      { text: 'Contact', link: '/contact' },
       { text: 'Open a video', link: '/play/', target: '_blank', rel: 'noopener' },
     ],
     sidebar: [
@@ -141,7 +144,7 @@ export default defineConfig({
         ],
       },
     ],
-    footer: { message: '<a href="/privacy.html">Privacy</a> · <a href="/impressum.html">Imprint</a>' },
+    footer: { message: '<a href="/contact.html">Contact</a> · <a href="/privacy.html">Privacy</a> · <a href="/impressum.html">Imprint</a>' },
     socialLinks: [{ icon: 'github', link: 'https://github.com/bitbeamer/webvideo' }],
   },
 })
