@@ -1,4 +1,4 @@
-name: Publish WebVideo
+name: Publish Tag to npm (automatic)
 on:
   push:
     tags: ['v*']

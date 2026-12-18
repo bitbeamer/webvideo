@@ -1,4 +1,4 @@
-name: Release WebVideo
+name: Release & Publish to npm
 
 on:
   workflow_dispatch:
