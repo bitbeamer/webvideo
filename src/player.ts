@@ -12,6 +12,7 @@ import {
   cutToSourceTime,
   firstIncludedTimeForChapter,
   getChapterIndex,
+  getCutIntervalContaining,
   getCutTotalDuration,
   isTimeInCutIntervals,
   resolveCutIntervals,
@@ -604,7 +605,10 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
     return audioCtx;
   }
 
+  let lastAudioMs: number | undefined;
+
   function stopAllAudio(): void {
+    lastAudioMs = undefined;
     rootStage?.stopAllAudio();
   }
 
@@ -619,6 +623,13 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
       if (!activePlaying) stopAllAudio();
       return;
     }
+    // An incoming pause can commit before the first playing frame of a cut slice.
+    // Only carry over a running source when it belongs to that same slice.
+    if (!activePlaying && lastAudioMs !== undefined && activeCutIntervals.length > 0
+      && getCutIntervalContaining(activeCutIntervals, lastAudioMs) !== getCutIntervalContaining(activeCutIntervals, nowMs)) {
+      stopAllAudio();
+    }
+    lastAudioMs = nowMs;
     masterGain.gain.setTargetAtTime(muted ? 0 : volume, ctx.currentTime, 0.015);
     rootStage?.syncAudio(nowMs, activePlaying, playbackRate, forceRestart, 1, false, pauseReason);
   }
@@ -1242,14 +1253,14 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
       if (next.ended) {
         if (prevSegIdx >= 0) {
           const prevSeg = activeCutIntervals[prevSegIdx];
-          const pausedAt = rootStage?.flushInteractionPause(Math.max(prevSeg.startMs, prevSeg.endMs - 1));
+          const pausedAt = rootStage?.flushInteractionPauseBefore(prevSeg.endMs);
           if (pausedAt !== undefined) return;
           syncCompanionCues(prevSeg.endMs, false, true);
           for (let k = prevSegIdx + 1; k < activeCutIntervals.length; k++) {
             const seg = activeCutIntervals[k];
             lastCompanionPlayMs = seg.startMs;
             includeCompanionStartNext = true;
-            const midPaused = rootStage?.flushInteractionPause(Math.max(seg.startMs, seg.endMs - 1), seg.startMs, true);
+            const midPaused = rootStage?.flushInteractionPauseBefore(seg.endMs, seg.startMs, true);
             if (midPaused !== undefined) return;
             flushCompanionCuesInRange(seg.startMs, seg.endMs, true, true);
           }
@@ -1275,7 +1286,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
       } else if (next.timeMs !== elapsedMs || (prevSegIdx >= 0 && nextSegIdx !== prevSegIdx)) {
         if (prevSegIdx >= 0) {
           const prevSeg = activeCutIntervals[prevSegIdx];
-          const pausedAt = rootStage?.flushInteractionPause(Math.max(prevSeg.startMs, prevSeg.endMs - 1));
+          const pausedAt = rootStage?.flushInteractionPauseBefore(prevSeg.endMs);
           if (pausedAt !== undefined) return;
           syncCompanionCues(prevSeg.endMs, false, true);
           if (nextSegIdx > prevSegIdx) {
@@ -1283,7 +1294,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
               const midSeg = activeCutIntervals[k];
               lastCompanionPlayMs = midSeg.startMs;
               includeCompanionStartNext = true;
-              const midPaused = rootStage?.flushInteractionPause(Math.max(midSeg.startMs, midSeg.endMs - 1), midSeg.startMs, true);
+              const midPaused = rootStage?.flushInteractionPauseBefore(midSeg.endMs, midSeg.startMs, true);
               if (midPaused !== undefined) return;
               flushCompanionCuesInRange(midSeg.startMs, midSeg.endMs, true, true);
             }
@@ -1303,6 +1314,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
         forceAudioRestart = true;
       }
     } else if (elapsedMs >= manifest.duration_ms) {
+      if (rootStage?.flushInteractionPauseBefore(manifest.duration_ms) !== undefined) return;
       if (loop) {
         elapsedMs = 0;
         rootStage?.resetInteractionPauses();

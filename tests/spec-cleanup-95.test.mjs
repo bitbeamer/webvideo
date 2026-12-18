@@ -1469,7 +1469,7 @@ for (const name of ['webvideo:ready','webvideo:state','webvideo:interaction','we
   }
 });
 
-test('round-6 nested segment pause mapping, 4x nested music stability, and dual-cut crossfade regressions', async (t) => {
+test('nested segment pause and resume mapping, trim offsets, 4x music stability, and cut crossfades', async (t) => {
   const browserPath = findBrowser();
   if (!browserPath) {
     t.skip('No Chromium binary available');
@@ -1563,10 +1563,44 @@ test('round-6 nested segment pause mapping, 4x nested music stability, and dual-
     },
   };
 
+  const childWithPause = (start_ms, end_ms, pause) => ({
+    ...manifests['/r1-child.json'],
+    interactions: [{ id: 'hold', kind: 'cta', start_ms, end_ms, pause, action: { kind: 'resume' } }],
+  });
+  const withSegments = (src, segments) => ({
+    ...manifests['/r1-parent.json'],
+    visuals: [{ id: 'sub', kind: 'webvideo', src, start_ms: 0, end_ms: 2000, music: true, segments }],
+  });
+  manifests['/adjacent-child.json'] = childWithPause(10, 200, 'start');
+  manifests['/adjacent.json'] = withSegments('/adjacent-child.json', [
+    { start_ms: 0, end_ms: 500 },
+    { start_ms: 500, end_ms: 1000, trim_start_ms: 0 },
+  ]);
+  manifests['/fast-child.json'] = childWithPause(700, 1000, 'end');
+  manifests['/fast.json'] = {
+    ...withSegments('/fast-child.json', [{ start_ms: 0, end_ms: 500, rate: 2 }]),
+    cuts: manifests['/r6-parent.json'].cuts,
+  };
+  manifests['/trim.json'] = withSegments('/r4-child.json', [
+    { start_ms: 0, end_ms: 500 },
+    { start_ms: 500, end_ms: 1000, trim_start_ms: 600 },
+    { start_ms: 1000, end_ms: 2000, trim_start_ms: 1200 },
+  ]);
+  manifests['/incoming.json'] = {
+    ...manifests['/r3-child.json'],
+    audio: [{ id: 'short', kind: 'music', src: '/short.wav', duration_ms: 1500, loop: false, continue_on_pause: true }],
+    interactions: [{ id: 'incoming', kind: 'cta', start_ms: 3000, end_ms: 3900, pause: 'start', action: { kind: 'resume' } }],
+  };
+  manifests['/incoming-parent.json'] = {
+    ...manifests['/r3-parent.json'],
+    visuals: [{ ...manifests['/r3-parent.json'].visuals[0], src: '/incoming.json' }],
+  };
+
   const server = createServer((req, res) => {
     const u = new URL(req.url, 'http://127.0.0.1');
     if (u.pathname === '/player.js') { res.writeHead(200, { 'content-type': 'text/javascript' }); res.end(playerJs); return; }
     if (u.pathname === '/slide.svg') { res.writeHead(200, { 'content-type': 'image/svg+xml' }); res.end(svgBuf); return; }
+    if (u.pathname === '/short.wav') { res.writeHead(200, { 'content-type': 'audio/wav' }); res.end(makeSilentWav(1.5, 8000)); return; }
     if (u.pathname === '/bed6s.wav') { res.writeHead(200, { 'content-type': 'audio/wav' }); res.end(wavBuf); return; }
     if (manifests[u.pathname]) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(manifests[u.pathname])); return; }
     if (u.pathname.endsWith('/index.html')) {
@@ -1587,18 +1621,78 @@ test('round-6 nested segment pause mapping, 4x nested music stability, and dual-
   const cdp = await launchCdp(browserPath);
 
   try {
-    // #1: Repeated child segments rewind to 1499ms, not 499ms
-    await cdp.navigate(`${base}/r1-parent/index.html?t=1.49&rate=4`);
-    const r1 = await cdp.evalJs(`(async () => {
-      const wait = (fn, ms = 4000) => new Promise((res, rej) => { const s = Date.now(); const c = () => { const v = fn(); if (v) return res(v); if (Date.now() - s > ms) return rej(new Error('timeout')); setTimeout(c, 20); }; c(); });
-      await wait(() => document.querySelector('#wv-play-btn'));
-      await new Promise(r => setTimeout(r, 150));
-      document.querySelector('#wv-play-btn').click();
-      await wait(() => document.querySelector('[data-interaction-id="c-end"]') && document.querySelector('#wv-play-btn')?.getAttribute('aria-label') === 'Play');
-      document.querySelector('#wv-share-btn').click();
-      return document.querySelector('#wv-share-url').value;
-    })()`);
-    assert.match(r1, /[?&]t=1\.499(?:&|$)/, `Expected pause at 1.499s, got ${r1}`);
+    // Drive the real player in exact 100 ms frames so the boundary is always
+    // crossed in a single frame, regardless of the browser's refresh rate.
+    const playFrames = async (path, count, resume = false) => {
+      await cdp.navigate(base + '/' + path);
+      return cdp.evalJs(`(async () => {
+        const wait = async predicate => {
+          const deadline = performance.now() + 4000;
+          while (!predicate()) {
+            if (performance.now() > deadline) throw new Error('Player did not become ready');
+            await new Promise(resolve => setTimeout(resolve, 10));
+          }
+        };
+        const get = selector => document.querySelector(selector);
+        await wait(() => get('#wv-play-btn') && (!get('.wv-substage') || get('.wv-substage .wv-stage-group')));
+        const starts = [];
+        let stops = 0;
+        const proto = AudioBufferSourceNode.prototype;
+        const start = proto.start;
+        const stop = proto.stop;
+        proto.start = function(...args) { starts.push(args[1]); return start.apply(this, args); };
+        proto.stop = function(...args) { stops++; return stop.apply(this, args); };
+        const frames = new Map();
+        let id = 0;
+        window.requestAnimationFrame = fn => { frames.set(++id, fn); return id; };
+        window.cancelAnimationFrame = key => frames.delete(key);
+        const shareTime = () => {
+          get('#wv-share-btn').click();
+          const time = new URL(get('#wv-share-url').value).searchParams.get('t');
+          get('#wv-share-btn').click();
+          return Number(time);
+        };
+        const play = get('#wv-play-btn');
+        play.click();
+        await wait(() => frames.size > 0 && (get('#wv-music-btn').hidden || starts.length > 0));
+        let ts = performance.now();
+        for (let i = 0; i < ${count}; i++) {
+          ts += 100;
+          const batch = [...frames.values()];
+          frames.clear();
+          for (const fn of batch) fn(ts);
+        }
+        const paused = play.getAttribute('aria-label') === 'Play';
+        const time = shareTime();
+        const button = get('[data-interaction-id] button');
+        if (${resume}) button.click();
+        return { paused, time, hasButton: !!button, starts, stops,
+          resumedAt: ${resume} ? shareTime() : undefined };
+      })()`);
+    };
+
+    const repeated = await playFrames('r1-parent/index.html?t=1.49&rate=4', 1, true);
+    assert.ok(repeated.paused);
+    assert.equal(repeated.time, 1.499);
+    assert.equal(repeated.resumedAt, 1.5, 'Resume must stay in the second occurrence');
+
+    const adjacent = await playFrames('adjacent/index.html?t=0.46&rate=1', 1);
+    assert.ok(adjacent.paused && adjacent.hasButton);
+    assert.equal(adjacent.time, 0.51, 'The shared endpoint belongs to the incoming segment');
+
+    const fast = await playFrames('fast/index.html?cut=pc&t=0.46&rate=1', 1);
+    assert.ok(fast.paused && fast.hasButton, 'The 2x child must pause before the parent cut jumps');
+    assert.equal(fast.time, 0.499, 'Share truncates the 499.5 ms parent timestamp');
+
+    for (const path of ['incoming/index.html?cut=c', 'incoming-parent/index.html?panel=0']) {
+      const incoming = await playFrames(path + '&t=0.46&rate=1', 1);
+      assert.ok(incoming.paused && incoming.hasButton, path);
+      assert.deepEqual(incoming.starts, [0.46], path);
+      assert.equal(incoming.stops, 1, 'The non-looping source ended before the incoming pause');
+    }
+
+    const trimmed = await playFrames('trim/index.html?t=0.25&rate=1', 8);
+    assert.deepEqual(trimmed.starts.map(t => Math.round(t * 1000)), [250, 650, 1250]);
 
     // #2: Forward trim discontinuity does not trigger excluded child pause at 1000ms
     await cdp.navigate(`${base}/r2-parent/index.html?t=0.25&rate=2`);

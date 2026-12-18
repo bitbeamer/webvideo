@@ -1001,7 +1001,7 @@ export function mapChildTimeToParent(
     for (const seg of segments) {
       const segStart = Math.max(layer.start_ms, seg.start_ms);
       const segEnd = Math.min(layer.end_ms, seg.end_ms);
-      if (referenceParentMs >= segStart && referenceParentMs <= segEnd) {
+      if (referenceParentMs >= segStart && referenceParentMs < segEnd) {
         const hit = mapInSegment(seg);
         if (hit !== undefined) return hit;
       }
