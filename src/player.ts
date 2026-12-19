@@ -28,7 +28,7 @@ import { createPerfHud, type PerfHudContext } from './perf-hud.js';
 import { prepareTimeline } from './timeline.js';
 import { isAllowedMessageOrigin, parseExpectedOrigin, parseHostCommand } from './bridge.js';
 import { companionCss, copyText, formatTimeMs, mountCompanionPanel, mountScrubber, type CompanionController, type CompanionTab, type ScrubberController } from './companion.js';
-import { normalizeHexColor, parsePlaybackQuery, resolveHttpUrl } from './urls.js';
+import { findDisallowedManifestResource, normalizeHexColor, parsePlaybackQuery, resolveHttpUrl } from './urls.js';
 
 const ICONS = {
   play: 'M6 4l13 8-13 8z',
@@ -237,8 +237,12 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
   if (query.background === 'transparent') document.documentElement.classList.add('wv-transparent');
 
   const initialBundleRaw = query.url || root.dataset.bundle || './webvideo.json';
-  const proxyOrigin = parseExpectedOrigin(root.dataset.proxyOrigin);
-  let manifestUrl = new URL(initialBundleRaw, location.href);
+  const sameOriginOnly = root.dataset.sameOrigin === 'true';
+  const lockBundle = root.dataset.lockBundle === 'true';
+  const allowedOrigin = sameOriginOnly ? location.origin : undefined;
+  const proxyOrigin = sameOriginOnly ? undefined : parseExpectedOrigin(root.dataset.proxyOrigin);
+  let manifestUrl!: URL;
+  let requestedManifestHref: string | undefined;
   let manifest!: WebVideoManifest;
   let activeLang: string | undefined = query.lang;
 
@@ -255,20 +259,59 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
       throw new Error(`Unsupported manifest URL protocol: ${url.protocol}`);
     }
-    const res = await fetch(url.href, cacheMode ? { cache: cacheMode } : undefined);
+    if (allowedOrigin && url.origin !== allowedOrigin) {
+      throw new Error(`Playback on ${allowedOrigin} is restricted to same-origin WebVideo manifests.`);
+    }
+    const fetchInit: RequestInit = {
+      ...(cacheMode ? { cache: cacheMode } : {}),
+      ...(sameOriginOnly ? { redirect: 'manual' } : {}),
+    };
+    const res = await fetch(url.href, fetchInit);
+    if (sameOriginOnly && (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400))) {
+      throw new Error(`Redirected manifest URLs are not allowed in same-origin playback mode: ${url.href}`);
+    }
     if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url.href}`);
-    const finalUrl = res.url ? resolveHttpUrl(res.url, url) : url;
+    const finalUrl = res.url ? resolveHttpUrl(res.url, url, allowedOrigin) : url;
     if (!finalUrl) throw new Error(`Unsupported redirected manifest URL: ${res.url}`);
     const data: unknown = await res.json();
     const validationErr = validateWebVideoManifest(data);
     if (validationErr || !isWebVideoManifest(data)) {
       throw new Error(`Invalid WebVideo 1.0 manifest: ${validationErr ?? 'failed validation'}`);
     }
+    if (allowedOrigin) {
+      const badRes = findDisallowedManifestResource(data, finalUrl, allowedOrigin);
+      if (badRes) {
+        throw new Error(`Cross-origin resource "${badRes.ref}" (${badRes.field}) is not allowed on ${allowedOrigin}.`);
+      }
+    }
     validateVisualParentGraph(data.visuals);
     return { manifest: data, finalUrl };
   }
 
   try {
+    const pageUrl = new URL(location.href);
+    if (lockBundle && root.dataset.bundle) {
+      const boundUrl = resolveHttpUrl(root.dataset.bundle, pageUrl, allowedOrigin);
+      if (!boundUrl) {
+        throw new Error(`Unsupported bound manifest URL: ${root.dataset.bundle}`);
+      }
+      if (query.url) {
+        const requestedUrl = resolveHttpUrl(query.url, pageUrl, allowedOrigin);
+        if (!requestedUrl || requestedUrl.origin !== boundUrl.origin || requestedUrl.pathname !== boundUrl.pathname) {
+          throw new Error(`This page is bound to ${boundUrl.pathname} and cannot load "${query.url}".`);
+        }
+      }
+      manifestUrl = boundUrl;
+    } else if (sameOriginOnly) {
+      const resolvedInitial = resolveHttpUrl(initialBundleRaw, pageUrl, allowedOrigin);
+      if (!resolvedInitial) {
+        throw new Error(`Playback on ${location.origin} is restricted to same-origin WebVideo manifests.`);
+      }
+      manifestUrl = resolvedInitial;
+    } else {
+      manifestUrl = new URL(initialBundleRaw, pageUrl);
+    }
+
     const loaded = await fetchManifest(manifestUrl);
     manifest = loaded.manifest;
     manifestUrl = loaded.finalUrl;
@@ -276,7 +319,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
     if (activeLang && manifest.locales && activeLang.toLowerCase() !== (manifest.lang ?? '').toLowerCase()) {
       const targetLocale = manifest.locales.find(l => l.lang.toLowerCase() === activeLang!.toLowerCase());
       if (targetLocale) {
-        const nextUrl = resolveHttpUrl(targetLocale.src, manifestUrl);
+        const nextUrl = resolveHttpUrl(targetLocale.src, manifestUrl, allowedOrigin);
         if (!nextUrl) throw new Error(`Unsupported locale manifest URL: ${targetLocale.src}`);
         const nextLoaded = await fetchManifest(nextUrl);
         manifestUrl = nextLoaded.finalUrl;
@@ -285,6 +328,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
+    const displayHref = (manifestUrl as URL | undefined)?.href ?? requestedManifestHref ?? initialBundleRaw;
     const box = document.createElement('div');
     box.id = 'wv-error';
     const heading = document.createElement('h2');
@@ -295,10 +339,12 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
     msgEl.textContent = message;
     const hint = document.createElement('p');
     hint.style.margin = '0';
-    hint.textContent = 'If this manifest is blocked by CORS or opened from a local file, play it locally with:';
+    hint.textContent = sameOriginOnly
+      ? 'To play a WebVideo hosted on another domain, self-host @webvideo/player on that domain or preview it locally with:'
+      : 'If this manifest is blocked by CORS or opened from a local file, play it locally with:';
     const cmdWrap = document.createElement('div');
     cmdWrap.id = 'wv-error-cmd';
-    const cmdText = `npx @webvideo/play ${manifestUrl.href}`;
+    const cmdText = `npx @webvideo/play ${displayHref}`;
     const codeEl = document.createElement('code');
     codeEl.textContent = cmdText;
     const copyBtn = document.createElement('button');
@@ -311,12 +357,16 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
       });
     });
     cmdWrap.append(codeEl, copyBtn);
-    const openLink = document.createElement('a');
-    openLink.href = manifestUrl.href;
-    openLink.target = '_blank';
-    openLink.rel = 'noopener noreferrer';
-    openLink.textContent = 'Open manifest URL ↗';
-    box.append(heading, msgEl, hint, cmdWrap, openLink);
+    box.append(heading, msgEl, hint, cmdWrap);
+    const safeLink = resolveHttpUrl(displayHref, new URL(location.href));
+    if (safeLink) {
+      const openLink = document.createElement('a');
+      openLink.href = safeLink.href;
+      openLink.target = '_blank';
+      openLink.rel = 'noopener noreferrer';
+      openLink.textContent = 'Open manifest URL ↗';
+      box.append(openLink);
+    }
     root.replaceChildren(box);
     emitParent('webvideo:error', { message });
     return undefined;
@@ -324,7 +374,8 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
 
   let currentCacheBust: string | undefined;
   const assetUrl = (rel: string): string => {
-    const u = new URL(rel, manifestUrl);
+    const u = resolveHttpUrl(rel, manifestUrl, allowedOrigin);
+    if (!u) return '';
     if (currentCacheBust) u.searchParams.set('_wv_rev', currentCacheBust);
     return u.href;
   };
@@ -929,6 +980,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
       prepared: preparedTimeline,
       cacheBust: currentCacheBust,
       proxyOrigin,
+      allowedOrigin,
       stageEl,
       stageGroup,
       frameGroup,
@@ -1124,14 +1176,24 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
     }
     if (!track.vtt) return undefined;
     const vttUrl = assetUrl(track.vtt);
+    if (!vttUrl) return undefined;
     if (loadedVttCues.has(vttUrl)) {
       return loadedVttCues.get(vttUrl) ?? undefined;
     }
     if (!pendingVttLoads.has(vttUrl)) {
       const fetchRev = revisionId;
       pendingVttLoads.add(vttUrl);
-      void fetch(vttUrl, currentCacheBust ? { cache: 'no-store' } : undefined)
-        .then(res => (res.ok ? res.text() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      const vttInit: RequestInit = {
+        ...(currentCacheBust ? { cache: 'no-store' } : {}),
+        ...(sameOriginOnly ? { redirect: 'manual' } : {}),
+      };
+      void fetch(vttUrl, vttInit)
+        .then(res => {
+          if (sameOriginOnly && (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400))) {
+            return Promise.reject(new Error('Redirected VTT URL is not allowed'));
+          }
+          return res.ok ? res.text() : Promise.reject(new Error(`HTTP ${res.status}`));
+        })
         .then(text => {
           if (fetchRev !== revisionId) return;
           loadedVttCues.set(vttUrl, parseWebVtt(text));
@@ -1638,7 +1700,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
     if (destroyed) return;
     const target = (manifest.locales ?? []).find(l => l.lang.toLowerCase() === lang.toLowerCase());
     if (!target) return;
-    const nextUrl = resolveHttpUrl(target.src, manifestUrl);
+    const nextUrl = resolveHttpUrl(target.src, manifestUrl, allowedOrigin);
     if (!nextUrl) {
       emitParent('webvideo:error', { message: `Unsupported locale manifest URL: ${target.src}` });
       return;

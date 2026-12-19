@@ -31,6 +31,19 @@ function safeJsonLd(data) {
   return JSON.stringify(data).replaceAll('<', '\\u003c')
 }
 
+const PLAYER_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "media-src 'self' blob:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "frame-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+].join('; ')
+
 async function playerPage(folder, title, script, manifest, viewport = { width: 1280, height: 720 }, noindex = false, meta = {}) {
   await mkdir(folder, { recursive: true })
   const aspect = `${viewport.width} / ${viewport.height}`
@@ -63,12 +76,13 @@ async function playerPage(folder, title, script, manifest, viewport = { width: 1
 <meta name="twitter:image" content="${ogImage}">${videoJsonLd}`
   await writeFile(join(folder, 'index.html'), `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">${socialTags}
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="${escapeAttr(PLAYER_CSP)}">${socialTags}
 <title>${safeTitle}</title><link rel="icon" type="image/svg+xml" href="/logo-dark.svg">
 <script>const p=new URLSearchParams(location.search);if(p.get('theme')==='light')document.documentElement.dataset.theme='light';if(p.get('background')==='transparent')document.documentElement.classList.add('wv-transparent');</script>
 <style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0b0f19;color:#f8fafc;color-scheme:dark}html[data-theme=light],html[data-theme=light] body{background:#e6ecf2;color:#152234;color-scheme:light}html.wv-transparent,.wv-transparent body{background:transparent;color-scheme:normal}#webvideo-root{width:100%;height:100%;display:grid;grid-template-rows:minmax(0,1fr) auto}</style>
 </head>
-<body><div id="webvideo-root" data-aspect="${aspect}"${manifest ? ` data-bundle="${manifest}"` : ''}></div>
+<body><div id="webvideo-root" data-aspect="${aspect}" data-same-origin="true"${manifest ? ` data-bundle="${manifest}" data-lock-bundle="true"` : ''}></div>
 <script type="module" src="${script}"></script></body></html>\n`)
 }
 

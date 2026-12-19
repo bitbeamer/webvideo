@@ -905,3 +905,326 @@ test('nested, localized, and mixed-origin fixtures preserve origin boundaries, e
     }
   }
 });
+
+test('same-origin URL helpers check playback resources while preserving outbound links', async () => {
+  const { resolveHttpUrl, findDisallowedManifestResource } = await import('../dist/urls.js');
+  const origin = 'https://official.example';
+  const base = new URL(`${origin}/examples/demo/webvideo.json`);
+
+  assert.equal(resolveHttpUrl('assets/pic.svg', base, origin)?.href, `${origin}/examples/demo/assets/pic.svg`);
+  assert.equal(resolveHttpUrl(`${origin}/examples/other/webvideo.json`, base, origin)?.href, `${origin}/examples/other/webvideo.json`);
+  assert.equal(resolveHttpUrl('https://external.example/webvideo.json', base, origin), undefined);
+  assert.equal(resolveHttpUrl('//external.example/webvideo.json', base, origin), undefined);
+
+  const cleanManifest = {
+    version: 1,
+    title: 'Demo',
+    lang: 'en',
+    poster: 'poster.svg',
+    viewport: { width: 1280, height: 720 },
+    duration_ms: 4000,
+    locales: [{ lang: 'en', label: 'English', src: 'webvideo.json' }],
+    visuals: [{ id: 'v1', kind: 'svg', src: 'slide.svg', start_ms: 0, end_ms: 4000 }],
+    interactions: [{
+      id: 'cta-1',
+      kind: 'cta',
+      label: 'Read docs',
+      start_ms: 0,
+      end_ms: 4000,
+      action: { kind: 'link', url: 'https://external.example/article' },
+    }],
+    chapters: [{
+      id: 'ch1',
+      title: 'Intro',
+      start_ms: 0,
+      end_ms: 4000,
+      transcript: [],
+      links: [{ label: 'External credit', url: 'https://external.example/credit' }],
+      snippets: [],
+    }],
+  };
+  assert.equal(findDisallowedManifestResource(cleanManifest, base, origin), undefined);
+
+  const crossPoster = { ...cleanManifest, poster: 'https://external.example/poster.jpg' };
+  assert.deepEqual(findDisallowedManifestResource(crossPoster, base, origin), {
+    field: 'poster',
+    ref: 'https://external.example/poster.jpg',
+  });
+
+  const crossLocale = { ...cleanManifest, locales: [{ lang: 'de', label: 'Deutsch', src: 'https://external.example/webvideo.de.json' }] };
+  assert.deepEqual(findDisallowedManifestResource(crossLocale, base, origin), {
+    field: 'locales[de].src',
+    ref: 'https://external.example/webvideo.de.json',
+  });
+
+  const crossVtt = { ...cleanManifest, captions: [{ lang: 'en', label: 'English', vtt: 'https://external.example/en.vtt' }] };
+  assert.deepEqual(findDisallowedManifestResource(crossVtt, base, origin), {
+    field: 'captions[en].vtt',
+    ref: 'https://external.example/en.vtt',
+  });
+});
+
+test('same-origin deployment policy blocks cross-origin playback and redirects while preserving official examples and self-hosted playback', async (t) => {
+  const browserPath = findBrowser();
+  if (!browserPath) {
+    t.skip('No local Chromium/Chrome binary available');
+    return;
+  }
+
+  const playerJs = readFileSync(resolve('packages/player/player.js'), 'utf8');
+  const selfHostedIndexHtml = readFileSync(resolve('packages/player/index.html'), 'utf8');
+  const launchJs = readFileSync(resolve('site/launch.js'), 'utf8');
+  const shellCss = readFileSync(resolve('site/shell.css'), 'utf8');
+  const svgSlide = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720"><rect width="1280" height="720" fill="#1e293b"/><text x="640" y="360" fill="#f8fafc" font-size="64" text-anchor="middle">Official Demo</text></svg>';
+  const extSlide = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720"><rect width="1280" height="720" fill="#312e81"/><text x="640" y="360" fill="#f8fafc" font-size="64" text-anchor="middle">External Demo</text></svg>';
+
+  const externalRequests = [];
+  const externalServer = createServer((req, res) => {
+    const u = new URL(req.url, 'http://external.localhost');
+    externalRequests.push(`${req.method} ${u.pathname}`);
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    if (u.pathname === '/webvideo.json') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({
+        version: 1,
+        title: 'External Publisher Video',
+        lang: 'en',
+        viewport: { width: 1280, height: 720 },
+        duration_ms: 4000,
+        visuals: [{ id: 'ext-v1', kind: 'svg', src: 'slide.svg', start_ms: 0, end_ms: 4000 }],
+        chapters: [{ id: 'ext-ch1', title: 'External Chapter', start_ms: 0, end_ms: 4000, transcript: [], links: [], snippets: [] }],
+      }));
+      return;
+    }
+    if (u.pathname === '/slide.svg' || u.pathname === '/poster.svg') {
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml' });
+      res.end(extSlide);
+      return;
+    }
+    res.writeHead(404);
+    res.end('Not found');
+  });
+
+  const externalPort = await listen(externalServer);
+  const externalOrigin = `http://external.localhost:${externalPort}`;
+
+  const cspHeader = [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "media-src 'self' blob:",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "frame-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+  ].join('; ');
+
+  const pageHtml = (script, bundle) => `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${cspHeader.replaceAll('"', '&quot;')}">
+<title>Test Player</title></head>
+<body><div id="webvideo-root" data-aspect="16 / 9" data-same-origin="true"${bundle ? ` data-bundle="${bundle}" data-lock-bundle="true"` : ''}></div>
+<script type="module" src="${script}"></script></body></html>`;
+
+  const officialServer = createServer((req, res) => {
+    const u = new URL(req.url, 'http://official.localhost');
+    if (u.pathname === '/player/v1/player.js' || u.pathname === '/self-hosted/player.js') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
+      res.end(playerJs);
+      return;
+    }
+    if (u.pathname === '/play/' || u.pathname === '/play/index.html') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(pageHtml('/play/launch.js', undefined));
+      return;
+    }
+    if (u.pathname === '/play/launch.js') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
+      res.end(launchJs);
+      return;
+    }
+    if (u.pathname === '/play/shell.css') {
+      res.writeHead(200, { 'Content-Type': 'text/css; charset=utf-8' });
+      res.end(shellCss);
+      return;
+    }
+    if (u.pathname === '/logo-dark.svg') {
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml' });
+      res.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"></svg>');
+      return;
+    }
+    if (u.pathname === '/examples/demo/' || u.pathname === '/examples/demo/index.html') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(pageHtml('/player/v1/player.js', '/examples/demo/webvideo.json'));
+      return;
+    }
+    if (u.pathname === '/examples/demo/webvideo.json') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({
+        version: 1,
+        title: 'Official Demo Video',
+        lang: 'en',
+        viewport: { width: 1280, height: 720 },
+        duration_ms: 4000,
+        visuals: [{ id: 'v1', kind: 'svg', src: 'slide.svg', start_ms: 0, end_ms: 4000 }],
+        chapters: [{
+          id: 'ch1',
+          title: 'Intro',
+          start_ms: 0,
+          end_ms: 4000,
+          transcript: [],
+          links: [{ label: 'External outbound link', url: `${externalOrigin}/article` }],
+          snippets: [],
+        }],
+      }));
+      return;
+    }
+    if (u.pathname === '/examples/demo/slide.svg') {
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml' });
+      res.end(svgSlide);
+      return;
+    }
+    if (u.pathname === '/examples/cross-asset/webvideo.json') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({
+        version: 1,
+        title: 'Manifest With Cross-Origin Asset',
+        lang: 'en',
+        poster: `${externalOrigin}/poster.svg`,
+        viewport: { width: 1280, height: 720 },
+        duration_ms: 4000,
+        visuals: [{ id: 'v1', kind: 'svg', src: `${externalOrigin}/slide.svg`, start_ms: 0, end_ms: 4000 }],
+        chapters: [{ id: 'ch1', title: 'Intro', start_ms: 0, end_ms: 4000, transcript: [], links: [], snippets: [] }],
+      }));
+      return;
+    }
+    if (u.pathname === '/redirect-to-external') {
+      res.writeHead(302, { Location: `${externalOrigin}/webvideo.json` });
+      res.end();
+      return;
+    }
+    if (u.pathname === '/self-hosted/' || u.pathname === '/self-hosted/index.html') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(selfHostedIndexHtml);
+      return;
+    }
+    res.writeHead(404);
+    res.end('Not found');
+  });
+
+  const officialPort = await listen(officialServer);
+  const officialOrigin = `http://official.localhost:${officialPort}`;
+  let cdp;
+  try {
+    cdp = await launchCdp(browserPath);
+    const { browserContextId } = await cdp.send('Target.createBrowserContext');
+
+    async function openAndEval(url, waitExpr, resultExpr) {
+      const { targetId } = await cdp.send('Target.createTarget', { url, browserContextId });
+      const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+      await cdp.send('Runtime.enable', {}, sessionId);
+      const run = async (expr) => {
+        const res = await cdp.send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true }, sessionId);
+        return res.result?.value;
+      };
+      try {
+        await waitFor(() => run(waitExpr));
+        return await run(resultExpr);
+      } finally {
+        await cdp.send('Target.closeTarget', { targetId });
+      }
+    }
+
+    // 1. /play/ without ?url= shows official examples and no external URL form
+    const landing = await openAndEval(
+      `${officialOrigin}/play/`,
+      `Boolean(document.querySelector('#webvideo-root main h1'))`,
+      `({
+        heading: document.querySelector('#webvideo-root main h1')?.textContent?.trim(),
+        hasForm: Boolean(document.querySelector('form')),
+        exampleLinks: document.querySelectorAll('.examples a').length,
+      })`,
+    );
+    assert.equal(landing.hasForm, false);
+    assert.ok(landing.exampleLinks >= 3);
+
+    // 2. Official example plays normally at /examples/demo/ and via /play/?url=<same-origin>&t=1
+    const directPlay = await openAndEval(
+      `${officialOrigin}/examples/demo/?t=1`,
+      `document.querySelector('#wv-hero-title')?.textContent?.trim() === 'Official Demo Video'`,
+      `document.querySelector('#wv-hero-title')?.textContent?.trim()`,
+    );
+    assert.equal(directPlay, 'Official Demo Video');
+
+    const launcherSameOrigin = await openAndEval(
+      `${officialOrigin}/play/?url=${encodeURIComponent(`${officialOrigin}/examples/demo/webvideo.json`)}&t=1`,
+      `document.querySelector('#wv-hero-title')?.textContent?.trim() === 'Official Demo Video'`,
+      `document.querySelector('#wv-hero-title')?.textContent?.trim()`,
+    );
+    assert.equal(launcherSameOrigin, 'Official Demo Video');
+
+    // 3. /play/?url=<external> is rejected with a clear message and 0 external requests
+    const launcherExternal = await openAndEval(
+      `${officialOrigin}/play/?url=${encodeURIComponent(`${externalOrigin}/webvideo.json`)}`,
+      `Boolean(document.querySelector('#webvideo-root .error'))`,
+      `document.querySelector('#webvideo-root .error')?.textContent?.trim()`,
+    );
+    assert.match(launcherExternal, /only loads WebVideos hosted on/i);
+
+    // 4. Locked example page rejects ?url=<external> and ?url=<other-same-origin>
+    const lockedExternal = await openAndEval(
+      `${officialOrigin}/examples/demo/?url=${encodeURIComponent(`${externalOrigin}/webvideo.json`)}`,
+      `Boolean(document.querySelector('#wv-error-msg'))`,
+      `document.querySelector('#wv-error-msg')?.textContent?.trim()`,
+    );
+    assert.match(lockedExternal, /bound to/i);
+
+    const lockedOther = await openAndEval(
+      `${officialOrigin}/examples/demo/?url=${encodeURIComponent(`${officialOrigin}/examples/cross-asset/webvideo.json`)}`,
+      `Boolean(document.querySelector('#wv-error-msg'))`,
+      `document.querySelector('#wv-error-msg')?.textContent?.trim()`,
+    );
+    assert.match(lockedOther, /bound to/i);
+
+    // 5. Same-origin 302 redirect to external origin is rejected without contacting externalServer
+    const redirectBlocked = await openAndEval(
+      `${officialOrigin}/play/?url=${encodeURIComponent(`${officialOrigin}/redirect-to-external`)}`,
+      `Boolean(document.querySelector('#wv-error-msg'))`,
+      `document.querySelector('#wv-error-msg')?.textContent?.trim()`,
+    );
+    assert.match(redirectBlocked, /redirected/i);
+
+    // 6. Same-origin manifest referencing cross-origin poster/visual is rejected without contacting externalServer
+    const crossAssetBlocked = await openAndEval(
+      `${officialOrigin}/play/?url=${encodeURIComponent(`${officialOrigin}/examples/cross-asset/webvideo.json`)}`,
+      `Boolean(document.querySelector('#wv-error-msg'))`,
+      `document.querySelector('#wv-error-msg')?.textContent?.trim()`,
+    );
+    assert.match(crossAssetBlocked, /cross-origin resource/i);
+
+    // Assert external origin received ZERO requests across all official-site checks!
+    assert.deepEqual(externalRequests, [], `Expected 0 requests to external origin, got: ${externalRequests.join(', ')}`);
+
+    // 7. Self-hosted player (without data-same-origin) STILL accepts external content normally
+    const selfHosted = await openAndEval(
+      `${officialOrigin}/self-hosted/?url=${encodeURIComponent(`${externalOrigin}/webvideo.json`)}`,
+      `document.querySelector('#wv-hero-title')?.textContent?.trim() === 'External Publisher Video'`,
+      `document.querySelector('#wv-hero-title')?.textContent?.trim()`,
+    );
+    assert.equal(selfHosted, 'External Publisher Video');
+    assert.ok(externalRequests.includes('GET /webvideo.json'), 'Self-hosted player should load external manifest');
+
+    await cdp.send('Target.disposeBrowserContext', { browserContextId });
+  } finally {
+    try {
+      await cdp?.close();
+    } finally {
+      for (const s of [officialServer, externalServer]) {
+        s.closeAllConnections?.();
+        s.close();
+      }
+    }
+  }
+});

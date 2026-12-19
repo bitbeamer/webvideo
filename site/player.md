@@ -8,14 +8,14 @@ description: Compare all five ways to play a WebVideo, explore the reference pla
 ## Ways to play a WebVideo
 
 - **I have a player link.** Open it in your browser. Try [Explore WebVideo](/examples/basic/) and press Play.
-- **I have a public manifest URL.** Paste it into the [hosted web player](/play/) or [build a direct link](#hosted-web-player).
+- **I have a public manifest URL.** Preview it locally with [`npx @webvideo/play <url>`](/cli) or [self-host a player page](/publishing#share-a-playable-page) on your own domain.
 - **I have a local folder.** Use the [CLI launcher](/cli) for a manifest and assets, or [serve a standalone page](/publishing#share-a-playable-page) if you have `index.html` and `player.js`.
 - **I want others to watch.** [Publish a player page](/publishing#share-a-playable-page) or [embed it in a site](/embed).
 - **I need my own controls.** Load the [Player API](/player-api) from a script or [install it with npm](/player-api#install-with-npm). For a custom renderer, follow the [format specification](/spec).
 
-## Hosted web player
+## Official example player (`/play/`)
 
-[Open the drone show through the launcher](/play/?url=https%3A%2F%2Fwebvideo.dev%2Fexamples%2Fdrones%2Fwebvideo.json&t=7) to start at seven seconds. To build a link in JavaScript, put playback parameters on the player URL.
+`https://webvideo.dev/play/` plays official WebVideos hosted on `https://webvideo.dev` only. For example, [open the drone show at seven seconds](/play/?url=https%3A%2F%2Fwebvideo.dev%2Fexamples%2Fdrones%2Fwebvideo.json&t=7):
 
 ```js
 const playUrl = new URL('https://webvideo.dev/play/')
@@ -24,7 +24,7 @@ playUrl.searchParams.set('t', '7')
 console.log(playUrl.href)
 ```
 
-Use a public HTTPS URL without private tokens. The browser requests the files directly, so the asset host must [allow access from the player origin](/publishing#cross-origin-playback-cors).
+To play a WebVideo hosted on another domain, [self-host `@webvideo/player` on your own domain](/publishing#share-a-playable-page) (either a standalone `index.html` + `player.js` per bundle or a shared `/player/` page on your origin) or preview any public HTTPS manifest locally with `npx @webvideo/play <url>`.
 
 ## Trust model and browser permissions
 
@@ -58,7 +58,7 @@ Append query parameters to any reference player page to deep-link into an exact 
 
 | Parameter | Meaning |
 | --- | --- |
-| `url` | Manifest URL to load when using a standalone launcher page such as `/play/?url=...`. |
+| `url` | Manifest URL to load when using a standalone launcher page (`?url=...`). On `webvideo.dev/play/`, only same-origin `https://webvideo.dev` manifests are accepted; self-hosted player pages accept any allowed HTTPS manifest URL. |
 | `chapter` | Jump to a chapter by ID (or a visual layer ID when chapters are absent). |
 | `t` | Seek in **seconds** (e.g. `?t=14.5`). Takes precedence over `chapter`; if `t` falls in the same whole second as the selected `chapter` start, playback begins at `Math.max(chapter.start_ms, t * 1000)`. |
 | `lang` | Select a localized manifest matching `locales[].lang`. |
