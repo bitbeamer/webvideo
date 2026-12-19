@@ -55,7 +55,7 @@
   const easeInOut = p => p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
 
   // build DOM once; per-frame updates only touch style
-  const phrases = D.phrases.map(ph => {
+  const phrases = D.phrases.map((ph, idx) => {
     const el = document.createElement('div');
     el.className = 'phrase' + (ph.align === 'right' ? ' right' : '');
     const words = [];
@@ -74,7 +74,10 @@
       if (i < ph.words.length - 1) el.appendChild(document.createTextNode(' '));
     });
     root.appendChild(el);
-    return { ...ph, el, words };
+    const next = D.phrases[idx + 1];
+    const fadeEnd = next ? Math.min(ph.end + 900, next.start - 50) : ph.end + 900;
+    const fadeStart = Math.max(ph.start, Math.min(ph.end + 450, fadeEnd - 280));
+    return { ...ph, el, words, fadeStart, fadeEnd };
   });
   const bigs = D.bigs.map(b => {
     const el = document.createElement('div');
@@ -106,8 +109,9 @@
   function render(ms) {
     const W = innerWidth, H = innerHeight;
     for (const ph of phrases) {
-      const fadeOut = clamp01((ms - ph.end - 450) / 450);
-      const visible = ms >= ph.start - 50 && fadeOut < 1;
+      const fadeDur = Math.max(1, ph.fadeEnd - ph.fadeStart);
+      const fadeOut = clamp01((ms - ph.fadeStart) / fadeDur);
+      const visible = ms >= ph.start - 50 && ms < ph.fadeEnd;
       ph.el.style.display = visible ? '' : 'none';
       if (!visible) continue;
       ph.el.style.opacity = String(1 - fadeOut);
