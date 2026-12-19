@@ -26,6 +26,14 @@ Explore WebVideo through an underwater field guide combining MP4 video, photogra
 
 [Open the full player](/examples/dive/) · [Watch the highlights](/examples/dive/?cut=short) · [Inspect the manifest](/examples/dive/webvideo.json)
 
+## Yellowstone Elk Bugle
+
+Turn any existing MP4 into an interactive, multi-language video—without re-encoding a single frame. Motion-tracked SVG comic speech bubbles, stereo sound effects, word-timed transcripts, and a non-pausing hotspot field note layer cleanly over an untouched Yellowstone field recording. Switch languages (`English`, `Deutsch`, `Español` via `locales[]`) to live-translate the in-video artwork, captions, and transcript on the fly.
+
+<Example src="/examples/elk-bugle/webvideo.json" title="Yellowstone Elk Bugle" featured />
+
+[Open the full player](/examples/elk-bugle/) · [Jump to the call](/examples/elk-bugle/?chapter=bugle) · [Inspect the manifest](/examples/elk-bugle/webvideo.json)
+
 ## Totality
 
 Follow the Moon’s shadow across Earth. Procedural solar plasma and corona streamers run in a deterministic HTML view paired with a smooth Catmull-Rom SVG umbra marker, word-timed highlights, laser trace, spotlight, underline wipe, static chapter thumbnails, and cuts.
@@ -68,12 +76,6 @@ Composes **Beneath the Surface** (`cut: "short"`), **Totality** (variable-rate `
 <Example src="/examples/nested/webvideo.json" title="Nested Composition" />
 
 [Preview the shared examples tree](/cli#preview-nested-bundles) to keep all three child manifests reachable.
-
-## Yellowstone Elk Bugle
-
-Can an elk use his inside voice? Comic speech bubbles follow his muzzle while the MP4 plays its original stereo recording. [Jump to the call](/examples/elk-bugle/?chapter=bugle) or turn on captions to follow the sound.
-
-<Example src="/examples/elk-bugle/webvideo.json" title="Yellowstone Elk Bugle" />
 
 ## Explore WebVideo
 

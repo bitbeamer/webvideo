@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Die leise Stimme des Hirsches</title>
+<style>
+  @font-face {
+    font-family: Bangers;
+    src: url("../../assets/fonts/bangers-latin.woff2") format("woff2");
+  }
+  html, body, svg { margin: 0; width: 100%; height: 100%; overflow: hidden }
+  svg { display: block; --ink: #171322; --ruby: #e72d39; --sun: #ffda2e; fill: var(--ink); stroke-linecap: round; stroke-linejoin: round }
+  text { font-family: Bangers, Impact, sans-serif; text-anchor: middle; letter-spacing: 2px }
+  .ink { stroke: var(--ink); stroke-width: 8 }
+  .red { fill: var(--ruby) }
+  .yellow { fill: var(--sun) }
+  .pop { paint-order: stroke fill; stroke: var(--ink); stroke-width: 10 }
+  #balloon { --paper: #fffef5; --dots: url(#blue-dots) }
+  #balloon.shout { --paper: url(#sunburst); --dots: url(#red-dots) }
+  #balloon.shout .edge { fill: var(--ruby) }
+  [hidden] { display: none }
+</style>
+</head>
+<body>
+<script src="comic.js"></script>
+</body>
+</html>
