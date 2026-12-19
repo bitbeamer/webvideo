@@ -282,6 +282,7 @@ export type StagePauseReason = 'user' | 'interaction' | 'ended';
 export interface WebVideoStageHost {
   ensureAudioContext: () => AudioContext | undefined;
   getAudioContext?: () => AudioContext | undefined;
+  getAudioDecodeContext?: () => BaseAudioContext | undefined;
   getDestinationNode: () => AudioNode | undefined;
   getAudioState: () => {
     elapsedMs: number;
@@ -301,6 +302,7 @@ export interface WebVideoStageHost {
   onNavigate?: (targetMs: number) => void;
   onShortcutKey?: (key: string) => void;
   onSubStageLoaded?: () => void;
+  onAudioDecoded?: () => void;
 }
 
 export interface WebVideoStageOptions {
@@ -361,8 +363,9 @@ export interface WebVideoStage {
   stopAllAudio: (preserveEndedPause?: boolean) => void;
   stopNonContinuingAudio: () => void;
   suspendMedia: () => void;
-  preloadAudio: (decode?: boolean) => Promise<void>;
-  isAudioReady: () => boolean;
+  preloadAudio: (decode?: boolean, priorityMs?: number) => Promise<void>;
+  prepareAudioForPlay: (atMs: number) => Promise<void>;
+  isAudioReady: (atMs?: number) => boolean;
   hasAudibleMusic: () => boolean;
   handleWindowMessage: (event: MessageEvent) => boolean;
   getProjectedSpeechWindows: () => readonly SpeechWindow[];
@@ -660,6 +663,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         host: {
           ensureAudioContext: host.ensureAudioContext,
           getAudioContext: host.getAudioContext,
+          getAudioDecodeContext: host.getAudioDecodeContext,
           getDestinationNode: () => {
             const ctx = host.ensureAudioContext();
             const parentDest = host.getDestinationNode();
@@ -729,6 +733,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
           },
           onShortcutKey: host.onShortcutKey,
           onSubStageLoaded: () => onSubStageLoaded(sub),
+          onAudioDecoded: host.onAudioDecoded,
         },
       });
       sub.stage = childStage;
@@ -2133,53 +2138,198 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     return pending;
   }
 
-  function isAudioReady(): boolean {
+  const AUDIO_READY_LEAD_MS = 2500;
+  const MUSIC_READY_GRACE_MS = 150;
+  const AUDIO_DEFERRED_CONCURRENCY = 4;
+
+  function isClipInWindow(pc: { startMs: number; endMs: number }, atMs: number): boolean {
+    return pc.startMs <= atMs + AUDIO_READY_LEAD_MS && pc.endMs > atMs;
+  }
+
+  function isSubVideoInWindow(sub: SubVideoEntry, atMs: number): boolean {
+    return sub.visual.start_ms <= atMs + AUDIO_READY_LEAD_MS && sub.visual.end_ms > atMs;
+  }
+
+  function getSubVideoAtMs(sub: SubVideoEntry, atMs: number): number {
+    if (!sub.stage) return 0;
+    const sampleParentMs = Math.max(atMs, sub.visual.start_ms);
+    return evaluatePreparedSubVideoClock(
+      sub.prepared,
+      sampleParentMs,
+      true,
+      1,
+      sub.stage.manifest.duration_ms,
+      sub.cutIntervals,
+    ).timeMs;
+  }
+
+  function partitionAudioUrls(atMs: number): {
+    immediateForeground: Set<string>;
+    immediateMusic: Set<string>;
+    deferred: string[];
+  } {
+    const immediateForeground = new Set<string>();
+    const immediateMusic = new Set<string>();
+    const deferredOrder = new Map<string, number>();
+
+    for (const pc of timeline.audioClips) {
+      if (pc.isMusic && !playMusic) continue;
+      const url = withCacheBust(pc.url);
+      if (isClipInWindow(pc, atMs)) {
+        if (pc.isMusic) {
+          if (!immediateForeground.has(url)) immediateMusic.add(url);
+        } else {
+          immediateForeground.add(url);
+          immediateMusic.delete(url);
+        }
+        deferredOrder.delete(url);
+      } else if (!immediateForeground.has(url) && !immediateMusic.has(url)) {
+        // Order clips at/after atMs ahead of earlier clips so seeks prioritize upcoming audio.
+        const distance = pc.startMs >= atMs
+          ? pc.startMs - atMs
+          : manifest.duration_ms + pc.startMs;
+        const prev = deferredOrder.get(url);
+        if (prev === undefined || distance < prev) deferredOrder.set(url, distance);
+      }
+    }
+
+    const deferred = [...deferredOrder.entries()]
+      .sort((a, b) => a[1] - b[1])
+      .map(([url]) => url);
+
+    return { immediateForeground, immediateMusic, deferred };
+  }
+
+  async function fetchAndDecodeUrl(url: string, ctx: BaseAudioContext | undefined): Promise<void> {
+    if (audioBufferCache.has(url) || failedAudioUrls.has(url)) return;
+    const arr = await fetchRawAudio(url);
+    if (!arr) {
+      if (!destroyed) failedAudioUrls.add(url);
+      return;
+    }
+    if (!ctx || destroyed) return;
+    let decodePromise = pendingAudioDecodes.get(url);
+    if (!decodePromise) {
+      decodePromise = ctx.decodeAudioData(arr.slice(0))
+        .then(decoded => {
+          if (!destroyed) {
+            audioBufferCache.set(url, decoded);
+            rawAudioCache.delete(url);
+            host.onAudioDecoded?.();
+          }
+        })
+        .catch(() => {
+          if (!destroyed) {
+            failedAudioUrls.add(url);
+            rawAudioCache.delete(url);
+          }
+        })
+        .finally(() => {
+          pendingAudioDecodes.delete(url);
+        });
+      pendingAudioDecodes.set(url, decodePromise);
+    }
+    await decodePromise;
+  }
+
+  async function runWithConcurrency(
+    urls: readonly string[],
+    limit: number,
+    worker: (url: string) => Promise<void>,
+  ): Promise<void> {
+    if (urls.length === 0) return;
+    let next = 0;
+    const workers = Array.from({ length: Math.min(limit, urls.length) }, async () => {
+      while (!destroyed) {
+        const idx = next++;
+        if (idx >= urls.length) return;
+        await worker(urls[idx]);
+      }
+    });
+    await Promise.all(workers);
+  }
+
+  function isAudioReady(atMs?: number): boolean {
     if (typeof AudioContext === 'undefined') return true;
     for (const pc of timeline.audioClips) {
       if (pc.isMusic && !playMusic) continue;
+      if (atMs !== undefined && !isClipInWindow(pc, atMs)) continue;
       const url = withCacheBust(pc.url);
       if (!audioBufferCache.has(url) && !failedAudioUrls.has(url)) return false;
     }
     for (const sub of subVideos.values()) {
-      if (sub.stage && !sub.stage.isAudioReady()) return false;
+      if (!sub.stage) continue;
+      if (atMs !== undefined && !isSubVideoInWindow(sub, atMs)) continue;
+      const childAtMs = atMs !== undefined ? getSubVideoAtMs(sub, atMs) : undefined;
+      if (!sub.stage.isAudioReady(childAtMs)) return false;
     }
     return true;
   }
 
-  async function preloadAudio(decode = false): Promise<void> {
-    const urls = new Set<string>();
-    for (const pc of timeline.audioClips) {
-      if (pc.isMusic && !playMusic) continue;
-      urls.add(withCacheBust(pc.url));
+  async function preloadAudio(decode = false, priorityMs = 0): Promise<void> {
+    const ctx = decode
+      ? host.ensureAudioContext()
+      : (host.getAudioDecodeContext?.() ?? host.getAudioContext?.());
+    const { immediateForeground, immediateMusic, deferred } = partitionAudioUrls(priorityMs);
+    const immediateUrls = [...immediateForeground, ...immediateMusic];
+    const activeSubs: Array<{ stage: WebVideoStage; childAtMs: number }> = [];
+    const deferredSubs: WebVideoStage[] = [];
+    for (const sub of subVideos.values()) {
+      if (!sub.stage) continue;
+      if (isSubVideoInWindow(sub, priorityMs)) {
+        activeSubs.push({ stage: sub.stage, childAtMs: getSubVideoAtMs(sub, priorityMs) });
+      } else {
+        deferredSubs.push(sub.stage);
+      }
     }
-    const ctx = decode ? host.ensureAudioContext() : host.getAudioContext?.();
-    await Promise.all([...urls].map(async url => {
-      if (audioBufferCache.has(url) || failedAudioUrls.has(url)) return;
-      const arr = await fetchRawAudio(url);
-      if (!arr) {
-        if (!destroyed) failedAudioUrls.add(url);
-        return;
+
+    await Promise.all([
+      ...immediateUrls.map(url => fetchAndDecodeUrl(url, ctx)),
+      ...activeSubs.map(item => item.stage.preloadAudio(decode, item.childAtMs)),
+    ]);
+
+    if (destroyed) return;
+    await Promise.all([
+      runWithConcurrency(deferred, AUDIO_DEFERRED_CONCURRENCY, url => fetchAndDecodeUrl(url, ctx)),
+      ...deferredSubs.map(stage => stage.preloadAudio(decode)),
+    ]);
+  }
+
+  async function prepareAudioForPlay(atMs: number): Promise<void> {
+    const ctx = host.ensureAudioContext();
+    const { immediateForeground, immediateMusic, deferred } = partitionAudioUrls(atMs);
+    const activeSubs: Array<{ stage: WebVideoStage; childAtMs: number }> = [];
+    const deferredSubs: WebVideoStage[] = [];
+    for (const sub of subVideos.values()) {
+      if (!sub.stage) continue;
+      if (isSubVideoInWindow(sub, atMs)) {
+        activeSubs.push({ stage: sub.stage, childAtMs: getSubVideoAtMs(sub, atMs) });
+      } else {
+        deferredSubs.push(sub.stage);
       }
-      if (!ctx || destroyed) return;
-      let decodePromise = pendingAudioDecodes.get(url);
-      if (!decodePromise) {
-        decodePromise = ctx.decodeAudioData(arr.slice(0))
-          .then(decoded => {
-            if (!destroyed) {
-              audioBufferCache.set(url, decoded);
-            }
-          })
-          .catch(() => {
-            if (!destroyed) failedAudioUrls.add(url);
-          })
-          .finally(() => {
-            pendingAudioDecodes.delete(url);
-          });
-        pendingAudioDecodes.set(url, decodePromise);
-      }
-      await decodePromise;
-    }));
-    await Promise.all([...subVideos.values()].map(sub => (sub.stage ? sub.stage.preloadAudio(decode) : Promise.resolve())));
+    }
+
+    const foregroundDone = Promise.all([
+      ...[...immediateForeground].map(url => fetchAndDecodeUrl(url, ctx)),
+      ...activeSubs.map(item => item.stage.prepareAudioForPlay(item.childAtMs)),
+    ]);
+    const musicDone = Promise.all([...immediateMusic].map(url => fetchAndDecodeUrl(url, ctx)));
+
+    // Start deferred preloading once immediate foreground clips are ready so opening clips get priority.
+    void foregroundDone.then(() => {
+      if (destroyed) return;
+      void runWithConcurrency(deferred, AUDIO_DEFERRED_CONCURRENCY, url => fetchAndDecodeUrl(url, ctx));
+      for (const stage of deferredSubs) void stage.preloadAudio(true);
+    });
+
+    await foregroundDone;
+    if (destroyed || immediateMusic.size === 0) return;
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      musicDone.finally(() => { if (timer !== undefined) clearTimeout(timer); }),
+      new Promise<void>(resolve => { timer = setTimeout(resolve, MUSIC_READY_GRACE_MS); }),
+    ]);
   }
 
   function hasAudibleMusic(): boolean {
@@ -2809,6 +2959,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     stopNonContinuingAudio,
     suspendMedia,
     preloadAudio,
+    prepareAudioForPlay,
     isAudioReady,
     hasAudibleMusic,
     handleWindowMessage,

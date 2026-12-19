@@ -944,4 +944,61 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
     });
     assert.equal(sessionType, 'playback');
   });
+
+  test('play starts without waiting for deferred clips or slow music and joins music once decoded', async t => {
+    const locales = [
+      { lang: 'en', label: 'English', src: 'webvideo.json' },
+      { lang: 'de', label: 'Deutsch', src: 'webvideo.json?locale=de' },
+    ];
+    const run = await openPlayer(t, browser, {
+      video: manifest({
+        duration_ms: 20000,
+        lang: 'en',
+        locales,
+        audio: [
+          { id: 'open', kind: 'sfx', src: 'bed.wav?part=open', start_ms: 0, end_ms: 2000, duration_ms: 2000 },
+          { id: 'score', kind: 'music', src: 'bed.wav?part=score', duration_ms: 6000 },
+          { id: 'later', kind: 'speech', src: 'bed.wav?part=later', start_ms: 12000, end_ms: 15000, duration_ms: 3000 },
+        ],
+      }),
+    });
+
+    const result = await run(async ({ get, until, playing, audio }) => {
+      const realFetch = window.fetch.bind(window);
+      let releaseScore;
+      let releaseLater;
+      const scoreGate = new Promise(resolve => { releaseScore = resolve; });
+      const laterGate = new Promise(resolve => { releaseLater = resolve; });
+      let sawOpenFetch = false;
+      window.fetch = async (input, init) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url.includes('part=open')) sawOpenFetch = true;
+        if (url.includes('part=score')) await scoreGate;
+        if (url.includes('part=later')) await laterGate;
+        return realFetch(input, init);
+      };
+
+      const langSelect = get('#wv-lang-select');
+      langSelect.value = 'de';
+      langSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      await until(() => sawOpenFetch);
+
+      const t0 = performance.now();
+      get('#wv-play-btn').click();
+      await until(() => playing() && audio.starts.length === 1);
+      const startDelayMs = performance.now() - t0;
+      const startsBeforeScore = audio.starts.length;
+
+      releaseScore();
+      await until(() => audio.starts.length === 2);
+      const startsAfterScore = audio.starts.length;
+
+      releaseLater();
+      return { startDelayMs, startsBeforeScore, startsAfterScore };
+    });
+
+    assert.equal(result.startsBeforeScore, 1);
+    assert.equal(result.startsAfterScore, 2);
+    assert.ok(result.startDelayMs < 1000, `expected play to start promptly, got ${result.startDelayMs}ms`);
+  });
 });
