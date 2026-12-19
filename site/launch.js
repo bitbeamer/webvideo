@@ -10,7 +10,7 @@ if (new URLSearchParams(location.search).get('url')?.trim()) {
     <h1>Open a WebVideo</h1>
     <form action="/play/" method="get">
       <label for="url">Public HTTPS manifest URL</label>
-      <input id="url" name="url" type="url" required pattern="https://.*" placeholder="https://example.org/video/webvideo.json">
+      <input id="url" name="url" type="url" required pattern="https://.*" placeholder="https://webvideo.dev/examples/dive/webvideo.json">
       <button>Open video</button>
     </form>
     <p>The address appears in the page URL and access logs. Use a public link without private tokens.</p>
