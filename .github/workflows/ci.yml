@@ -25,6 +25,7 @@ jobs:
           node-version: 22.22.0
       - run: npm ci --ignore-scripts
       - run: npm run build
+      - run: npm run inventory:verify
       - run: npm test
       - run: npm ci --ignore-scripts --prefix site
       - run: npm run site:build

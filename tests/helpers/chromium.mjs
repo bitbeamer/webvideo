@@ -14,10 +14,13 @@ export function findBrowser() {
   return candidates.find(p => existsSync(p));
 }
 
-export async function launchCdp(browserPath) {
+export async function launchCdp(browserPath, options = {}) {
   const userDataDir = mkdtempSync(join(tmpdir(), 'wv-test-'));
   const env = { ...process.env };
   delete env.DBUS_SESSION_BUS_ADDRESS;
+  const gpuFlags = options.webgl
+    ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+    : ['--disable-gpu'];
   const proc = spawn(browserPath, [
     '--headless=new',
     '--no-sandbox',
@@ -28,7 +31,7 @@ export async function launchCdp(browserPath) {
     '--disable-default-apps',
     '--disable-extensions',
     '--disable-sync',
-    '--disable-gpu',
+    ...gpuFlags,
     '--disable-dev-shm-usage',
     '--autoplay-policy=no-user-gesture-required',
     '--remote-debugging-port=0',
@@ -119,6 +122,7 @@ export async function launchCdp(browserPath) {
   }
 
   const pageErrors = new Map();
+  const blockedSessions = new Set();
   let nextId = 1;
   ws.addEventListener('close', () => rejectAllPending(new Error('Chromium CDP WebSocket closed')));
   ws.addEventListener('error', () => rejectAllPending(new Error('Chromium CDP WebSocket error')));
@@ -126,6 +130,23 @@ export async function launchCdp(browserPath) {
   ws.addEventListener('message', ev => {
     const msg = JSON.parse(String(ev.data));
     const errors = pageErrors.get(msg.sessionId);
+    if (blockedSessions.has(msg.sessionId) && msg.method === 'Fetch.requestPaused') {
+      const { requestId, request } = msg.params;
+      let allow = false;
+      try {
+        const u = new URL(request.url);
+        allow = u.hostname === '127.0.0.1' || u.hostname === 'localhost';
+      } catch {
+        allow = false;
+      }
+      if (allow) {
+        void send('Fetch.continueRequest', { requestId }, msg.sessionId).catch(() => {});
+      } else {
+        if (errors) errors.push('BLOCKED_EXTERNAL ' + request.url);
+        void send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }, msg.sessionId).catch(() => {});
+      }
+      return;
+    }
     if (errors && msg.method === 'Runtime.exceptionThrown') {
       const details = msg.params.exceptionDetails;
       errors.push(details.exception?.description ?? details.text);
@@ -162,13 +183,17 @@ export async function launchCdp(browserPath) {
 
   await send('Target.setDiscoverTargets', { discover: true });
 
-  async function openTab(url, errors) {
+  async function openTab(url, errors, options = {}) {
     const { browserContextId } = await send('Target.createBrowserContext');
     const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
     if (errors) {
       pageErrors.set(sessionId, errors);
       await send('Network.enable', {}, sessionId);
+    }
+    if (options.blockExternal) {
+      blockedSessions.add(sessionId);
+      await send('Fetch.enable', { patterns: [{ urlPattern: 'http://*' }, { urlPattern: 'https://*' }] }, sessionId);
     }
     await send('Page.enable', {}, sessionId);
     await send('Runtime.enable', {}, sessionId);

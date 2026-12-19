@@ -5365,19 +5365,109 @@
   ],
   "files": [
     {
-      "path": "views/type/index.html",
-      "bytes": 9452,
-      "sha256": "93a5bafe2ba0f0bfa6e685476b36f5c92c79083a19082d80ecd2e5d87ac4e102"
+      "path": "assets/audio/score.m4a",
+      "bytes": 3529587,
+      "sha256": "35db8dc05864687344769782a1685ad3d3f4241ecfc8f09ff6ecb7be22e33855"
     },
     {
-      "path": "views/playground/index.html",
-      "bytes": 13610,
-      "sha256": "5a38ffa0f590176b2841bf101533729a00096d782d8c30b2dd9631eb9b211088"
+      "path": "assets/audio/sfx-bowl-set.m4a",
+      "bytes": 31403,
+      "sha256": "ecbc22dce72793a1f02d333266d335fb5f718084cacd71946c2537c3ffb44673"
     },
     {
-      "path": "views/recipe/index.html",
-      "bytes": 5805,
-      "sha256": "f50dfb4ed7837330fe992516e165fbb8f686a12012f169eedcdc872aa563cebf"
+      "path": "assets/audio/sfx-chopsticks.m4a",
+      "bytes": 21058,
+      "sha256": "0f6e4c04e8295e42fd4e515e0ae270675998b128fe5e385e14db9b273789d33f"
+    },
+    {
+      "path": "assets/audio/sfx-noodles.m4a",
+      "bytes": 41733,
+      "sha256": "a5e05aa6dc1266609df8d9e98b5fbcc210651d1fee48822ad3677590546ad89a"
+    },
+    {
+      "path": "assets/audio/sfx-plop.m4a",
+      "bytes": 17647,
+      "sha256": "26a96c9db04a42f8818cd3d0b6e4c8132d7489e88c5a59df2d232e7040e6e7fd"
+    },
+    {
+      "path": "assets/audio/sfx-pour.m4a",
+      "bytes": 82180,
+      "sha256": "227ec3bea03d7cf4aaf005d71dabed1ba96a66d50b9a1f7ad789e6037c165aaa"
+    },
+    {
+      "path": "assets/audio/sfx-sizzle.m4a",
+      "bytes": 41193,
+      "sha256": "7bbbcc7617a903f1d109cf15dde281fcdc23f30f4e71b9cd9c2e27dc2c52f8d8"
+    },
+    {
+      "path": "assets/audio/sfx-slurp.m4a",
+      "bytes": 50556,
+      "sha256": "78dd9133ef1ffe113d5143f62a1cbc860652fe133be386de40516ff9dce69375"
+    },
+    {
+      "path": "assets/audio/sfx-steam-air.m4a",
+      "bytes": 102679,
+      "sha256": "1991823a2e00e8cbbb77c107c1daddaacbc6f269467fab5c966f7889810d5934"
+    },
+    {
+      "path": "assets/audio/sfx-torch.m4a",
+      "bytes": 61229,
+      "sha256": "da7ba0e9d192e612e3c27007edcadceeef6dddde89c5310338c62a76f0228ecd"
+    },
+    {
+      "path": "assets/audio/sfx-whoosh-open.m4a",
+      "bytes": 50990,
+      "sha256": "ebb5a622fd4c16ea0a70b1e79dbf6a775c431b59abccbe931794781da85bbac7"
+    },
+    {
+      "path": "assets/audio/vo-bowl.m4a",
+      "bytes": 188904,
+      "sha256": "224476f50c5b773e2319a0dfef18b93875557cbf49d55433538678282dcff486"
+    },
+    {
+      "path": "assets/audio/vo-choice.m4a",
+      "bytes": 53329,
+      "sha256": "66413f1e71f82fa2a845d5bf20cbddb1fd5bc145db4b136d218230f4cee46989"
+    },
+    {
+      "path": "assets/audio/vo-finale.m4a",
+      "bytes": 161555,
+      "sha256": "bfdf2f2e06e92209a23c599800c51e81932425a00c5d37b0760a728bd43e0358"
+    },
+    {
+      "path": "assets/audio/vo-miso.m4a",
+      "bytes": 217245,
+      "sha256": "b839a86681afa2542a899e0b63544b28bcc415fa2ebd0eaa735c531be222c715"
+    },
+    {
+      "path": "assets/audio/vo-noodles.m4a",
+      "bytes": 88251,
+      "sha256": "0fed0d4ccc29f20ef3a7c8bad90df93856e0cc422c4add7d35d8c4895a02df0f"
+    },
+    {
+      "path": "assets/audio/vo-open.m4a",
+      "bytes": 126968,
+      "sha256": "e376d024fc083ea0acd455878925e763e45fef7c7a27decce71766939e817362"
+    },
+    {
+      "path": "assets/audio/vo-play.m4a",
+      "bytes": 95689,
+      "sha256": "004f577208175e1c05e8660711c5b89c95fa2f2971f3b57ca4d896d48a854c0c"
+    },
+    {
+      "path": "assets/audio/vo-shio.m4a",
+      "bytes": 245317,
+      "sha256": "6edd856e0fcd6b03651fcb67c9014c372ccb25864cf56859d08c0cfe7db7c1c1"
+    },
+    {
+      "path": "assets/audio/vo-tonkotsu.m4a",
+      "bytes": 228868,
+      "sha256": "d71a905a574568903f6724cc38739f519e04f5b5a9936d268fc868d587f92aa9"
+    },
+    {
+      "path": "assets/data/recipes.js",
+      "bytes": 2007,
+      "sha256": "72426bf9c7b39f1b6c44e02435caf795c3bfc4d58ab233ba327d0b8b3aa2d74f"
     },
     {
       "path": "assets/data/scene.js",
@@ -5390,9 +5480,184 @@
       "sha256": "9e08f31c28561cba806dd0b3eb4dd6de8dc48d784322753fc36f8739ce395491"
     },
     {
-      "path": "assets/data/recipes.js",
-      "bytes": 2007,
-      "sha256": "72426bf9c7b39f1b6c44e02435caf795c3bfc4d58ab233ba327d0b8b3aa2d74f"
+      "path": "assets/finale.webp",
+      "bytes": 98024,
+      "sha256": "0db5a23f48e6a152cbd34ba49e384a0940aac0c4e1ed34edd61556febf2f3bbf"
+    },
+    {
+      "path": "assets/fonts/instrument-serif-italic.woff2",
+      "bytes": 22128,
+      "sha256": "5a51946dfffa82972bc98745359c46761515641fda557c25116459a9f83da4a7"
+    },
+    {
+      "path": "assets/fonts/instrument-serif.woff2",
+      "bytes": 21032,
+      "sha256": "5eb09b5ac0e28b67c2f041c8ba6d244604ca0c0980d65912ab2d47fed84ddc31"
+    },
+    {
+      "path": "assets/fonts/inter.woff2",
+      "bytes": 48368,
+      "sha256": "7607354f1c7c3affaa83d5efbc70b35528d5f4a9d2976f5537c21a5ffc9caa90"
+    },
+    {
+      "path": "assets/hero-open.webp",
+      "bytes": 200026,
+      "sha256": "3fd4b0486d2f90dcf2d079df87f56dbe9c71dbab29f23061d6d9165ec1044665"
+    },
+    {
+      "path": "assets/layers/bowl.webp",
+      "bytes": 277516,
+      "sha256": "7838fe8e20f8e984971d01313ea0dab274084c02dee9a277a999560624f5c08d"
+    },
+    {
+      "path": "assets/layers/broth-miso.webp",
+      "bytes": 223178,
+      "sha256": "131130bad63021d98337e522644e498d85ecdc92558a4ad983ef66bad8086866"
+    },
+    {
+      "path": "assets/layers/broth-shio.webp",
+      "bytes": 161990,
+      "sha256": "03546478b828acd2064d90e283ee4e91825cd8937abf96fea12c5b2a24ba906d"
+    },
+    {
+      "path": "assets/layers/broth-tonkotsu.webp",
+      "bytes": 70716,
+      "sha256": "1c202cac34dcff471563da29a3562e2a5dc09cada531bed85f82e074efc8a13a"
+    },
+    {
+      "path": "assets/layers/butter.webp",
+      "bytes": 26406,
+      "sha256": "ecb735637bc1c9da9cc60b3d6d7c91fc61face12a1b5196fbbde9a933284b736"
+    },
+    {
+      "path": "assets/layers/chashu.webp",
+      "bytes": 75920,
+      "sha256": "e6911ea4d0dd1ed56054586be51d37cce668e46ae65416adb702e3f3215a380e"
+    },
+    {
+      "path": "assets/layers/chicken.webp",
+      "bytes": 46736,
+      "sha256": "d7c3eb1f97151b9367763459e5efa4c6cb1a78b1daefdbab484b063a5c515936"
+    },
+    {
+      "path": "assets/layers/chili-crisp.webp",
+      "bytes": 90002,
+      "sha256": "8323abc986ac6e7411e17ed48b607b917076e6ece351bc3a008fff4501d93bdf"
+    },
+    {
+      "path": "assets/layers/corn.webp",
+      "bytes": 70108,
+      "sha256": "b5c4a5ce46b71086395a7158e58a8ee59ea84aa870995fa67311a15234543c3e"
+    },
+    {
+      "path": "assets/layers/egg.webp",
+      "bytes": 35200,
+      "sha256": "02e0f2cfacc3714edf05f3797e8d9074340a761f1832b4e99e8467369393cee7"
+    },
+    {
+      "path": "assets/layers/garlic-oil.webp",
+      "bytes": 95530,
+      "sha256": "d467ff20e9a2c2a1a0cb6bb2eca36d00fd583b6767284685872c22e02cb478d5"
+    },
+    {
+      "path": "assets/layers/menma.webp",
+      "bytes": 59270,
+      "sha256": "efad9f1cf5924ddde6ecec3a169bedae78cdd0e254e2bc154a184f5c7b8425c9"
+    },
+    {
+      "path": "assets/layers/naruto.webp",
+      "bytes": 40516,
+      "sha256": "af321be4608cf12e93edb7a957d46245d60b0684391c28af5be9c8c4c238b125"
+    },
+    {
+      "path": "assets/layers/noodles.webp",
+      "bytes": 90826,
+      "sha256": "070ccb9e2465f026699d354a83a08473751c08998f86276c3b77ee0f3da23897"
+    },
+    {
+      "path": "assets/layers/nori.webp",
+      "bytes": 68720,
+      "sha256": "08bf5dd15f44f6faad032c4bcc1b8665d53751abe6963abf1729d36664833aad"
+    },
+    {
+      "path": "assets/layers/pork.webp",
+      "bytes": 83876,
+      "sha256": "013b14f96b0323ed0a1f0d190c72ae8bc6c89cc85a60f03d6a42d13c5f3f8423"
+    },
+    {
+      "path": "assets/layers/scallions.webp",
+      "bytes": 74480,
+      "sha256": "d9d7273bf37b9a0db20acb38e21066856cd076ac953ff0723d19ebd97bb52098"
+    },
+    {
+      "path": "assets/layers/yuzu.webp",
+      "bytes": 51512,
+      "sha256": "ec17d2f03bca2ffda808dd0782103d00958a2dafdda01c6093baf8bd1661e93b"
+    },
+    {
+      "path": "assets/steam.webp",
+      "bytes": 28596,
+      "sha256": "d89ddeb7964a4f11532632ed7a2cc4a7cd0c99016e794504396c9bcedb19e677"
+    },
+    {
+      "path": "assets/table.webp",
+      "bytes": 409398,
+      "sha256": "c69e8814e74ad61220ee770ee7757520816c01eebe728aa9235681fb77a0e00e"
+    },
+    {
+      "path": "assets/thumbs/bowl.webp",
+      "bytes": 3574,
+      "sha256": "9547057f5303f14312e3cf6e997b8b03f9cde57c8cab9f9b8ca835267492e25f"
+    },
+    {
+      "path": "assets/thumbs/finale.webp",
+      "bytes": 6538,
+      "sha256": "16cad55316c148956e4eeb8b7bbe8bcc3ee40abac61923a371494b89b5f5ac56"
+    },
+    {
+      "path": "assets/thumbs/miso.webp",
+      "bytes": 12532,
+      "sha256": "e8d0a3d67121aee9d12a8032cb5cb766d6cdf3fa8fa8f17d13776386a79ff34d"
+    },
+    {
+      "path": "assets/thumbs/open.webp",
+      "bytes": 6872,
+      "sha256": "075ee13ab346a54930e51dd41f0fcae054a07197c70eb0f4a11dee9d73d419d9"
+    },
+    {
+      "path": "assets/thumbs/shio.webp",
+      "bytes": 10546,
+      "sha256": "5dc2b8f8ecdcebd0f7edd9c77286782a083feea43794aeaf6635f538b1665b71"
+    },
+    {
+      "path": "assets/thumbs/tonkotsu.webp",
+      "bytes": 10580,
+      "sha256": "cd8af9aff1f2ef4a30121a2a85339bf34d96b99a4d4ccfb340ee4ac678722105"
+    },
+    {
+      "path": "poster.jpg",
+      "bytes": 119142,
+      "sha256": "3390827bc1f09c8c579a82164e51188c0905e70993344ada7826dc48f100d852"
+    },
+    {
+      "path": "views/playground/index.html",
+      "bytes": 13610,
+      "sha256": "5a38ffa0f590176b2841bf101533729a00096d782d8c30b2dd9631eb9b211088"
+    },
+    {
+      "path": "views/playground/matter.min.js",
+      "bytes": 83476,
+      "sha256": "72d30be0f579eb02ce1e0b6f9d359a4f392e6837e5a26ba8be5dbee7f88e24ae"
+    },
+    {
+      "path": "views/recipe/index.html",
+      "bytes": 5805,
+      "sha256": "f50dfb4ed7837330fe992516e165fbb8f686a12012f169eedcdc872aa563cebf"
+    },
+    {
+      "path": "views/type/index.html",
+      "bytes": 9750,
+      "sha256": "4fe001d27cfbb29c8470e317d68ff89713f604501eb15d7356c7d9acf4e43e18"
     }
   ]
 }

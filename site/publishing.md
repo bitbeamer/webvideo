@@ -45,9 +45,26 @@ npx http-server ./my-video -a 127.0.0.1 -p 8080 -c-1
 
 For multiple videos on one domain without copying `index.html` and `player.js` into every folder, host `@webvideo/player` once at a shared path on your own origin (for example `/player/index.html` + `/player/player.js`), then open `/player/?url=...` or set [`player-src` on `<webvideo-player>`](/embed#use-a-self-hosted-shared-player). A raw JSON link opens the manifest itself. Note that `https://webvideo.dev/play/` is restricted to official `https://webvideo.dev` examples and does not play external manifests.
 
-## Collect the files
+## Collect the files & generate the offline inventory
 
-Include every referenced file, including posters, thumbnails, frame sequences, masks, fonts, captions, localized manifests and the scripts and styles used by HTML views. Keep relative paths intact. For [nested compositions](/layers#nested-kind-webvideo-compositions), also publish the child bundles at the expected URLs. Uploading only `nested/` breaks references such as `../dive/webvideo.json`.
+Offline completeness is a publishing requirement for every self-contained WebVideo. Include every local file required for playback—posters, thumbnails, frame sequences, masks, fonts, captions, localized manifests, HTML views, third-party libraries, ES module imports, stylesheets, Web Workers, WebAssembly binaries, and assets loaded dynamically by JavaScript. Keep relative paths intact.
+
+Generate `files[]` automatically from the final published directory **after** all bundling and asset optimization steps—never hand-maintain byte counts or SHA-256 digests. From a built `webvideo-dev/webvideo` checkout (`npm ci --ignore-scripts && npm run build`):
+
+```sh
+node scripts/bundle-inventory.mjs sync ./my-video
+node scripts/bundle-inventory.mjs verify ./my-video
+```
+
+- **Dynamic dependencies**: `sync` walks the publishable directory (excluding dotfiles, `.env`, credentials, temp files, and root player shells like `index.html` and `player.js`) in addition to scanning HTML, CSS, JS, SVG, and JSON references. For paths outside standard discovery, pass `--include <relative-path>` or keep them explicitly listed in `files[]`.
+- **Self-contained vs. online titles**: By default, `verify` fails if an offline-capable bundle references external `http://` or `https://` playback resources. For titles that intentionally require live connectivity, set `"meta": { "offline": false }` in `webvideo.json` (or pass `--allow-external`).
+- **Localized bundles**: Run `sync` and `verify` on the bundle folder so every localized manifest (`webvideo.json`, `webvideo.de.json`, etc.) gets its own complete `files[]` inventory.
+- **Nested compositions**: Also publish the child bundles at the expected URLs and verify each child bundle's own `files[]` inventory. Uploading only `nested/` breaks references such as `../dive/webvideo.json`.
+- **Verify deployed artifacts**: After uploading to static hosting or a CDN, verify that every deployed file matches the published manifest's declared byte count and SHA-256 digest:
+
+```sh
+node scripts/bundle-inventory.mjs verify-remote https://example.com/my-video/webvideo.json
+```
 
 ## Static hosting
 

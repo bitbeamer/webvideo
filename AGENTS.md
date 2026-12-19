@@ -43,7 +43,7 @@ npm --prefix site run preview -- --host 0.0.0.0 --port 4173
 
 - **Test organization.** Add a case only when it catches a meaningful failure that existing checks miss. Use the matching manifest, timeline, player, isolation, or CLI suite and share fixtures through `tests/helpers/`. Name tests for observable behavior. Keep issue numbers and review history in commits.
 - **Docs or comments only (`README.md`, `**/README.md`).** Read the edited text and `git diff` (run `npm test` if `SPEC.md` changed, and `npm run site:build` if `site/*.md` changed).
-- **Runtime, schema, packaging, or example changes (`src/`, `schemas/`, `scripts/`, `examples/`).** Run `npm run build && npm test && npm run site:build` so TypeScript compilation, zero-dependency rolldown bundling, tarball file-list assertions, launcher smoke tests, Ajv schema validation of all examples, and the SWG HTML check all pass (exit code 0).
+- **Runtime, schema, packaging, or example changes (`src/`, `schemas/`, `scripts/`, `examples/`).** Run `npm run build && npm run inventory:verify && npm test && npm run site:build` so TypeScript compilation, zero-dependency rolldown bundling, tarball file-list assertions, offline bundle inventory & SHA-256 checks, launcher smoke tests, Ajv schema validation of all examples, offline E2E acceptance tests, and the SWG HTML check all pass (exit code 0). After editing any example asset or HTML view, run `npm run inventory:sync` so `files[]` stays complete and deterministic (never hand-maintain file hashes).
 - **Player UI, effects, or HTML view changes.** Also verify behavior in headless Chromium (`/usr/bin/chromium`) via `verifier` or a concise non-image DOM/console assertion script checking for zero `pageerror`s and zero HTTP 4xx/5xx responses.
 
 ## Before a PR

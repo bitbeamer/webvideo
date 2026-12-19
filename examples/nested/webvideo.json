@@ -227,5 +227,17 @@
       "snippets": [],
       "links": []
     }
+  ],
+  "files": [
+    {
+      "path": "assets/backdrop.svg",
+      "bytes": 1240,
+      "sha256": "8d0c6155111eb9551088caf10615982a9a13b63b6009ab4cfa10fa19d0801fe3"
+    },
+    {
+      "path": "assets/overlay-pill.svg",
+      "bytes": 502,
+      "sha256": "a310ef772dbff11e8845fe6bbc327e4d402c68ab092134b4f1094543ff63915e"
+    }
   ]
 }
