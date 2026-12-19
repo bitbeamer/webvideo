@@ -1818,6 +1818,7 @@ function prepareTimeline(manifest, manifestUrl) {
 		}
 		if (!list.some((item) => item.startMs === ref.startMs && item.label === ref.label)) list.push(ref);
 	};
+	const interactionMeasureIdById = /* @__PURE__ */ new Map();
 	for (const inter of manifest.interactions ?? []) {
 		if (inter.kind === "hotspot" && inter.visual && (inter.selector || inter.text)) {
 			let targets = measureTargetsMut.get(inter.visual);
@@ -1825,8 +1826,12 @@ function prepareTimeline(manifest, manifestUrl) {
 				targets = [];
 				measureTargetsMut.set(inter.visual, targets);
 			}
+			const used = new Set(targets.map((item) => item.id));
+			let measureId = `wv-inter:${inter.id}`;
+			for (let suffix = 2; used.has(measureId); suffix++) measureId = `wv-inter:${inter.id}#${suffix}`;
+			interactionMeasureIdById.set(inter.id, measureId);
 			targets.push({
-				id: `inter:${inter.id}`,
+				id: measureId,
 				target: {
 					selector: inter.selector,
 					text: inter.text,
@@ -1882,6 +1887,7 @@ function prepareTimeline(manifest, manifestUrl) {
 		effectsByVisual: effectsByVisualMut,
 		visualsWithEffects,
 		measureTargetsByVisual: measureTargetsMut,
+		interactionMeasureIdById,
 		chapters,
 		chaptersById,
 		companionCues,
@@ -3892,11 +3898,31 @@ function createWebVideoStage(options) {
 		let box;
 		if (isAttached) {
 			if (inter.kind === "hotspot" && (inter.selector || inter.text)) {
-				const measured = resolveGeometry(`inter:${inter.id}`, {
+				const measureId = timeline.interactionMeasureIdById.get(inter.id);
+				const resolved = measureId ? resolveGeometry(measureId, {
 					selector: inter.selector,
 					text: inter.text,
 					occurrence: inter.occurrence
-				}, inter.visual)?.box;
+				}, inter.visual) : void 0;
+				let measured = resolved?.box;
+				if (!measured && resolved?.boxes && resolved.boxes.length > 0) {
+					let minX = Infinity;
+					let minY = Infinity;
+					let maxX = -Infinity;
+					let maxY = -Infinity;
+					for (const b of resolved.boxes) {
+						minX = Math.min(minX, b.x);
+						minY = Math.min(minY, b.y);
+						maxX = Math.max(maxX, b.x + b.width);
+						maxY = Math.max(maxY, b.y + b.height);
+					}
+					if (maxX > minX && maxY > minY) measured = {
+						x: minX,
+						y: minY,
+						width: maxX - minX,
+						height: maxY - minY
+					};
+				}
 				if (!measured) return {
 					box: {
 						x: 0,
@@ -4030,9 +4056,7 @@ function createWebVideoStage(options) {
 			activeInteractions.push(inter);
 		}
 	}
-	function syncInteractions(nowMs, playing, cam = lastCam) {
-		lastInteractionPlayMs = playing ? nowMs : void 0;
-		includeInteractionStartNext = false;
+	function renderInteractions(nowMs, cam = lastCam) {
 		updateActiveInteractions(nowMs);
 		for (let i = 0; i < activeInteractions.length; i++) {
 			const inter = activeInteractions[i];
@@ -4113,6 +4137,11 @@ function createWebVideoStage(options) {
 			renderedInteractions.set(inter.id, entry);
 			interactionsHost.insertBefore(wrap, interactionsHost.children.item(i));
 		}
+	}
+	function syncInteractions(nowMs, playing, cam = lastCam) {
+		lastInteractionPlayMs = playing ? nowMs : void 0;
+		includeInteractionStartNext = false;
+		renderInteractions(nowMs, cam);
 	}
 	function resize(widthPx, heightPx) {
 		const nextW = Math.max(1, Math.round(widthPx));
@@ -4821,7 +4850,7 @@ function createWebVideoStage(options) {
 						entry.effectStaticKey = "";
 						geomVersion++;
 						renderEffectsOnly(lastRenderedNowMs);
-						syncInteractions(lastRenderedNowMs, false, lastCam);
+						renderInteractions(lastRenderedNowMs, lastCam);
 					}
 					break;
 				}

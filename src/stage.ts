@@ -1391,11 +1391,30 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     let box: NormalizedBox;
     if (isAttached) {
       if (inter.kind === 'hotspot' && (inter.selector || inter.text)) {
-        const measured = resolveGeometry(
-          `inter:${inter.id}`,
-          { selector: inter.selector, text: inter.text, occurrence: inter.occurrence },
-          inter.visual,
-        )?.box;
+        const measureId = timeline.interactionMeasureIdById.get(inter.id);
+        const resolved = measureId
+          ? resolveGeometry(
+              measureId,
+              { selector: inter.selector, text: inter.text, occurrence: inter.occurrence },
+              inter.visual,
+            )
+          : undefined;
+        let measured = resolved?.box;
+        if (!measured && resolved?.boxes && resolved.boxes.length > 0) {
+          let minX = Infinity;
+          let minY = Infinity;
+          let maxX = -Infinity;
+          let maxY = -Infinity;
+          for (const b of resolved.boxes) {
+            minX = Math.min(minX, b.x);
+            minY = Math.min(minY, b.y);
+            maxX = Math.max(maxX, b.x + b.width);
+            maxY = Math.max(maxY, b.y + b.height);
+          }
+          if (maxX > minX && maxY > minY) {
+            measured = { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+          }
+        }
         if (!measured) {
           return { box: { x: 0, y: 0, width: 0, height: 0 }, rotationDeg: 0, visible: false };
         }
@@ -1521,13 +1540,10 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     }
   }
 
-  function syncInteractions(
+  function renderInteractions(
     nowMs: number,
-    playing: boolean,
     cam: { scale: number; tx: number; ty: number } = lastCam,
   ): void {
-    lastInteractionPlayMs = playing ? nowMs : undefined;
-    includeInteractionStartNext = false;
     updateActiveInteractions(nowMs);
     for (let i = 0; i < activeInteractions.length; i++) {
       const inter = activeInteractions[i];
@@ -1598,6 +1614,16 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       renderedInteractions.set(inter.id, entry);
       interactionsHost.insertBefore(wrap, interactionsHost.children.item(i));
     }
+  }
+
+  function syncInteractions(
+    nowMs: number,
+    playing: boolean,
+    cam: { scale: number; tx: number; ty: number } = lastCam,
+  ): void {
+    lastInteractionPlayMs = playing ? nowMs : undefined;
+    includeInteractionStartNext = false;
+    renderInteractions(nowMs, cam);
   }
 
   function resize(widthPx: number, heightPx: number): boolean {
@@ -2534,7 +2560,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
             entry.effectStaticKey = '';
             geomVersion++;
             renderEffectsOnly(lastRenderedNowMs);
-            syncInteractions(lastRenderedNowMs, false, lastCam);
+            renderInteractions(lastRenderedNowMs, lastCam);
           }
           break;
         }

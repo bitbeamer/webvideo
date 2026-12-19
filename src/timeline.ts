@@ -107,6 +107,7 @@ export interface PreparedTimeline {
   readonly effectsByVisual: ReadonlyMap<string, readonly WebVideoEffect[]>;
   readonly visualsWithEffects: ReadonlySet<string>;
   readonly measureTargetsByVisual: ReadonlyMap<string, readonly PreparedMeasureTarget[]>;
+  readonly interactionMeasureIdById: ReadonlyMap<string, string>;
   readonly chapters: readonly WebVideoChapter[];
   readonly chaptersById: ReadonlyMap<string, { chapter: WebVideoChapter; index: number }>;
   readonly companionCues: readonly PreparedCompanionCue[];
@@ -362,6 +363,7 @@ export function prepareTimeline(manifest: WebVideoManifest, manifestUrl: URL): P
       list.push(ref);
     }
   };
+  const interactionMeasureIdById = new Map<string, string>();
   for (const inter of manifest.interactions ?? []) {
     if (inter.kind === 'hotspot' && inter.visual && (inter.selector || inter.text)) {
       let targets = measureTargetsMut.get(inter.visual);
@@ -369,8 +371,14 @@ export function prepareTimeline(manifest: WebVideoManifest, manifestUrl: URL): P
         targets = [];
         measureTargetsMut.set(inter.visual, targets);
       }
+      const used = new Set(targets.map(item => item.id));
+      let measureId = `wv-inter:${inter.id}`;
+      for (let suffix = 2; used.has(measureId); suffix++) {
+        measureId = `wv-inter:${inter.id}#${suffix}`;
+      }
+      interactionMeasureIdById.set(inter.id, measureId);
       targets.push({
-        id: `inter:${inter.id}`,
+        id: measureId,
         target: {
           selector: inter.selector,
           text: inter.text,
@@ -435,6 +443,7 @@ export function prepareTimeline(manifest: WebVideoManifest, manifestUrl: URL): P
     effectsByVisual: effectsByVisualMut,
     visualsWithEffects,
     measureTargetsByVisual: measureTargetsMut,
+    interactionMeasureIdById,
     chapters,
     chaptersById,
     companionCues,

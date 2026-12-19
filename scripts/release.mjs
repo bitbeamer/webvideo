@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
@@ -29,20 +30,48 @@ for (const rel of ['package.json', 'packages/player/package.json', 'packages/pla
   await writeFile(file, JSON.stringify(data, null, 2) + '\n');
 }
 
+function collectReleaseNotes() {
+  let range = 'HEAD';
+  try {
+    const lastTag = execFileSync('git', ['describe', '--tags', '--abbrev=0', '--match', 'v*'], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    if (lastTag) range = `${lastTag}..HEAD`;
+  } catch {
+    // No prior v* tag; include all commits on HEAD.
+  }
+  const raw = execFileSync('git', ['log', range, '--no-merges', '--pretty=format:%s'], {
+    cwd: root,
+    encoding: 'utf8',
+  });
+  return raw
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(line => line.length > 0 && !/^Release WebVideo v/i.test(line))
+    .map(line => `- ${line}`);
+}
+
 const changelogPath = join(root, 'CHANGELOG.md');
 const changelog = await readFile(changelogPath, 'utf8');
-const unreleasedHeader = '## Unreleased';
-const startIdx = changelog.indexOf(unreleasedHeader);
-if (startIdx !== -1 && !new RegExp(`^## ${nextVersion.replaceAll('.', '\\.')}\\b`, 'm').test(changelog)) {
-  const afterHeader = startIdx + unreleasedHeader.length;
-  const nextSectionRel = changelog.slice(afterHeader).search(/\r?\n## /);
-  const sectionEnd = nextSectionRel === -1 ? changelog.length : afterHeader + nextSectionRel;
-  const body = changelog.slice(afterHeader, sectionEnd).trim();
-  if (body.length > 0) {
-    const before = changelog.slice(0, startIdx);
-    const after = changelog.slice(sectionEnd).replace(/^\r?\n+/, '');
-    const suffix = after.length > 0 ? `\n\n${after}` : '\n';
-    await writeFile(changelogPath, `${before}## Unreleased\n\n## ${nextVersion}\n\n${body}${suffix}`);
+if (!new RegExp(`^## ${nextVersion.replaceAll('.', '\\.')}\\b`, 'm').test(changelog)) {
+  const notes = collectReleaseNotes();
+  if (notes.length > 0) {
+    let stripped = changelog;
+    const unreleasedIdx = stripped.search(/^## Unreleased\b/m);
+    if (unreleasedIdx !== -1) {
+      const afterUnreleased = stripped.slice(unreleasedIdx + '## Unreleased'.length);
+      const nextRel = afterUnreleased.search(/\r?\n## /);
+      stripped = nextRel === -1
+        ? stripped.slice(0, unreleasedIdx)
+        : stripped.slice(0, unreleasedIdx) + afterUnreleased.slice(nextRel).replace(/^\r?\n+/, '');
+    }
+    const firstSectionIdx = stripped.search(/^## /m);
+    const header = (firstSectionIdx === -1 ? stripped : stripped.slice(0, firstSectionIdx)).trimEnd();
+    const rest = firstSectionIdx === -1 ? '' : stripped.slice(firstSectionIdx).replace(/^\r?\n+/, '');
+    const suffix = rest.length > 0 ? `\n\n${rest}` : '\n';
+    await writeFile(changelogPath, `${header}\n\n## ${nextVersion}\n\n${notes.join('\n')}${suffix}`);
   }
 }
 
