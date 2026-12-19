@@ -52,6 +52,7 @@ import {
   type PreparedVisual,
 } from './timeline.js';
 import { computeStaticEffectsKey, createEffectRenderer, type GeometryResolver } from './effects.js';
+import type { StagePerfSnapshot } from './perf-hud.js';
 import {
   isAllowedMessageOrigin,
   parseExpectedOrigin,
@@ -372,6 +373,7 @@ export interface WebVideoStage {
   setAllowReveal: (allow: boolean) => void;
   resetInteractionPauses: () => void;
   resetInteractionClock: () => void;
+  getPerfStats: () => StagePerfSnapshot;
   destroy: () => void;
 }
 
@@ -443,6 +445,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
   let stageEffectsDirty = false;
   let stageEffectsVisible = false;
   let stageEffectsStaticKey = '';
+  let effectRepaints = 0;
   let geomVersion = 0;
   stageEffectsCanvas.style.display = 'none';
 
@@ -1115,6 +1118,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         const sCtx = stageEffectsCanvas.getContext('2d');
         if (sCtx) {
           const painted = effectRenderer.paint(sCtx, stageEffectsCanvas.width, stageEffectsCanvas.height, stageEffects, nowMs, resolveGeometry);
+          effectRepaints += 1;
           stageEffectsDirty = painted;
           stageEffectsStaticKey = painted && staticKey ? staticKey : '';
         }
@@ -1147,6 +1151,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
           const ctx = entry.effectCanvas.getContext('2d');
           if (ctx) {
             const painted = effectRenderer.paint(ctx, entry.effectCanvas.width, entry.effectCanvas.height, list!, nowMs, resolveGeometry);
+            effectRepaints += 1;
             entry.effectCanvasDirty = painted;
             entry.effectStaticKey = painted && staticKey ? staticKey : '';
           }
@@ -1176,6 +1181,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
           const ctx = item.effectCanvas.getContext('2d');
           if (ctx) {
             const painted = effectRenderer.paint(ctx, item.effectCanvas.width, item.effectCanvas.height, list!, nowMs, resolveGeometry);
+            effectRepaints += 1;
             item.effectCanvasDirty = painted;
             item.effectStaticKey = painted && staticKey ? staticKey : '';
           }
@@ -1205,6 +1211,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
           const ctx = sub.effectCanvas.getContext('2d');
           if (ctx) {
             const painted = effectRenderer.paint(ctx, sub.effectCanvas.width, sub.effectCanvas.height, list!, nowMs, resolveGeometry);
+            effectRepaints += 1;
             sub.effectCanvasDirty = painted;
             sub.effectStaticKey = painted && staticKey ? staticKey : '';
           }
@@ -2674,6 +2681,89 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     if (!options.interactionsHost) interactionsHost.remove();
   }
 
+  function countActiveEffects(list: readonly WebVideoEffect[] | undefined, nowMs: number): number {
+    if (!list || list.length === 0) return 0;
+    let count = 0;
+    for (let i = 0; i < list.length; i++) {
+      const fx = list[i];
+      if (nowMs >= fx.start_ms && nowMs < fx.end_ms) count += 1;
+    }
+    return count;
+  }
+
+  function getPerfStats(): StagePerfSnapshot {
+    const visualNowMs = lastRenderedNowMs >= manifest.duration_ms
+      ? Math.max(0, manifest.duration_ms - 1)
+      : Math.max(0, lastRenderedNowMs);
+    const activeViews = { html: 0, svg: 0, image: 0, video: 0, webvideo: 0 };
+    let activeEffects = stageEffectsVisible ? countActiveEffects(timeline.stageEffects, visualNowMs) : 0;
+    let totalRepaints = effectRepaints;
+    let activeAudioClips = activeAudioSources.size;
+    let videoFramesTotal = 0;
+    let videoFramesDropped = 0;
+    let hasActiveVideo = false;
+    const byVisual = timeline.effectsByVisual;
+
+    for (const entry of htmlPool) {
+      if (entry.assignedVisualId && entry.dom.display !== 'none') {
+        activeViews.html += 1;
+        if (entry.effectCanvasVisible) {
+          activeEffects += countActiveEffects(byVisual.get(entry.assignedVisualId), visualNowMs);
+        }
+      }
+    }
+
+    for (const [vid, item] of mediaLayers.entries()) {
+      if (item.dom.display === 'none') continue;
+      if (item.visual.kind === 'svg') activeViews.svg += 1;
+      else if (item.visual.kind === 'image') activeViews.image += 1;
+      else if (item.visual.kind === 'video') {
+        activeViews.video += 1;
+        hasActiveVideo = true;
+        const vidEl = item.el as HTMLVideoElement;
+        const q = typeof vidEl.getVideoPlaybackQuality === 'function' ? vidEl.getVideoPlaybackQuality() : undefined;
+        if (q) {
+          videoFramesTotal += q.totalVideoFrames;
+          videoFramesDropped += q.droppedVideoFrames;
+        }
+      }
+      if (item.effectCanvasVisible) {
+        activeEffects += countActiveEffects(byVisual.get(vid), visualNowMs);
+      }
+    }
+
+    for (const [vid, sub] of subVideos.entries()) {
+      if (sub.dom.display === 'none') continue;
+      activeViews.webvideo += 1;
+      if (sub.effectCanvasVisible) {
+        activeEffects += countActiveEffects(byVisual.get(vid), visualNowMs);
+      }
+      if (sub.stage) {
+        const child = sub.stage.getPerfStats();
+        activeEffects += child.activeEffects;
+        totalRepaints += child.effectRepaints;
+        activeAudioClips += child.activeAudioClips;
+        videoFramesTotal += child.videoFramesTotal;
+        videoFramesDropped += child.videoFramesDropped;
+        if (child.hasActiveVideo) hasActiveVideo = true;
+      }
+    }
+
+    return {
+      logicalWidth: manifest.viewport.width,
+      logicalHeight: manifest.viewport.height,
+      renderedWidth: stagePxW,
+      renderedHeight: stagePxH,
+      activeViews,
+      activeEffects,
+      effectRepaints: totalRepaints,
+      activeAudioClips,
+      videoFramesTotal,
+      videoFramesDropped,
+      hasActiveVideo,
+    };
+  }
+
   return {
     manifest,
     manifestUrl,
@@ -2698,6 +2788,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     setAllowReveal,
     resetInteractionPauses,
     resetInteractionClock,
+    getPerfStats,
     destroy,
   };
 }

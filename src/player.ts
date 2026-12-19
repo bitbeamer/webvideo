@@ -24,6 +24,7 @@ import {
 } from './motion.js';
 import { parseWebVtt } from './vtt.js';
 import { createWebVideoStage, type StagePauseReason, type TriggeredPausesSnapshot, type WebVideoStage } from './stage.js';
+import { createPerfHud, type PerfHudContext } from './perf-hud.js';
 import { prepareTimeline } from './timeline.js';
 import { isAllowedMessageOrigin, parseExpectedOrigin, parseHostCommand } from './bridge.js';
 import { companionCss, copyText, formatTimeMs, mountCompanionPanel, mountScrubber, type CompanionController, type CompanionTab, type ScrubberController } from './companion.js';
@@ -91,6 +92,12 @@ html.wv-pseudo-fs, html.wv-pseudo-fs body { overflow:hidden; overscroll-behavior
 #wv-stage-effects, .wv-stage-effects { position:absolute; inset:0; width:100%; height:100%; pointer-events:none }
 #wv-captions { position:absolute; left:50%; bottom:16px; transform:translateX(-50%); max-width:88%; padding:6px 14px; border-radius:8px; background:rgba(11,15,25,0.82); color:#f8fafc; font:500 clamp(13px,1.8vw,19px)/1.4 system-ui,sans-serif; text-align:center; pointer-events:none; z-index:50; backdrop-filter:blur(4px) }
 #wv-captions[hidden] { display:none }
+#wv-perf-hud { position:absolute; top:10px; left:10px; z-index:52; display:flex; flex-direction:column; gap:2px; padding:7px 10px; border-radius:9px; background:color-mix(in srgb,var(--wv-surface) 84%,transparent); color:var(--wv-ink); border:1px solid var(--wv-line); box-shadow:0 8px 24px rgba(0,0,0,0.32); backdrop-filter:blur(6px); font:11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace; font-variant-numeric:tabular-nums; pointer-events:none; user-select:none; max-width:calc(100% - 20px) }
+#wv-perf-hud[hidden] { display:none }
+.wv-perf-row { display:grid; grid-template-columns:44px minmax(0,1fr); gap:8px; align-items:baseline }
+.wv-perf-row[hidden] { display:none }
+.wv-perf-key { opacity:.68 }
+.wv-perf-val { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 #wv-poster { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; pointer-events:none; z-index:47; background:#0b0f19 }
 #wv-poster[hidden] { display:none }
 #wv-hero { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; padding:24px; background:radial-gradient(circle at 50% 45%, rgba(11,15,25,0.22), rgba(11,15,25,0.58)); border:0; cursor:pointer; z-index:48; transition:opacity .2s; color:#f8fafc }
@@ -383,6 +390,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
     <div id="wv-settings-menu" class="wv-menu" hidden>
       <button id="wv-restart-btn" type="button">Restart from beginning</button>
       <label><input id="wv-cinema-check" type="checkbox"> <span>Cinema mode</span></label>
+      <label><input id="wv-perf-check" type="checkbox"> <span>Performance HUD</span></label>
       <label>Theme <select id="wv-theme-select"><option value="dark">Dark</option><option value="light">Light</option></select></label>
       <label>Accent <input id="wv-accent-input" type="color" value="#60a5fa" aria-label="Accent color"></label>
       <button id="wv-guide-btn" type="button">Keyboard shortcuts (?)</button>
@@ -459,6 +467,8 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
   const settingsMenu = root.querySelector('#wv-settings-menu') as HTMLElement;
   const restartBtn = root.querySelector('#wv-restart-btn') as HTMLButtonElement;
   const cinemaCheck = root.querySelector('#wv-cinema-check') as HTMLInputElement;
+  const perfCheck = root.querySelector('#wv-perf-check') as HTMLInputElement;
+  const perfHud = createPerfHud(stageWrap);
   const themeSelect = root.querySelector('#wv-theme-select') as HTMLSelectElement;
   const accentInput = root.querySelector('#wv-accent-input') as HTMLInputElement;
   const guideBtn = root.querySelector('#wv-guide-btn') as HTMLButtonElement;
@@ -747,6 +757,17 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
     });
   }
 
+  function getPerfContext(): PerfHudContext {
+    return {
+      playing,
+      waitingForAudio,
+      audioState: audioCtx ? audioCtx.state : 'idle',
+      audioSampleRate: audioCtx?.sampleRate,
+      dpr: typeof window !== 'undefined' && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1,
+      stage: rootStage?.getPerfStats(),
+    };
+  }
+
   function resizeStage(): void {
     const rect = stageWrap.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
@@ -759,6 +780,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
     }
     if (rootStage && !rootStage.resize(w, h)) return;
     renderFrame(elapsedMs, false);
+    if (perfHud.isEnabled()) perfHud.refresh(getPerfContext());
   }
 
   const ro = new ResizeObserver(scheduleResize);
@@ -1362,9 +1384,12 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
       }
     }
 
+    const hudActive = perfHud.isEnabled();
+    const frameStart = hudActive ? performance.now() : 0;
     renderFrame(elapsedMs, false);
     if (!playing) return;
     syncAudio(elapsedMs, forceAudioRestart);
+    if (hudActive) perfHud.recordFrame(ts, performance.now() - frameStart, getPerfContext());
     rafId = requestAnimationFrame(tick);
   }
 
@@ -1397,6 +1422,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
       renderFrame(elapsedMs, false);
       if (!playing || session !== playSessionId) return;
       syncAudio(elapsedMs, !resumingFromInteraction);
+      if (perfHud.isEnabled()) perfHud.refresh(getPerfContext(), true);
       emitState('playing');
       resetIdleTimer();
       cancelAnimationFrame(rafId);
@@ -1404,6 +1430,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
     };
     if (rootStage && !rootStage.isAudioReady()) {
       waitingForAudio = true;
+      if (perfHud.isEnabled()) perfHud.refresh(getPerfContext(), true);
       void rootStage.preloadAudio(true).then(startPlaybackLoop);
     } else {
       startPlaybackLoop();
@@ -1425,6 +1452,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
       stopAllAudio();
     }
     renderFrame(elapsedMs, false);
+    if (perfHud.isEnabled()) perfHud.refresh(getPerfContext(), true);
     resetIdleTimer();
     emitState('paused');
   }
@@ -1456,6 +1484,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
       stopAllAudio();
     }
     renderFrame(elapsedMs, true);
+    if (perfHud.isEnabled()) perfHud.refresh(getPerfContext(), true);
     emitState(playing ? 'playing' : 'paused');
   }
 
@@ -1566,6 +1595,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
 
     // Preserve the live cut selection, including Full.
     buildLayers(prevCutId);
+    if (perfHud.isEnabled()) perfHud.reset();
 
     if (prevCaptionLang && (manifest.captions ?? []).some(t => t.lang === prevCaptionLang)) {
       selectedCaptionLang = prevCaptionLang;
@@ -2020,6 +2050,9 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
     play();
   });
   cinemaCheck.addEventListener('change', () => setCinemaMode(cinemaCheck.checked));
+  perfCheck.addEventListener('change', () => {
+    perfHud.setEnabled(perfCheck.checked, getPerfContext());
+  });
   themeSelect.addEventListener('change', () => {
     const val = themeSelect.value === 'light' ? 'light' : 'dark';
     document.documentElement.dataset.theme = val;
@@ -2245,6 +2278,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
       idleTimer = undefined;
     }
     ro.disconnect();
+    perfHud.destroy();
     rootStage?.destroy();
     rootStage = undefined;
     loadedVttCues.clear();

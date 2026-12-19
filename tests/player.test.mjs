@@ -834,4 +834,71 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
       pseudoOnReject: true,
     });
   });
+
+  test('performance HUD is off by default, shows live and final-frame metrics, and resets on locale switch', async t => {
+    const locales = [
+      { lang: 'en', label: 'English', src: 'webvideo.json' },
+      { lang: 'de', label: 'Deutsch', src: 'webvideo.json?locale=de' },
+    ];
+    const fx = [{ id: 'fx-1', kind: 'spotlight', start_ms: 0, end_ms: 1200, opacity: 0.6, targets: [{ box: { x: 0.2, y: 0.2, width: 0.4, height: 0.4 } }] }];
+    const run = await openPlayer(t, browser, {
+      video: manifest({ duration_ms: 1200, lang: 'en', locales, effects: fx }),
+    });
+    const result = await run(async ({ get, play, advance, playing, until }) => {
+      const settingsBtn = get('#wv-settings-btn');
+      const perfCheck = get('#wv-perf-check');
+      const beforeHud = get('#wv-perf-hud');
+      const initialChecked = perfCheck.checked;
+
+      settingsBtn.click();
+      perfCheck.click();
+      const pausedHud = get('#wv-perf-hud');
+      const pausedHidden = pausedHud.hidden;
+      const pausedText = pausedHud.textContent;
+
+      await play();
+      advance(6);
+      const playingText = pausedHud.textContent;
+
+      // Advance past duration_ms so playback ends and holds the final frame
+      advance(10);
+      await until(() => !playing());
+      const endedText = pausedHud.textContent;
+
+      // Switch locale (replaceManifest) and verify jank counter resets
+      const langSelect = get('#wv-lang-select');
+      langSelect.value = 'de';
+      langSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      await until(() => get('#wv-time').textContent.startsWith('0:00'));
+      await play();
+      advance(3);
+      const afterSwitchText = pausedHud.textContent;
+
+      perfCheck.click();
+      const hiddenAfterDisable = pausedHud.hidden;
+
+      return {
+        beforeHudExists: Boolean(beforeHud),
+        initialChecked,
+        pausedHidden,
+        pausedText,
+        playingText,
+        endedText,
+        afterSwitchText,
+        hiddenAfterDisable,
+      };
+    });
+
+    assert.equal(result.beforeHudExists, false);
+    assert.equal(result.initialChecked, false);
+    assert.equal(result.pausedHidden, false);
+    assert.match(result.pausedText, /paused/);
+    assert.match(result.pausedText, /1280×720/);
+    assert.match(result.pausedText, /1 fx/);
+    assert.match(result.playingText, /\d+ fps · \d+\.\d ms \(\d+\.\d max\) · 5 jank/);
+    assert.match(result.endedText, /paused/);
+    assert.match(result.endedText, /1 fx/);
+    assert.match(result.afterSwitchText, /\d+ fps · \d+\.\d ms \(\d+\.\d max\) · 2 jank/);
+    assert.equal(result.hiddenAfterDisable, true);
+  });
 });
