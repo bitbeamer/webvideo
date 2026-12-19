@@ -1,12 +1,32 @@
 {
   "version": 1,
   "title": "Yellowstone Elk Bugle",
-  "description": "A bull elk at Mammoth Hot Springs tries to use his inside voice. Comic speech bubbles follow his movements over the original Yellowstone field recording.",
+  "description": "A bull elk at Mammoth Hot Springs tries to use his inside voice. Localized comic speech bubbles follow his movements with stereo sound effects over the original Yellowstone field recording.",
   "lang": "en",
   "poster": "poster.jpg",
   "accent": "#e8b565",
-  "viewport": { "width": 1280, "height": 720 },
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
   "duration_ms": 15061,
+  "locales": [
+    {
+      "lang": "en",
+      "label": "English",
+      "src": "webvideo.json"
+    },
+    {
+      "lang": "de",
+      "label": "Deutsch",
+      "src": "webvideo.de.json"
+    },
+    {
+      "lang": "es",
+      "label": "Español",
+      "src": "webvideo.es.json"
+    }
+  ],
   "visuals": [
     {
       "id": "elk",
@@ -29,6 +49,75 @@
       "end_ms": 15061
     }
   ],
+  "audio": [
+    {
+      "id": "sfx-pop-1",
+      "kind": "sfx",
+      "src": "assets/audio/sfx-pop.m4a",
+      "start_ms": 380,
+      "end_ms": 530,
+      "duration_ms": 150,
+      "volume": 0.35,
+      "pan": -0.45
+    },
+    {
+      "id": "sfx-pop-2",
+      "kind": "sfx",
+      "src": "assets/audio/sfx-pop.m4a",
+      "start_ms": 2960,
+      "end_ms": 3110,
+      "duration_ms": 150,
+      "volume": 0.35,
+      "pan": 0.45
+    },
+    {
+      "id": "sfx-pop-3",
+      "kind": "sfx",
+      "src": "assets/audio/sfx-pop.m4a",
+      "start_ms": 5890,
+      "end_ms": 6040,
+      "duration_ms": 150,
+      "volume": 0.35,
+      "pan": -0.45
+    },
+    {
+      "id": "sfx-burst",
+      "kind": "sfx",
+      "src": "assets/audio/sfx-burst.m4a",
+      "start_ms": 8260,
+      "end_ms": 8620,
+      "duration_ms": 360,
+      "volume": 0.42,
+      "pan": 0.35
+    },
+    {
+      "id": "sfx-drop",
+      "kind": "sfx",
+      "src": "assets/audio/sfx-drop.m4a",
+      "start_ms": 13000,
+      "end_ms": 13260,
+      "duration_ms": 260,
+      "volume": 0.35,
+      "pan": 0.1
+    }
+  ],
+  "interactions": [
+    {
+      "id": "elk-field-note",
+      "kind": "hotspot",
+      "label": "Why do elk bugle?",
+      "point": {
+        "x": 0.72,
+        "y": 0.56
+      },
+      "start_ms": 8260,
+      "end_ms": 12800,
+      "action": {
+        "kind": "reveal",
+        "snippet": "field-note"
+      }
+    }
+  ],
   "chapters": [
     {
       "id": "sagebrush",
@@ -37,7 +126,75 @@
       "start_ms": 0,
       "end_ms": 7000,
       "thumbnail": "assets/sagebrush.jpg",
-      "transcript": [],
+      "transcript": [
+        {
+          "id": "t-setup",
+          "start_ms": 380,
+          "end_ms": 2890,
+          "speaker": "Bull elk",
+          "text": "Mom says…",
+          "words": [
+            {
+              "text": "Mom",
+              "start_ms": 380,
+              "end_ms": 1635
+            },
+            {
+              "text": "says…",
+              "start_ms": 1635,
+              "end_ms": 2890
+            }
+          ]
+        },
+        {
+          "id": "t-advice",
+          "start_ms": 2960,
+          "end_ms": 5770,
+          "speaker": "Bull elk",
+          "text": "“Use your inside voice!”",
+          "words": [
+            {
+              "text": "“Use",
+              "start_ms": 2960,
+              "end_ms": 3663
+            },
+            {
+              "text": "your",
+              "start_ms": 3663,
+              "end_ms": 4365
+            },
+            {
+              "text": "inside",
+              "start_ms": 4365,
+              "end_ms": 5068
+            },
+            {
+              "text": "voice!”",
+              "start_ms": 5068,
+              "end_ms": 5770
+            }
+          ]
+        },
+        {
+          "id": "t-protest",
+          "start_ms": 5890,
+          "end_ms": 7000,
+          "speaker": "Bull elk",
+          "text": "But, Mom…",
+          "words": [
+            {
+              "text": "But,",
+              "start_ms": 5890,
+              "end_ms": 6445
+            },
+            {
+              "text": "Mom…",
+              "start_ms": 6445,
+              "end_ms": 7000
+            }
+          ]
+        }
+      ],
       "links": [],
       "snippets": []
     },
@@ -48,14 +205,111 @@
       "start_ms": 7000,
       "end_ms": 15061,
       "thumbnail": "poster.jpg",
-      "transcript": [],
+      "transcript": [
+        {
+          "id": "t-bugle-cue",
+          "start_ms": 7700,
+          "end_ms": 8260,
+          "speaker": "Field audio",
+          "text": "[A soft grunt, then a high, echoing bugle]",
+          "words": [
+            {
+              "text": "[A",
+              "start_ms": 7700,
+              "end_ms": 7770
+            },
+            {
+              "text": "soft",
+              "start_ms": 7770,
+              "end_ms": 7840
+            },
+            {
+              "text": "grunt,",
+              "start_ms": 7840,
+              "end_ms": 7910
+            },
+            {
+              "text": "then",
+              "start_ms": 7910,
+              "end_ms": 7980
+            },
+            {
+              "text": "a",
+              "start_ms": 7980,
+              "end_ms": 8050
+            },
+            {
+              "text": "high,",
+              "start_ms": 8050,
+              "end_ms": 8120
+            },
+            {
+              "text": "echoing",
+              "start_ms": 8120,
+              "end_ms": 8190
+            },
+            {
+              "text": "bugle]",
+              "start_ms": 8190,
+              "end_ms": 8260
+            }
+          ]
+        },
+        {
+          "id": "t-shout",
+          "start_ms": 8260,
+          "end_ms": 11060,
+          "speaker": "Bull elk",
+          "text": "I’m OUTSIIIDE!",
+          "words": [
+            {
+              "text": "I’m",
+              "start_ms": 8260,
+              "end_ms": 9660
+            },
+            {
+              "text": "OUTSIIIDE!",
+              "start_ms": 9660,
+              "end_ms": 11060
+            }
+          ]
+        },
+        {
+          "id": "t-apology",
+          "start_ms": 13000,
+          "end_ms": 15061,
+          "speaker": "Bull elk",
+          "text": "…Sorry, Mom.",
+          "words": [
+            {
+              "text": "…Sorry,",
+              "start_ms": 13000,
+              "end_ms": 14031
+            },
+            {
+              "text": "Mom.",
+              "start_ms": 14031,
+              "end_ms": 15061
+            }
+          ]
+        }
+      ],
       "links": [
         {
+          "id": "nps-source",
           "label": "Elk Bugle Three · NPS/Neal Herbert (public domain)",
           "url": "https://www.nps.gov/media/video/view.htm?id=D6BBF79D-155D-451F-67E2164CFD4ED5DB"
         }
       ],
-      "snippets": []
+      "snippets": [
+        {
+          "id": "field-note",
+          "kind": "code",
+          "label": "Field note · Yellowstone bull elk bugle",
+          "language": "text",
+          "code": "Location: Mammoth Hot Springs, Yellowstone National Park\nSeason:   Autumn rut (September–October)\nCall:     Low roar (~150 Hz) sweeping into a 2–2.5 kHz whistle\nRange:    Audible more than 1 mile (1.6 km) across open valleys\nPurpose:  Signals size and stamina to rivals and nearby cows\nSource:   NPS / Neal Herbert (public domain field recording)"
+        }
+      ]
     }
   ],
   "captions": [
@@ -63,25 +317,45 @@
       "lang": "en",
       "label": "English",
       "cues": [
-        { "index": 1, "start_ms": 7700, "end_ms": 11100, "text": "[A soft grunt, then a high, echoing bugle]" }
+        {
+          "index": 1,
+          "start_ms": 7700,
+          "end_ms": 11100,
+          "text": "[A soft grunt, then a high, echoing bugle]"
+        }
       ]
     }
   ],
   "files": [
+    {
+      "path": "assets/audio/sfx-burst.m4a",
+      "bytes": 5585,
+      "sha256": "f9140763839cab06c869e1959a6455a9722c52f8c0512effb3c820b91d2c8e8f"
+    },
+    {
+      "path": "assets/audio/sfx-drop.m4a",
+      "bytes": 3694,
+      "sha256": "36bc3d6784629b1af2e85664ca3c64039169ea500b424efd772009cec532aef8"
+    },
+    {
+      "path": "assets/audio/sfx-pop.m4a",
+      "bytes": 2908,
+      "sha256": "4b063d828de2cb445642f50e012a2703d127d9653b2cb4c5eb43e3e679387126"
+    },
     {
       "path": "assets/elk-bugle.mp4",
       "bytes": 5795780,
       "sha256": "81ccc045257c9d51b5dd3269f00833c31c33295fe1b52245e7d7879c276846bd"
     },
     {
-      "path": "assets/fonts/bangers-latin.woff2",
-      "bytes": 23528,
-      "sha256": "04f54ff42ea2b8fc50b4259c29c60b1e05e606b769c2fb541c98624346c9767c"
-    },
-    {
       "path": "assets/fonts/OFL.txt",
       "bytes": 4387,
       "sha256": "01f0dea3bc499f7fcc471577fe3a8d7df6e74e6b456d2228b767a239740811ae"
+    },
+    {
+      "path": "assets/fonts/bangers-latin.woff2",
+      "bytes": 23528,
+      "sha256": "04f54ff42ea2b8fc50b4259c29c60b1e05e606b769c2fb541c98624346c9767c"
     },
     {
       "path": "assets/sagebrush.jpg",
@@ -94,9 +368,14 @@
       "sha256": "f627c00c1e2da5ebeb6cfd568a488f145760d1033586c9633ddcc808cf2637fb"
     },
     {
+      "path": "views/comic/comic.js",
+      "bytes": 9109,
+      "sha256": "26fa55fd3ec0c2fa75c667f2426d0f5dd0a1baa9568a23d4bfcdd73b6b6cdf7d"
+    },
+    {
       "path": "views/comic/index.html",
-      "bytes": 8531,
-      "sha256": "22007f9cb666c2f5b97ab6e558aa311fb40f4e3d4f5dcabe73685b4e9fa31ca1"
+      "bytes": 1061,
+      "sha256": "bcf936b81d84e424a786142c384a3176e2983de16f1aff60ca010f277aa3b858"
     }
   ]
 }
