@@ -1,5 +1,13 @@
 # WebVideo changelog
 
+## 1.6.2
+
+- Start playback without waiting for full-timeline audio decode (#119)
+- Document data-same-origin and data-lock-bundle for self-hosted players (#118)
+- Restrict playback on webvideo.dev to same-origin content (#115) (#117)
+- Add locales, stereo SFX, transcripts, and hotspot field note to Yellowstone Elk Bugle example (#114)
+- Fix overlapping lower-left phrases in Molecular Ramen typography view (#113)
+
 ## 1.6.1
 
 - Harden Safari fullscreen settle window and iOS/iPadOS playback audio session (#112)
