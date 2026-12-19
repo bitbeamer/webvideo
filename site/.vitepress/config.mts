@@ -109,13 +109,16 @@ export default defineConfig({
       { text: 'Reference', link: '/spec' },
       { text: 'Changelog', link: '/changelog' },
       { text: 'Contact', link: '/contact' },
-      { text: 'Open a video', link: '/play/', target: '_blank', rel: 'noopener' },
     ],
     sidebar: [
-      group('Get started', {
-        start: 'Quick start',
-        examples: 'Examples',
-      }),
+      {
+        text: 'Get started',
+        items: [
+          { text: 'Quick start', link: '/start' },
+          { text: 'Examples', link: '/examples' },
+          { text: 'Open a video', link: '/play/', target: '_blank', rel: 'noopener' },
+        ],
+      },
       group('Author', {
         format: 'Bundle & webvideo.json',
         layers: 'Visual layers & compositing',
