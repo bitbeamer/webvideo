@@ -19,20 +19,20 @@ Point an `<iframe>` at a [published player page](/publishing#share-a-playable-pa
 
 Appending `?embed=1` optimizes the player chrome for embedded frames. For programmatic control (`play()`, `seek(ms)`, `setCut()`, `webvideo:interaction` events), use `<webvideo-player>`—see [Player API](/player-api).
 
-## Use a shared player
+## Use a self-hosted shared player
 
-Use `<webvideo-player>` for JavaScript control or events. By default, even when `src` names a manifest, the element opens the sibling `index.html`. If your bundle contains only data and assets, set `player-src` to a player page that accepts `?url=`.
+Use `<webvideo-player>` for JavaScript control or events. By default, even when `src` names a manifest, the element opens the sibling `index.html`. If your bundles contain only data and assets, host `@webvideo/player`’s `index.html` and `player.js` once on your own domain (for example under `/player/`) and point `player-src` at it:
 
 ```html
-<script type="module" src="https://webvideo.dev/player/v1/embed.js"></script>
+<script type="module" src="/player/embed.js"></script>
 <webvideo-player
-  player-src="https://webvideo.dev/play/"
-  src="https://webvideo.dev/examples/dive/webvideo.json"
-  title="Beneath the Surface">
+  player-src="/player/index.html"
+  src="https://media.example.com/demo/webvideo.json"
+  title="Product Demo">
 </webvideo-player>
 ```
 
-Replace `src` with your public HTTPS manifest URL and [enable cross-origin reads](/publishing#cross-origin-playback-cors) when required. For your own shared player, serve the package’s `index.html` and `player.js` together under `/player/` and use `player-src="/player/index.html"`.
+When your shared player page and asset host are on different origins, [enable cross-origin reads](/publishing#cross-origin-playback-cors) on the asset host. Official examples hosted on `https://webvideo.dev/examples/*` can still be embedded directly on external sites via `<iframe>` or `<webvideo-player src="https://webvideo.dev/examples/dive/webvideo.json" />`, while `https://webvideo.dev/play/` only plays same-origin `https://webvideo.dev` manifests.
 
 ## Self-hosting `player.js` and `embed.js`
 
@@ -46,7 +46,7 @@ To host a self-contained WebVideo with zero external requests, include `player.j
 - **Stricter iframe restrictions**: If you embed untrusted content and do not need publisher storage, cookies, or same-origin API requests, you can use a manual `<iframe>` without `allow-same-origin` (creating an opaque origin) or without `allow-forms`. Explain any affected interactive views rather than relaxing host isolation.
 - **Host page CSP**: Allow the player origin in `frame-src`. When loading `<webvideo-player>` via `embed.js`, allow its script origin in `script-src` (self-hosting works with `script-src 'self'`).
 - **Player page CSP**: Allow the embedding site in `frame-ancestors`, permit inline styles for dynamic layer transforms, and allow image, font, media, frame, and fetch origins (plus `blob:` if loading object URLs). Restrict `frame-src` to expected publisher origins when operating a private player.
-- **Cross-origin manifests**: When using a shared player page (`player-src="https://webvideo.dev/play/"`), the asset host must enable CORS (`Access-Control-Allow-Origin`) on `webvideo.json` and all referenced media, SVG, and font files.
+- **Cross-origin manifests**: When your own shared player page (`player-src="/player/index.html"`) loads a manifest from another origin, the asset host must enable CORS (`Access-Control-Allow-Origin`) on `webvideo.json` and all referenced media, SVG, and font files.
 
 ## VitePress
 

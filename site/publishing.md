@@ -41,9 +41,9 @@ To test the standalone page before uploading, run this command from the parent o
 npx http-server ./my-video -a 127.0.0.1 -p 8080 -c-1
 ```
 
-### Share a manifest
+### Share a manifest with your own shared player
 
-For multiple videos on one shared player, upload each manifest and its assets without `index.html` or `player.js`. Give viewers a [hosted player link](/player#hosted-web-player) or set [`player-src` on the custom element](/embed#use-a-shared-player). A raw JSON link opens the manifest itself.
+For multiple videos on one domain without copying `index.html` and `player.js` into every folder, host `@webvideo/player` once at a shared path on your own origin (for example `/player/index.html` + `/player/player.js`), then open `/player/?url=...` or set [`player-src` on `<webvideo-player>`](/embed#use-a-self-hosted-shared-player). A raw JSON link opens the manifest itself. Note that `https://webvideo.dev/play/` is restricted to official `https://webvideo.dev` examples and does not play external manifests.
 
 ## Collect the files
 

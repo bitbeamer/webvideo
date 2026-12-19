@@ -14,7 +14,7 @@ import type {
   WebVideoSubVisual,
 } from './contracts.js';
 import { isWebVideoManifest, validateWebVideoManifest } from './contracts.js';
-import { resolveHttpUrl, resolveSameOriginHtmlUrl } from './urls.js';
+import { findDisallowedManifestResource, resolveHttpUrl, resolveSameOriginHtmlUrl } from './urls.js';
 import {
   assertValidSubVideoNesting,
   clamp,
@@ -309,6 +309,7 @@ export interface WebVideoStageOptions {
   prepared?: PreparedTimeline;
   cacheBust?: string;
   proxyOrigin?: string;
+  allowedOrigin?: string;
   stageEl: HTMLElement;
   stageGroup?: HTMLElement;
   frameGroup?: HTMLElement;
@@ -491,6 +492,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
   }
 
   const cacheBust = options.cacheBust;
+  const allowedOrigin = options.allowedOrigin;
   const withCacheBust = (href: string): string => {
     if (!cacheBust) return href;
     try {
@@ -501,15 +503,21 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       return href;
     }
   };
-  const assetUrl = (rel: string): string => withCacheBust(new URL(rel, manifestUrl).href);
+  const assetUrl = (rel: string): string => {
+    const resolved = resolveHttpUrl(rel, manifestUrl, allowedOrigin);
+    return resolved ? withCacheBust(resolved.href) : '';
+  };
   const allowedProxyOrigin = (
-    options.proxyOrigin
+    !allowedOrigin
+    && options.proxyOrigin
     && typeof window !== 'undefined'
     && manifestUrl.origin === window.location.origin
   ) ? options.proxyOrigin : undefined;
   const htmlViewUrl = (rel: string): string | undefined => {
     const resolved = resolveSameOriginHtmlUrl(rel, manifestUrl, allowedProxyOrigin);
-    return resolved ? withCacheBust(resolved.href) : undefined;
+    if (!resolved) return undefined;
+    if (allowedOrigin && resolved.origin !== allowedOrigin) return undefined;
+    return withCacheBust(resolved.href);
   };
 
   function createLayerDom(space: 'stage' | 'frame', wrapperZ: number, effectZ: number): { wrapper: HTMLDivElement; effectCanvas: HTMLCanvasElement } {
@@ -566,7 +574,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
   async function loadSubVideo(sub: SubVideoEntry): Promise<void> {
     const v = sub.visual;
     try {
-      let childUrl = resolveHttpUrl(v.src, manifestUrl);
+      let childUrl = resolveHttpUrl(v.src, manifestUrl, allowedOrigin);
       if (!childUrl) throw new Error(`Unsupported nested WebVideo URL: ${v.src}`);
       let canonical = assertValidSubVideoNesting(childUrl.href, ancestorUrls, depth + 1, maxDepth);
       const stripCacheBust = (u: URL): URL => {
@@ -575,10 +583,17 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         clean.searchParams.delete('_wv_rev');
         return clean;
       };
-      const res = await fetch(withCacheBust(childUrl.href), cacheBust ? { cache: 'no-store' } : undefined);
+      const fetchInit: RequestInit = {
+        ...(cacheBust ? { cache: 'no-store' } : {}),
+        ...(allowedOrigin ? { redirect: 'manual' } : {}),
+      };
+      const res = await fetch(withCacheBust(childUrl.href), fetchInit);
+      if (allowedOrigin && (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400))) {
+        throw new Error(`Redirected nested WebVideo URL is not allowed: ${childUrl.href}`);
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status} loading ${childUrl.href}`);
       if (res.url) {
-        const resolvedFinal = resolveHttpUrl(res.url, childUrl);
+        const resolvedFinal = resolveHttpUrl(res.url, childUrl, allowedOrigin);
         if (!resolvedFinal) throw new Error(`Unsupported redirected nested WebVideo URL: ${res.url}`);
         childUrl = stripCacheBust(resolvedFinal);
         canonical = assertValidSubVideoNesting(childUrl.href, ancestorUrls, depth + 1, maxDepth);
@@ -592,14 +607,17 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       if (v.lang && childManifest.locales && v.lang.toLowerCase() !== (childManifest.lang ?? '').toLowerCase()) {
         const loc = childManifest.locales.find(l => l.lang.toLowerCase() === v.lang!.toLowerCase());
         if (loc) {
-          const nextChildUrl = resolveHttpUrl(loc.src, childUrl);
+          const nextChildUrl = resolveHttpUrl(loc.src, childUrl, allowedOrigin);
           if (!nextChildUrl) throw new Error(`Unsupported nested locale URL: ${loc.src}`);
           childUrl = nextChildUrl;
           canonical = assertValidSubVideoNesting(childUrl.href, ancestorUrls, depth + 1, maxDepth);
-          const locRes = await fetch(withCacheBust(childUrl.href), cacheBust ? { cache: 'no-store' } : undefined);
+          const locRes = await fetch(withCacheBust(childUrl.href), fetchInit);
+          if (allowedOrigin && (locRes.type === 'opaqueredirect' || (locRes.status >= 300 && locRes.status < 400))) {
+            throw new Error(`Redirected nested locale URL is not allowed: ${childUrl.href}`);
+          }
           if (!locRes.ok) throw new Error(`HTTP ${locRes.status} loading ${childUrl.href}`);
           if (locRes.url) {
-            const resolvedLocFinal = resolveHttpUrl(locRes.url, childUrl);
+            const resolvedLocFinal = resolveHttpUrl(locRes.url, childUrl, allowedOrigin);
             if (!resolvedLocFinal) throw new Error(`Unsupported redirected nested locale URL: ${locRes.url}`);
             childUrl = stripCacheBust(resolvedLocFinal);
             canonical = assertValidSubVideoNesting(childUrl.href, ancestorUrls, depth + 1, maxDepth);
@@ -610,6 +628,12 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
             throw new Error(`Nested localized manifest "${childUrl.href}" is invalid: ${locErr ?? 'failed validation'}`);
           }
           childManifest = locData;
+        }
+      }
+      if (allowedOrigin) {
+        const badRes = findDisallowedManifestResource(childManifest, childUrl, allowedOrigin);
+        if (badRes) {
+          throw new Error(`Cross-origin resource "${badRes.ref}" (${badRes.field}) is not allowed in nested manifest`);
         }
       }
       validateVisualParentGraph(childManifest.visuals);
@@ -626,6 +650,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         manifestUrl: childUrl,
         cacheBust,
         proxyOrigin: allowedProxyOrigin,
+        allowedOrigin,
         stageEl: sub.subStageEl,
         ancestorUrls: nextAncestors,
         depth: depth + 1,
@@ -2083,12 +2108,20 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
   }
 
   async function fetchRawAudio(url: string): Promise<ArrayBuffer | undefined> {
+    if (allowedOrigin && !resolveHttpUrl(url, manifestUrl, allowedOrigin)) {
+      return undefined;
+    }
     const cached = rawAudioCache.get(url);
     if (cached) return cached;
     let pending = pendingAudioFetches.get(url);
     if (!pending) {
-      pending = fetch(url)
-        .then(res => (res.ok ? res.arrayBuffer() : undefined))
+      pending = fetch(url, allowedOrigin ? { redirect: 'manual' } : undefined)
+        .then(res => {
+          if (allowedOrigin && (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400))) {
+            return undefined;
+          }
+          return res.ok ? res.arrayBuffer() : undefined;
+        })
         .then(arr => {
           if (arr && !destroyed) rawAudioCache.set(url, arr);
           return arr;

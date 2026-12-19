@@ -1,3 +1,5 @@
+import type { WebVideoManifest } from './contracts.js';
+
 const MANIFEST_FILENAME_RE = /^webvideo(?:\.[A-Za-z0-9-]+)?\.json$/i;
 
 export function isWebVideoManifestFilename(name: string): boolean {
@@ -142,12 +144,14 @@ export function normalizeHexColor(value: string | undefined): string | undefined
 
 /**
  * Resolves a manifest, locale, nested WebVideo, or media reference against `base`
- * and allows only `http:` and `https:` URLs.
+ * and allows only `http:` and `https:` URLs. When `allowedOrigin` is provided,
+ * requires the resolved URL to match that exact origin.
  */
-export function resolveHttpUrl(raw: string, base: URL): URL | undefined {
+export function resolveHttpUrl(raw: string, base: URL, allowedOrigin?: string): URL | undefined {
   try {
     const resolved = new URL(raw, base);
     if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') return undefined;
+    if (allowedOrigin && resolved.origin !== allowedOrigin) return undefined;
     return resolved;
   } catch {
     return undefined;
@@ -172,5 +176,63 @@ export function resolveSameOriginHtmlUrl(
   if (!resolved) return undefined;
   if (resolved.origin === manifestUrl.origin) return resolved;
   if (extraAllowedOrigin && resolved.origin === extraAllowedOrigin) return resolved;
+  return undefined;
+}
+
+/**
+ * Checks every playback resource reference in a manifest (visuals, frames, SVG
+ * masks, audio, VTT captions, posters, thumbnails, fonts, and locales) against
+ * `allowedOrigin`. Ordinary user-activated outbound links (`chapters[].links[]`
+ * and `action.kind === 'link'`) are intentionally excluded.
+ * Returns the first disallowed reference and its field label, or `undefined`.
+ */
+export function findDisallowedManifestResource(
+  manifest: WebVideoManifest,
+  manifestUrl: URL,
+  allowedOrigin: string,
+): { field: string; ref: string } | undefined {
+  const check = (field: string, ref: string | undefined): { field: string; ref: string } | undefined => {
+    if (!ref) return undefined;
+    if (!resolveHttpUrl(ref, manifestUrl, allowedOrigin)) {
+      return { field, ref };
+    }
+    return undefined;
+  };
+
+  let bad = check('poster', manifest.poster) ?? check('fonts', manifest.fonts);
+  if (bad) return bad;
+
+  for (const loc of manifest.locales ?? []) {
+    bad = check(`locales[${loc.lang}].src`, loc.src);
+    if (bad) return bad;
+  }
+  for (const v of manifest.visuals) {
+    if ('src' in v && typeof v.src === 'string') {
+      bad = check(`visuals[${v.id}].src`, v.src);
+      if (bad) return bad;
+    }
+    if ('frames' in v && Array.isArray(v.frames)) {
+      for (let i = 0; i < v.frames.length; i++) {
+        bad = check(`visuals[${v.id}].frames[${i}].src`, v.frames[i]?.src);
+        if (bad) return bad;
+      }
+    }
+    if (v.mask?.kind === 'svg') {
+      bad = check(`visuals[${v.id}].mask.src`, v.mask.src);
+      if (bad) return bad;
+    }
+  }
+  for (const a of manifest.audio ?? []) {
+    bad = check(`audio[${a.id}].src`, a.src);
+    if (bad) return bad;
+  }
+  for (const c of manifest.captions ?? []) {
+    bad = check(`captions[${c.lang}].vtt`, c.vtt);
+    if (bad) return bad;
+  }
+  for (const ch of manifest.chapters ?? []) {
+    bad = check(`chapters[${ch.id}].thumbnail`, ch.thumbnail);
+    if (bad) return bad;
+  }
   return undefined;
 }

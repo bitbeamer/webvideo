@@ -76,13 +76,17 @@ Look for `my-video/webvideo.json valid`. This checks the JSON structure. Confirm
 
 ## 5. Share the video
 
-Upload `webvideo.json` and `title.svg` together to a static HTTPS host. To use the [hosted player](/play/), [allow cross-origin access](/publishing#cross-origin-playback-cors) to both files and paste the public manifest URL, such as `https://example.com/my-video/webvideo.json`, into the player.
+Copy `index.html` and `player.js` from `@webvideo/player` (or download [`player.js`](/player/v1/player.js) and the minimal shell from [Share a playable page](/publishing#share-a-playable-page)) beside `webvideo.json` and `title.svg`, then upload the folder to any static HTTPS host:
 
-To embed the same two files on a webpage, [set `player-src` to a shared player](/embed#use-a-shared-player).
+```text
+my-video/
+  index.html
+  player.js
+  webvideo.json
+  title.svg
+```
 
-### Optional standalone page
-
-If you want viewers to open `https://example.com/my-video/` directly, [add `index.html` and `player.js`](/publishing#share-a-playable-page) beside the two files. You can also [embed that page in an iframe](/embed#embed-a-player-page).
+Viewers can open `https://example.com/my-video/` directly or you can [embed that page in an iframe](/embed#embed-a-player-page). If you host many bundles on one domain, you can also serve a single shared player page on your origin and [point `player-src` at it](/embed#use-a-self-hosted-shared-player). To preview any public manifest URL locally without uploading a player page, run `npx @webvideo/play https://example.com/my-video/webvideo.json`.
 
 ## Next steps
 
