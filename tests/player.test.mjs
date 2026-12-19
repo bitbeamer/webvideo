@@ -834,4 +834,50 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
       pseudoOnReject: true,
     });
   });
+
+  test('performance HUD is off by default and shows live metrics when enabled in Settings', async t => {
+    const run = await openPlayer(t, browser, {
+      video: manifest({
+        duration_ms: 8000,
+        effects: [{ id: 'fx-1', kind: 'spotlight', start_ms: 0, end_ms: 8000, opacity: 0.6, targets: [{ box: { x: 0.2, y: 0.2, width: 0.4, height: 0.4 } }] }],
+      }),
+    });
+    const result = await run(async ({ get, play, advance }) => {
+      const settingsBtn = get('#wv-settings-btn');
+      const perfCheck = get('#wv-perf-check');
+      const beforeHud = get('#wv-perf-hud');
+      const initialChecked = perfCheck.checked;
+
+      settingsBtn.click();
+      perfCheck.click();
+      const pausedHud = get('#wv-perf-hud');
+      const pausedHidden = pausedHud.hidden;
+      const pausedText = pausedHud.textContent;
+
+      await play();
+      advance(5);
+      const playingText = pausedHud.textContent;
+
+      perfCheck.click();
+      const hiddenAfterDisable = pausedHud.hidden;
+
+      return {
+        beforeHudExists: Boolean(beforeHud),
+        initialChecked,
+        pausedHidden,
+        pausedText,
+        playingText,
+        hiddenAfterDisable,
+      };
+    });
+
+    assert.equal(result.beforeHudExists, false);
+    assert.equal(result.initialChecked, false);
+    assert.equal(result.pausedHidden, false);
+    assert.match(result.pausedText, /paused/);
+    assert.match(result.pausedText, /1280×720/);
+    assert.match(result.pausedText, /1 fx/);
+    assert.match(result.playingText, /\d+ fps · \d+\.\d ms \(\d+\.\d max\) · \d+ jank/);
+    assert.equal(result.hiddenAfterDisable, true);
+  });
 });
