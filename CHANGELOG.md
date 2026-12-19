@@ -1,5 +1,10 @@
 # WebVideo changelog
 
+## 1.6.1
+
+- Harden Safari fullscreen settle window and iOS/iPadOS playback audio session (#112)
+- Add optional Performance HUD in player Settings (#111)
+
 ## 1.6.0
 
 - Untrack generated package build outputs and build during publish (#110)
