@@ -779,7 +779,7 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
       const wait = ms => new Promise(r => setTimeout(r, ms));
 
       let fsEl = null;
-      let shouldReject = false;
+      let mode = 'slow-promise';
       Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => fsEl });
       Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, get: () => false });
       Object.defineProperty(document, 'webkitFullscreenEnabled', { configurable: true, get: () => true });
@@ -793,17 +793,26 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
       });
       Object.defineProperty(root, 'requestFullscreen', {
         configurable: true,
-        value: () => new Promise((resolve, reject) => {
-          setTimeout(() => {
-            if (shouldReject) {
-              reject(new Error('denied'));
-              return;
-            }
-            fsEl = root;
-            document.dispatchEvent(new Event('fullscreenchange'));
-            resolve();
-          }, 420);
-        }),
+        value: () => {
+          if (mode === 'early-resolve') {
+            setTimeout(() => {
+              fsEl = root;
+              document.dispatchEvent(new Event('fullscreenchange'));
+            }, 350);
+            return Promise.resolve();
+          }
+          return new Promise((resolve, reject) => {
+            setTimeout(() => {
+              if (mode === 'reject') {
+                reject(new Error('denied'));
+                return;
+              }
+              fsEl = root;
+              document.dispatchEvent(new Event('fullscreenchange'));
+              resolve();
+            }, 420);
+          });
+        },
       });
 
       // 1. Slow native fullscreen (>300ms) with fullscreenEnabled=false & webkitFullscreenEnabled=true
@@ -818,19 +827,40 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
       await wait(50);
       const nativeExited = fsEl === null && !fsBtn.classList.contains('alt');
 
-      // 2. Rejected native fullscreen falls back to pseudo-fullscreen
-      shouldReject = true;
+      // 2. Promise resolves immediately while WebKit/iPadOS updates fullscreenElement later (>150ms)
+      mode = 'early-resolve';
+      fsBtn.click();
+      await wait(220);
+      const pseudoAfterEarlyResolve = root.classList.contains('wv-pseudo-fullscreen');
+      await wait(200);
+      const nativeAfterEarlyResolve = fsEl === root && !root.classList.contains('wv-pseudo-fullscreen') && fsBtn.classList.contains('alt');
+
+      // Exit native fullscreen
+      fsBtn.click();
+      await wait(50);
+
+      // 3. Rejected native fullscreen falls back to pseudo-fullscreen
+      mode = 'reject';
       fsBtn.click();
       await wait(500);
       const pseudoOnReject = root.classList.contains('wv-pseudo-fullscreen') && fsBtn.classList.contains('alt');
 
-      return { pseudoMidTransition, nativeEntered, nativeExited, pseudoOnReject };
+      return {
+        pseudoMidTransition,
+        nativeEntered,
+        nativeExited,
+        pseudoAfterEarlyResolve,
+        nativeAfterEarlyResolve,
+        pseudoOnReject,
+      };
     });
 
     assert.deepEqual(result, {
       pseudoMidTransition: false,
       nativeEntered: true,
       nativeExited: true,
+      pseudoAfterEarlyResolve: false,
+      nativeAfterEarlyResolve: true,
       pseudoOnReject: true,
     });
   });
@@ -900,5 +930,18 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
     assert.match(result.endedText, /1 fx/);
     assert.match(result.afterSwitchText, /\d+ fps · \d+\.\d ms \(\d+\.\d max\) · 2 jank/);
     assert.equal(result.hiddenAfterDisable, true);
+  });
+
+  test('playback switches navigator.audioSession.type to playback when supported', async t => {
+    const run = await openPlayer(t, browser, {
+      video: manifest({ audio: [music()] }),
+    });
+    const sessionType = await run(async ({ play }) => {
+      const session = { type: 'auto' };
+      Object.defineProperty(navigator, 'audioSession', { configurable: true, value: session });
+      await play();
+      return session.type;
+    });
+    assert.equal(sessionType, 'playback');
   });
 });

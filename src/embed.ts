@@ -263,6 +263,7 @@ class WebVideoPlayerElement extends HTMLElement {
       const iframe = document.createElement('iframe');
       iframe.allow = 'autoplay; fullscreen; clipboard-write';
       iframe.allowFullscreen = true;
+      iframe.setAttribute('webkitallowfullscreen', '');
       iframe.loading = 'lazy';
       iframe.sandbox.add('allow-scripts', 'allow-same-origin', 'allow-forms', 'allow-popups', 'allow-popups-to-escape-sandbox');
       iframe.addEventListener('load', () => {
