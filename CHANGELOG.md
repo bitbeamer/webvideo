@@ -1,5 +1,11 @@
 # WebVideo changelog
 
+## 1.6.0
+
+- Untrack generated package build outputs and build during publish (#110)
+- Replace interaction target.box with point markers and visual attachment (#109)
+- Preserve native fullscreen on iPadOS instead of tripping 300ms fallback (#108)
+
 ## 1.5.3
 
 - Make boxed `hotspot` interactions clickable across their full `target.box` during playback (aligned through motion, camera moves, resizing, and fullscreen), preserve playback by default on `reveal` (with optional `playback: "pause"`), and keep plain `Space` mapped to play/pause across focused player controls while `Enter` activates the focused control.
