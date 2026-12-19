@@ -754,4 +754,71 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
       seekedOnHotspotEnter: true,
     });
   });
+
+  test('fullscreen waits for slow native transitions, honors webkitFullscreenEnabled, and falls back on rejection', async t => {
+    const run = await openPlayer(t, browser, {
+      video: manifest({ duration_ms: 5000 }),
+    });
+
+    const result = await run(async ({ get }) => {
+      const root = get('#webvideo-root');
+      const fsBtn = get('#wv-fs-btn');
+      const wait = ms => new Promise(r => setTimeout(r, ms));
+
+      let fsEl = null;
+      let shouldReject = false;
+      Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => fsEl });
+      Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, get: () => false });
+      Object.defineProperty(document, 'webkitFullscreenEnabled', { configurable: true, get: () => true });
+      Object.defineProperty(document, 'exitFullscreen', {
+        configurable: true,
+        value: () => new Promise(resolve => {
+          fsEl = null;
+          document.dispatchEvent(new Event('fullscreenchange'));
+          resolve();
+        }),
+      });
+      Object.defineProperty(root, 'requestFullscreen', {
+        configurable: true,
+        value: () => new Promise((resolve, reject) => {
+          setTimeout(() => {
+            if (shouldReject) {
+              reject(new Error('denied'));
+              return;
+            }
+            fsEl = root;
+            document.dispatchEvent(new Event('fullscreenchange'));
+            resolve();
+          }, 420);
+        }),
+      });
+
+      // 1. Slow native fullscreen (>300ms) with fullscreenEnabled=false & webkitFullscreenEnabled=true
+      fsBtn.click();
+      await wait(340);
+      const pseudoMidTransition = root.classList.contains('wv-pseudo-fullscreen');
+      await wait(160);
+      const nativeEntered = fsEl === root && !root.classList.contains('wv-pseudo-fullscreen') && fsBtn.classList.contains('alt');
+
+      // Exit native fullscreen
+      fsBtn.click();
+      await wait(50);
+      const nativeExited = fsEl === null && !fsBtn.classList.contains('alt');
+
+      // 2. Rejected native fullscreen falls back to pseudo-fullscreen
+      shouldReject = true;
+      fsBtn.click();
+      await wait(500);
+      const pseudoOnReject = root.classList.contains('wv-pseudo-fullscreen') && fsBtn.classList.contains('alt');
+
+      return { pseudoMidTransition, nativeEntered, nativeExited, pseudoOnReject };
+    });
+
+    assert.deepEqual(result, {
+      pseudoMidTransition: false,
+      nativeEntered: true,
+      nativeExited: true,
+      pseudoOnReject: true,
+    });
+  });
 });

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve native fullscreen on iPadOS by waiting for Promise-based fullscreen transitions instead of tripping the viewport-filling fallback after 300 ms, and honoring `webkitFullscreenEnabled` and legacy WebKit fullscreen properties.
+
 ## 1.5.3
 
 - Make boxed `hotspot` interactions clickable across their full `target.box` during playback (aligned through motion, camera moves, resizing, and fullscreen), preserve playback by default on `reveal` (with optional `playback: "pause"`), and keep plain `Space` mapped to play/pause across focused player controls while `Enter` activates the focused control.
