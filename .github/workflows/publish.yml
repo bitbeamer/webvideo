@@ -27,6 +27,10 @@ jobs:
             version=$(node -p "require('./packages/$name/package.json').version")
             test "$GITHUB_REF_NAME" = "v$version"
           done
+      - name: Install dependencies and build packages
+        run: |
+          npm ci --ignore-scripts
+          npm run build
       - name: Publish with npm Trusted Publishing
         run: |
           for name in player play; do

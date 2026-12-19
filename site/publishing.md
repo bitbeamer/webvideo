@@ -11,7 +11,7 @@ Choose the URL you want to share before uploading anything. A **folder URL** nee
 
 ### Share a playable page
 
-For a link that opens directly in a browser, save [player.js](/player/v1/player.js) and the `index.html` below beside the manifest. You can also copy both files from `packages/player/` in the [repository](https://github.com/webvideo-dev/webvideo/tree/main/packages/player). If you [installed the player with npm](/player-api#install-with-npm), copy both files from `node_modules/@webvideo/player/`. With these two optional files, the [quick start bundle](/start) looks like this.
+For a link that opens directly in a browser, save [player.js](/player/v1/player.js) and the `index.html` below beside the manifest. If you [installed the player with npm](/player-api#install-with-npm), copy both files from `node_modules/@webvideo/player/`. With these two optional files, the [quick start bundle](/start) looks like this.
 
 ```text
 my-video/

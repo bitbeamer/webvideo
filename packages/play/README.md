@@ -17,7 +17,7 @@ npx @webvideo/play ./my-video/webvideo.json
 npx @webvideo/play "https://webvideo.dev/examples/drones/webvideo.json?t=7"
 ```
 
-To install the launcher in a project, run `npm install --save-dev @webvideo/play` and use `npx webvideo-play ./my-video`. To test a local checkout, run `node packages/play/play.js ./examples/drones` from the repository root.
+To install the launcher in a project, run `npm install --save-dev @webvideo/play` and use `npx webvideo-play ./my-video`. To test a local checkout, run `npm ci --ignore-scripts && npm run build` once, then `node packages/play/play.js ./examples/drones` from the repository root.
 
 On interactive desktops, the launcher automatically opens the preview in your default browser and always prints the URL in the terminal (query parameters such as `?chapter=...` or `?t=...` on remote URLs are preserved). In CI, SSH, headless, or non-interactive sessions it prints the URL only. Press `Ctrl+C` to stop the server.
 

@@ -1,6 +1,13 @@
 node_modules/
 dist/
 artifacts/
+packages/*/LICENSE
+packages/*/player.js
+packages/*/embed.js
+packages/player/index.html
+packages/player/schema.json
+packages/player/lib/
+packages/play/play.js
 site/public/
 site/spec.md
 site/changelog.md

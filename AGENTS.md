@@ -4,7 +4,7 @@ WebVideo is an open, browser-native format and reference runtime for interactive
 
 ## Architecture
 
-- **Single source of truth.** `SPEC.md`, `schemas/webvideo.v1.json`, and `src/contracts.ts` own the WebVideo contract. `scripts/build-packages.mjs` bundles zero-dependency browser/Node distributions into `packages/player/` (`@webvideo/player`) and `packages/play/` (`@webvideo/play`). Do not edit generated files under `packages/*/player.js`, `packages/*/embed.js`, `packages/*/play.js`, `packages/player/lib/`, or `packages/player/schema.json` by hand—change `src/` or `schemas/` and run `npm run build`.
+- **Single source of truth.** `SPEC.md`, `schemas/webvideo.v1.json`, and `src/contracts.ts` own the WebVideo contract. `scripts/build-packages.mjs` bundles zero-dependency browser/Node distributions into `packages/player/` (`@webvideo/player`) and `packages/play/` (`@webvideo/play`). Generated outputs (`packages/*/player.js`, `packages/*/embed.js`, `packages/*/play.js`, `packages/*/LICENSE`, `packages/player/index.html`, `packages/player/lib/`, and `packages/player/schema.json`) are `.gitignore`d and rebuilt by `npm run build`—change `src/` or `schemas/` and run `npm run build`.
 - **Authoring-tool & domain neutrality.** Keep `src/**`, `schemas/webvideo.v1.json`, `SPEC.md`, and packed `@webvideo/*` modules 100% free of authoring-tool identifiers (no SlideVideo, Slidev, Reveal, Marp, PowerPoint, Excalidraw, Mermaid, TTS, or LLM vocabulary—enforced by `tests/manifest.test.mjs`) and free of hardcoded `webvideo.dev` runtime URLs so `@webvideo/player` can be self-hosted on any origin without external requests.
 - **Deterministic master clock.** All `start_ms`, `end_ms`, and `at_ms` timestamps use half-open `[start_ms, end_ms)` intervals (holding the final visual frame at `duration_ms`). Seeking to any timestamp `t` must deterministically reconstruct visual, camera, effect, and audio state. Animated `kind: "html"` views must compute motion deterministically from `webvideo:step`'s `elapsedMs` and await `document.fonts.ready` before answering `webvideo:measure`.
 - **Deep modules, zero legacy shims.** Do not add migration helpers, dual-schema unions, or backward-compatibility aliases unless explicitly requested. Replace obsolete contracts directly, model invariants in TypeScript types and JSON Schema, and compare at least two structural options before non-trivial contract changes.
@@ -48,7 +48,7 @@ npm --prefix site run preview -- --host 0.0.0.0 --port 4173
 
 ## Before a PR
 
-Run `git fetch origin && git rebase origin/main` right before pushing or opening a PR, and re-run `npm run build && npm test && npm run site:build` if `origin/main` advanced so committed `packages/*` bundles (required for zero-install npm Trusted Publishing) stay conflict-free and deterministic. Do not edit `CHANGELOG.md` in PRs; `scripts/release.mjs` generates each release section from commit titles at release time.
+Run `git fetch origin && git rebase origin/main` right before pushing or opening a PR, and re-run `npm run build && npm test && npm run site:build` if `origin/main` advanced. Do not edit `CHANGELOG.md` in PRs; `scripts/release.mjs` generates each release section from commit titles at release time.
 
 Update only the documentation whose documented surface changed:
 
@@ -59,5 +59,5 @@ Update only the documentation whose documented surface changed:
 
 ## Releases and deployment
 
-- **npm packages (`@webvideo/player`, `@webvideo/play`).** Trigger `.github/workflows/release.yml` on `webvideo-dev/webvideo` (`main`) with `patch`, `minor`, `major`, or an explicit `version`; it bumps versions, generates the `CHANGELOG.md` section from commits since the last `v*` tag, builds, tests, commits, tags `v*`, and dispatches `.github/workflows/publish.yml` against that tag for npm Trusted Publishing (manual `v*` tag pushes also trigger `publish.yml`).
+- **npm packages (`@webvideo/player`, `@webvideo/play`).** Trigger `.github/workflows/release.yml` on `webvideo-dev/webvideo` (`main`) with `patch`, `minor`, `major`, or an explicit `version`; it bumps versions, generates the `CHANGELOG.md` section from commits since the last `v*` tag, builds, tests, commits, tags `v*`, and dispatches `.github/workflows/publish.yml` against that tag (which runs `npm ci --ignore-scripts && npm run build` and publishes with npm Trusted Publishing; manual `v*` tag pushes also trigger `publish.yml`).
 - **`https://webvideo.dev/` deployment.** Trigger `.github/workflows/deploy-webvideo.yml` on `bitbeamer/webvideo-internal` (`main`), which checks out `webvideo-dev/webvideo`, runs `build` + `test` + `site:build`, syncs S3 + CloudFront, and verifies HTTPS, MIME types, and `Access-Control-Allow-Origin: *`.
