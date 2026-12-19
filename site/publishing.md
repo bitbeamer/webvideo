@@ -68,6 +68,25 @@ Access-Control-Allow-Origin: *
 
 For private or intranet bundles, restrict the header to the specific player origin instead of `*`.
 
+## Restricting a player page to your own origin
+
+By default, a self-hosted player page accepts `?url=...` and external HTTPS resources. If you want your deployed player to play only WebVideos hosted on your own origin, add `data-same-origin="true"` (and `data-lock-bundle="true"` on single-video pages) to `#webvideo-root`:
+
+```html
+<div
+  id="webvideo-root"
+  data-aspect="16 / 9"
+  data-same-origin="true"
+  data-bundle="./webvideo.json"
+  data-lock-bundle="true"
+></div>
+<script type="module" src="./player.js"></script>
+```
+
+- **`data-same-origin="true"`** restricts manifests, `?url=` parameters, localized manifests, nested `kind: "webvideo"` layers, HTML views, posters, thumbnails, media, audio, VTT captions, and fonts to `location.origin`, and rejects redirects (`redirect: 'manual'`). Ordinary user-activated outbound links still work.
+- **`data-lock-bundle="true"`** keeps the page bound to `data-bundle` and rejects `?url=` overrides before loading.
+- Pair these attributes with a matching `Content-Security-Policy` (`default-src 'self'; connect-src 'self'; frame-src 'self'; ...`) to enforce the same boundary on media elements and HTML view subresources.
+
 ## Separating third-party content
 
 How you host and play a bundle determines which origin its `kind: "html"` views run in and what browser boundaries apply:

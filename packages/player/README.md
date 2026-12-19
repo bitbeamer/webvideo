@@ -108,6 +108,25 @@ Place `player.js` and `index.html` beside `webvideo.json` and serve the folder o
 
 When a shared player page reads manifests from a different origin (`player-src="/player/index.html"`), enable CORS (`Access-Control-Allow-Origin`) on the manifest and all referenced media/SVG/font files. You can also generate a complete standalone HTML shell programmatically (including `description`, `canonicalUrl`, and `posterUrl` Open Graph tags) with `buildWebVideoPlayerHtml(title, viewport, options)` from `@webvideo/player/html`.
 
+### Restricting a self-hosted player to your own origin
+
+To ensure your hosted player page only plays WebVideos from your own origin (and never acts as an open player for external URLs), add `data-same-origin="true"`—and optionally `data-lock-bundle="true"` on single-video pages—to `#webvideo-root`:
+
+```html
+<div
+  id="webvideo-root"
+  data-aspect="16 / 9"
+  data-same-origin="true"
+  data-bundle="./webvideo.json"
+  data-lock-bundle="true"
+></div>
+<script type="module" src="./player.js"></script>
+```
+
+- **`data-same-origin="true"`** — restricts initial manifests, `?url=` parameters, localized manifests (`locales[]`), nested `kind: "webvideo"` layers, HTML views, posters, thumbnails, media, audio, VTT captions, and fonts to `location.origin`, and blocks cross-origin redirects (`redirect: 'manual'`). User-activated outbound links (`chapters[].links[]` and `action.kind === "link"`) still open normally.
+- **`data-lock-bundle="true"`** — binds the page strictly to `data-bundle` and rejects any `?url=` query override before fetching.
+- Pair with a matching Content Security Policy (`default-src 'self'; connect-src 'self'; frame-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'`) for defense-in-depth enforcement across HTML views and media tags.
+
 ## Playback Defaults & Trust Model
 
 `@webvideo/player` uses normal browser permissions as its default playback baseline—opening a WebVideo gives its publisher no more access than visiting the publisher’s site directly:
