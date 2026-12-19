@@ -659,6 +659,50 @@ export function validateWebVideoManifest(value) {
             if (inter.visual !== undefined && (!isNonEmptyString(inter.visual) || !visualIds.has(inter.visual))) {
                 return `Interaction "${inter.id}" references missing visual "${String(inter.visual)}"`;
             }
+            if ('target' in inter && inter.target !== undefined) {
+                return `Interaction "${inter.id}" must use point or visual instead of target`;
+            }
+            if (inter.point !== undefined) {
+                if (!isPlainObject(inter.point)
+                    || !isFiniteNumber(inter.point.x)
+                    || !isFiniteNumber(inter.point.y)
+                    || inter.point.x < -1
+                    || inter.point.x > 2
+                    || inter.point.y < -1
+                    || inter.point.y > 2) {
+                    return `Interaction "${inter.id}" has invalid point coordinates`;
+                }
+            }
+            const hasSelector = inter.selector !== undefined;
+            const hasText = inter.text !== undefined;
+            const hasOccurrence = inter.occurrence !== undefined;
+            if (inter.kind !== 'hotspot') {
+                if (hasSelector || hasText || hasOccurrence) {
+                    return `Interaction "${inter.id}" (${inter.kind}) must not specify selector, text, or occurrence`;
+                }
+            }
+            else {
+                if (hasSelector && !isNonEmptyString(inter.selector)) {
+                    return `Interaction "${inter.id}" selector must be a non-empty string`;
+                }
+                if (hasText && !isNonEmptyString(inter.text)) {
+                    return `Interaction "${inter.id}" text must be a non-empty string`;
+                }
+                if (hasOccurrence && (!isFiniteNumber(inter.occurrence) || !Number.isInteger(inter.occurrence) || inter.occurrence < 0)) {
+                    return `Interaction "${inter.id}" occurrence must be a non-negative integer`;
+                }
+                if (hasOccurrence && !hasSelector && !hasText) {
+                    return `Interaction "${inter.id}" occurrence requires selector or text`;
+                }
+                if (hasSelector || hasText) {
+                    if (inter.visual === undefined) {
+                        return `Interaction "${inter.id}" selector/text requires visual`;
+                    }
+                    if (inter.point !== undefined) {
+                        return `Interaction "${inter.id}" must not combine point with selector/text`;
+                    }
+                }
+            }
             if (inter.kind === 'choice') {
                 if (inter.action !== undefined) {
                     return `Interaction "${inter.id}" (choice) must not specify a top-level action`;

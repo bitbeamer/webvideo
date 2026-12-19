@@ -48,6 +48,8 @@ npm --prefix site run preview -- --host 0.0.0.0 --port 4173
 
 ## Before a PR
 
+Run `git fetch origin && git rebase origin/main` right before pushing or opening a PR, and re-run `npm run build && npm test && npm run site:build` if `origin/main` advanced so committed `packages/*` bundles (required for zero-install npm Trusted Publishing) stay conflict-free and deterministic. Do not edit `CHANGELOG.md` in PRs; `scripts/release.mjs` generates each release section from commit titles at release time.
+
 Update only the documentation whose documented surface changed:
 
 - **Format contract, schema, or `postMessage` bridge.** Update [SPEC.md](SPEC.md) and [schemas/webvideo.v1.json](schemas/webvideo.v1.json).
@@ -57,5 +59,5 @@ Update only the documentation whose documented surface changed:
 
 ## Releases and deployment
 
-- **npm packages (`@webvideo/player`, `@webvideo/play`).** Trigger `.github/workflows/release.yml` on `webvideo-dev/webvideo` (`main`) with `patch`, `minor`, `major`, or an explicit `version`; it bumps, builds, tests, commits, tags `v*`, and dispatches `.github/workflows/publish.yml` against that tag for npm Trusted Publishing (manual `v*` tag pushes also trigger `publish.yml`).
+- **npm packages (`@webvideo/player`, `@webvideo/play`).** Trigger `.github/workflows/release.yml` on `webvideo-dev/webvideo` (`main`) with `patch`, `minor`, `major`, or an explicit `version`; it bumps versions, generates the `CHANGELOG.md` section from commits since the last `v*` tag, builds, tests, commits, tags `v*`, and dispatches `.github/workflows/publish.yml` against that tag for npm Trusted Publishing (manual `v*` tag pushes also trigger `publish.yml`).
 - **`https://webvideo.dev/` deployment.** Trigger `.github/workflows/deploy-webvideo.yml` on `bitbeamer/webvideo-internal` (`main`), which checks out `webvideo-dev/webvideo`, runs `build` + `test` + `site:build`, syncs S3 + CloudFront, and verifies HTTPS, MIME types, and `Access-Control-Allow-Origin: *`.

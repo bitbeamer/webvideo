@@ -112,6 +112,15 @@
         "height": { "type": "number", "exclusiveMinimum": 0, "maximum": 2 }
       }
     },
+    "NormalizedPoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "number", "minimum": -1, "maximum": 2 },
+        "y": { "type": "number", "minimum": -1, "maximum": 2 }
+      }
+    },
     "LayerTransition": {
       "type": "object",
       "additionalProperties": false,
@@ -1007,9 +1016,52 @@
             "end_ms": { "type": "number", "minimum": 0 },
             "visual": { "type": "string", "minLength": 1 },
             "pause": { "type": "string", "enum": ["start", "end"] },
-            "kind": { "type": "string", "enum": ["cta", "hotspot"] },
+            "kind": { "const": "hotspot" },
             "label": { "type": "string" },
-            "target": { "$ref": "#/definitions/EffectTarget" },
+            "point": { "$ref": "#/definitions/NormalizedPoint" },
+            "selector": { "type": "string", "minLength": 1 },
+            "text": { "type": "string", "minLength": 1 },
+            "occurrence": { "type": "integer", "minimum": 0 },
+            "action": { "$ref": "#/definitions/Action" },
+            "meta": { "$ref": "#/definitions/Meta" }
+          },
+          "allOf": [
+            {
+              "if": {
+                "anyOf": [
+                  { "required": ["selector"] },
+                  { "required": ["text"] }
+                ]
+              },
+              "then": {
+                "required": ["visual"],
+                "not": { "required": ["point"] }
+              }
+            },
+            {
+              "if": { "required": ["occurrence"] },
+              "then": {
+                "anyOf": [
+                  { "required": ["selector"] },
+                  { "required": ["text"] }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "start_ms", "end_ms", "kind", "action"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1 },
+            "start_ms": { "type": "number", "minimum": 0 },
+            "end_ms": { "type": "number", "minimum": 0 },
+            "visual": { "type": "string", "minLength": 1 },
+            "pause": { "type": "string", "enum": ["start", "end"] },
+            "kind": { "const": "cta" },
+            "label": { "type": "string" },
+            "point": { "$ref": "#/definitions/NormalizedPoint" },
             "action": { "$ref": "#/definitions/Action" },
             "meta": { "$ref": "#/definitions/Meta" }
           }
@@ -1026,7 +1078,7 @@
             "pause": { "type": "string", "enum": ["start", "end"] },
             "kind": { "const": "choice" },
             "label": { "type": "string" },
-            "target": { "$ref": "#/definitions/EffectTarget" },
+            "point": { "$ref": "#/definitions/NormalizedPoint" },
             "choices": {
               "type": "array",
               "minItems": 1,

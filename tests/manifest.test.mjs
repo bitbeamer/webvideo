@@ -141,6 +141,44 @@ test('schema and runtime reject ambiguous actions, obsolete fields and invalid a
   rejectBoth('cta with choices', m => {
     m.interactions[0].choices = [{ label: 'Bad', action: { kind: 'resume' } }];
   });
+  rejectBoth('interaction with legacy target.box', m => {
+    m.interactions[0].target = { box: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 } };
+  });
+  rejectBoth('interaction with out-of-range point', m => {
+    m.interactions[0].point = { x: 3, y: 0.5 };
+  });
+  rejectBoth('hotspot selector without visual', m => {
+    m.interactions.push({ id: 'hs-bad-sel', kind: 'hotspot', start_ms: 0, end_ms: 1000, selector: '#btn', action: { kind: 'resume' } });
+  });
+  const visualId = valid.visuals[0].id;
+  rejectBoth('hotspot combining point and selector', m => {
+    m.interactions.push({
+      id: 'hs-both',
+      kind: 'hotspot',
+      visual: visualId,
+      point: { x: 0.5, y: 0.5 },
+      selector: '#btn',
+      start_ms: 0,
+      end_ms: 1000,
+      action: { kind: 'resume' },
+    });
+  });
+  rejectBoth('hotspot occurrence without selector or text', m => {
+    m.interactions.push({ id: 'hs-occ', kind: 'hotspot', visual: visualId, occurrence: 0, start_ms: 0, end_ms: 1000, action: { kind: 'resume' } });
+  });
+  rejectBoth('cta with selector', m => {
+    m.interactions[0].visual = visualId;
+    m.interactions[0].selector = '#btn';
+  });
+
+  const withHotspotVariants = structuredClone(valid);
+  withHotspotVariants.interactions.push(
+    { id: 'hs-point', kind: 'hotspot', label: 'Pin', point: { x: 0.5, y: 0.5 }, start_ms: 0, end_ms: 1000, action: { kind: 'resume' } },
+    { id: 'hs-visual', kind: 'hotspot', label: 'Whole visual', visual: visualId, start_ms: 0, end_ms: 1000, action: { kind: 'resume' } },
+    { id: 'hs-selector', kind: 'hotspot', label: 'Element', visual: visualId, selector: '#cta', occurrence: 0, start_ms: 0, end_ms: 1000, action: { kind: 'resume' } },
+  );
+  assert.equal(validate(withHotspotVariants), true, 'Ajv should accept point, visual, and selector hotspots');
+  assert.equal(validateWebVideoManifest(withHotspotVariants), null, 'Runtime should accept point, visual, and selector hotspots');
 
   rejectBoth('music with null gain entries', m => { m.audio[0].gain = [null, null]; });
   rejectBoth('music with volume > 2', m => { m.audio[0].volume = 5; });

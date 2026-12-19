@@ -9,6 +9,10 @@ export interface NormalizedBox {
     width: number;
     height: number;
 }
+export interface NormalizedPoint {
+    x: number;
+    y: number;
+}
 export type TransitionKind = 'fade' | 'scale' | 'slide-up' | 'slide-down' | 'slide-left' | 'slide-right' | 'wipe-right' | 'wipe-left' | 'wipe-down' | 'wipe-up' | 'blur';
 export type CubicBezierTuple = [number, number, number, number];
 export type EasingName = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'spring';
@@ -455,15 +459,28 @@ export interface WebVideoInteractionBase {
     visual?: string;
     pause?: 'start' | 'end';
     label?: string;
-    target?: EffectTarget;
+    point?: NormalizedPoint;
     meta?: WebVideoMeta;
 }
 export type WebVideoInteraction = (WebVideoInteractionBase & {
-    kind: 'cta' | 'hotspot';
+    kind: 'hotspot';
+    selector?: string;
+    text?: string;
+    occurrence?: number;
+    action: WebVideoAction;
+    choices?: never;
+}) | (WebVideoInteractionBase & {
+    kind: 'cta';
+    selector?: never;
+    text?: never;
+    occurrence?: never;
     action: WebVideoAction;
     choices?: never;
 }) | (WebVideoInteractionBase & {
     kind: 'choice';
+    selector?: never;
+    text?: never;
+    occurrence?: never;
     choices: WebVideoInteractionChoice[];
     action?: never;
 });
