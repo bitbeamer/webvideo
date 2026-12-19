@@ -1595,6 +1595,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
 
     // Preserve the live cut selection, including Full.
     buildLayers(prevCutId);
+    if (perfHud.isEnabled()) perfHud.reset();
 
     if (prevCaptionLang && (manifest.captions ?? []).some(t => t.lang === prevCaptionLang)) {
       selectedCaptionLang = prevCaptionLang;

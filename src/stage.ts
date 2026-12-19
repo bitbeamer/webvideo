@@ -2692,8 +2692,11 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
   }
 
   function getPerfStats(): StagePerfSnapshot {
+    const visualNowMs = lastRenderedNowMs >= manifest.duration_ms
+      ? Math.max(0, manifest.duration_ms - 1)
+      : Math.max(0, lastRenderedNowMs);
     const activeViews = { html: 0, svg: 0, image: 0, video: 0, webvideo: 0 };
-    let activeEffects = stageEffectsVisible ? countActiveEffects(timeline.stageEffects, lastRenderedNowMs) : 0;
+    let activeEffects = stageEffectsVisible ? countActiveEffects(timeline.stageEffects, visualNowMs) : 0;
     let totalRepaints = effectRepaints;
     let activeAudioClips = activeAudioSources.size;
     let videoFramesTotal = 0;
@@ -2705,7 +2708,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       if (entry.assignedVisualId && entry.dom.display !== 'none') {
         activeViews.html += 1;
         if (entry.effectCanvasVisible) {
-          activeEffects += countActiveEffects(byVisual.get(entry.assignedVisualId), lastRenderedNowMs);
+          activeEffects += countActiveEffects(byVisual.get(entry.assignedVisualId), visualNowMs);
         }
       }
     }
@@ -2725,7 +2728,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         }
       }
       if (item.effectCanvasVisible) {
-        activeEffects += countActiveEffects(byVisual.get(vid), lastRenderedNowMs);
+        activeEffects += countActiveEffects(byVisual.get(vid), visualNowMs);
       }
     }
 
@@ -2733,7 +2736,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       if (sub.dom.display === 'none') continue;
       activeViews.webvideo += 1;
       if (sub.effectCanvasVisible) {
-        activeEffects += countActiveEffects(byVisual.get(vid), lastRenderedNowMs);
+        activeEffects += countActiveEffects(byVisual.get(vid), visualNowMs);
       }
       if (sub.stage) {
         const child = sub.stage.getPerfStats();
