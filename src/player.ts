@@ -660,8 +660,22 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
 
   // Web Audio master bus (shared across root & nested kind: "webvideo" stages)
   let audioCtx: AudioContext | undefined;
+  let offlineDecodeCtx: OfflineAudioContext | undefined;
   let masterGain: GainNode | undefined;
   let masterGainTarget = muted ? 0 : volume;
+
+  function getAudioDecodeContext(): BaseAudioContext | undefined {
+    if (audioCtx) return audioCtx;
+    if (offlineDecodeCtx) return offlineDecodeCtx;
+    if (typeof OfflineAudioContext !== 'undefined') {
+      try {
+        offlineDecodeCtx = new OfflineAudioContext(1, 1, 48000);
+      } catch {
+        offlineDecodeCtx = undefined;
+      }
+    }
+    return offlineDecodeCtx;
+  }
 
   function updateMasterGain(): void {
     const target = muted ? 0 : volume;
@@ -680,6 +694,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
     }
     if (!audioCtx) {
       audioCtx = new AudioContext();
+      offlineDecodeCtx = undefined;
       masterGain = audioCtx.createGain();
       masterGain.gain.value = masterGainTarget;
       masterGain.connect(audioCtx.destination);
@@ -993,9 +1008,16 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
       host: {
         ensureAudioContext,
         getAudioContext: () => audioCtx,
+        getAudioDecodeContext,
         getDestinationNode: () => {
           ensureAudioContext();
           return masterGain;
+        },
+        onAudioDecoded: () => {
+          if (buildRev !== revisionId) return;
+          if ((playing && !waitingForAudio) || (!playing && pauseReason === 'interaction')) {
+            syncAudio(elapsedMs, false);
+          }
         },
         getAudioState: () => ({
           elapsedMs,
@@ -1167,7 +1189,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
       }
     }
 
-    void rootStage.preloadAudio();
+    void rootStage.preloadAudio(false, elapsedMs);
   }
 
   function resolveTrackCues(track: WebVideoCaptionTrack): WebVideoCaptionCue[] | undefined {
@@ -1496,11 +1518,12 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
       cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(tick);
     };
-    if (rootStage && !rootStage.isAudioReady()) {
+    if (rootStage && !rootStage.isAudioReady(elapsedMs)) {
       waitingForAudio = true;
       if (perfHud.isEnabled()) perfHud.refresh(getPerfContext(), true);
-      void rootStage.preloadAudio(true).then(startPlaybackLoop);
+      void rootStage.prepareAudioForPlay(elapsedMs).then(startPlaybackLoop);
     } else {
+      if (rootStage) void rootStage.preloadAudio(true, elapsedMs);
       startPlaybackLoop();
     }
   }
@@ -1545,6 +1568,9 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
     triggeredCompanionCues.clear();
     lastCompanionPlayMs = undefined;
     includeCompanionStartNext = false;
+    if (rootStage && !rootStage.isAudioReady(elapsedMs)) {
+      void rootStage.preloadAudio(playing, elapsedMs);
+    }
     if (playing) {
       syncAudio(elapsedMs, true);
     } else {
