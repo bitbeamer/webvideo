@@ -455,7 +455,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
   const visualsById = timeline.rawVisualsById;
   const visualsWithEffects = timeline.visualsWithEffects;
   const triggeredPauses = new Set<string>();
-  const renderedInteractions = new Map<string, { wrap: HTMLElement; isBoxed: boolean; lastStyleKey: string }>();
+  const renderedInteractions = new Map<string, { wrap: HTMLElement; isAttached: boolean; lastStyleKey: string }>();
   let lastCam = { scale: 1, tx: 0, ty: 0 };
 
   const audioBufferCache = new Map<string, AudioBuffer>();
@@ -1384,12 +1384,29 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
 
   function resolveInteractionGeometry(
     inter: WebVideoInteraction,
+    isAttached: boolean,
     nowMs: number,
     cam: { scale: number; tx: number; ty: number },
-  ): { box: NormalizedBox; rotationDeg: number } {
-    let box: NormalizedBox = (inter.target ? resolveGeometry(inter.id, inter.target, inter.visual)?.box : undefined)
-      ?? inter.target?.box
-      ?? { x: 0.5, y: 0.5, width: 0, height: 0 };
+  ): { box: NormalizedBox; rotationDeg: number; visible: boolean } {
+    let box: NormalizedBox;
+    if (isAttached) {
+      if (inter.kind === 'hotspot' && (inter.selector || inter.text)) {
+        const measured = resolveGeometry(
+          `inter:${inter.id}`,
+          { selector: inter.selector, text: inter.text, occurrence: inter.occurrence },
+          inter.visual,
+        )?.box;
+        if (!measured) {
+          return { box: { x: 0, y: 0, width: 0, height: 0 }, rotationDeg: 0, visible: false };
+        }
+        box = measured;
+      } else {
+        box = { x: 0, y: 0, width: 1, height: 1 };
+      }
+    } else {
+      const pt = inter.point ?? { x: 0.5, y: 0.5 };
+      box = { x: pt.x, y: pt.y, width: 0, height: 0 };
+    }
     let isFrameSpace = false;
     let rotationDeg = 0;
     if (inter.visual) {
@@ -1404,14 +1421,14 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         const vcx = vx + vw / 2;
         const vcy = vy + vh / 2;
         const s = vs.scale;
-        rotationDeg = vs.rotationDeg;
+        rotationDeg = isAttached ? vs.rotationDeg : 0;
         const bw = box.width * vw * s;
         const bh = box.height * vh * s;
         let dx = (box.x + box.width / 2 - 0.5) * vw * s;
         let dy = (box.y + box.height / 2 - 0.5) * vh * s;
-        if (rotationDeg !== 0) {
+        if (vs.rotationDeg !== 0) {
           const aspect = manifest.viewport.width / Math.max(1, manifest.viewport.height);
-          const rad = (rotationDeg * Math.PI) / 180;
+          const rad = (vs.rotationDeg * Math.PI) / 180;
           const cos = Math.cos(rad);
           const sin = Math.sin(rad);
           const dxA = dx * aspect;
@@ -1436,15 +1453,22 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         height: box.height * cam.scale,
       };
     }
-    return { box, rotationDeg };
+    return { box, rotationDeg, visible: true };
   }
 
   function positionInteractionElement(
-    entry: { wrap: HTMLElement; isBoxed: boolean; lastStyleKey: string },
-    geom: { box: NormalizedBox; rotationDeg: number },
+    entry: { wrap: HTMLElement; isAttached: boolean; lastStyleKey: string },
+    geom: { box: NormalizedBox; rotationDeg: number; visible: boolean },
   ): void {
-    const { box, rotationDeg } = geom;
-    if (entry.isBoxed) {
+    const { box, rotationDeg, visible } = geom;
+    if (entry.isAttached) {
+      if (!visible) {
+        if (entry.lastStyleKey !== 'hidden') {
+          entry.lastStyleKey = 'hidden';
+          entry.wrap.style.display = 'none';
+        }
+        return;
+      }
       const left = `${box.x * 100}%`;
       const top = `${box.y * 100}%`;
       const width = `${box.width * 100}%`;
@@ -1453,6 +1477,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       const key = `${left}|${top}|${width}|${height}|${transform}`;
       if (key === entry.lastStyleKey) return;
       entry.lastStyleKey = key;
+      if (entry.wrap.style.display) entry.wrap.style.display = '';
       entry.wrap.style.left = left;
       entry.wrap.style.top = top;
       entry.wrap.style.width = width;
@@ -1507,9 +1532,9 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     for (let i = 0; i < activeInteractions.length; i++) {
       const inter = activeInteractions[i];
       const existing = renderedInteractions.get(inter.id);
-      const geom = resolveInteractionGeometry(inter, nowMs, cam);
-      const isBoxed = inter.kind === 'hotspot' && geom.box.width > 0 && geom.box.height > 0;
-      if (existing && existing.isBoxed === isBoxed) {
+      const isAttached = inter.kind === 'hotspot' && Boolean(inter.visual) && !inter.point;
+      const geom = resolveInteractionGeometry(inter, isAttached, nowMs, cam);
+      if (existing && existing.isAttached === isAttached) {
         positionInteractionElement(existing, geom);
         continue;
       }
@@ -1519,7 +1544,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       }
 
       const wrap = document.createElement('div');
-      wrap.className = isBoxed ? 'wv-inter-item wv-inter-item-box' : 'wv-inter-item';
+      wrap.className = isAttached ? 'wv-inter-item wv-inter-item-attached' : 'wv-inter-item';
       wrap.dataset.interactionId = inter.id;
 
       const runAction = (action: WebVideoAction | undefined, choice?: WebVideoInteractionChoice) => {
@@ -1536,11 +1561,10 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
       } else if (inter.kind === 'hotspot') {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = isBoxed ? 'wv-inter-hotspot wv-inter-hotspot-box' : 'wv-inter-hotspot';
+        btn.className = isAttached ? 'wv-inter-hotspot-attached' : 'wv-inter-hotspot';
         btn.setAttribute('aria-label', inter.label || 'Interactive hotspot');
-        if (inter.label) {
+        if (!isAttached && inter.label) {
           const lbl = document.createElement('span');
-          if (isBoxed) lbl.className = 'wv-inter-hotspot-label';
           lbl.textContent = inter.label;
           btn.appendChild(lbl);
         }
@@ -1569,7 +1593,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
         card.appendChild(list);
         wrap.appendChild(card);
       }
-      const entry = { wrap, isBoxed, lastStyleKey: '' };
+      const entry = { wrap, isAttached, lastStyleKey: '' };
       positionInteractionElement(entry, geom);
       renderedInteractions.set(inter.id, entry);
       interactionsHost.insertBefore(wrap, interactionsHost.children.item(i));
@@ -2510,6 +2534,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
             entry.effectStaticKey = '';
             geomVersion++;
             renderEffectsOnly(lastRenderedNowMs);
+            syncInteractions(lastRenderedNowMs, false, lastCam);
           }
           break;
         }

@@ -48,6 +48,8 @@ npm --prefix site run preview -- --host 0.0.0.0 --port 4173
 
 ## Before a PR
 
+Run `git fetch origin && git rebase origin/main` right before pushing or opening a PR, and re-run `npm run build && npm test && npm run site:build` if `origin/main` advanced so committed `packages/*` bundles (required for zero-install npm Trusted Publishing) stay conflict-free and deterministic.
+
 Update only the documentation whose documented surface changed:
 
 - **Format contract, schema, or `postMessage` bridge.** Update [SPEC.md](SPEC.md) and [schemas/webvideo.v1.json](schemas/webvideo.v1.json).

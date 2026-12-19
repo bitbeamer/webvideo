@@ -363,6 +363,21 @@ export function prepareTimeline(manifest: WebVideoManifest, manifestUrl: URL): P
     }
   };
   for (const inter of manifest.interactions ?? []) {
+    if (inter.kind === 'hotspot' && inter.visual && (inter.selector || inter.text)) {
+      let targets = measureTargetsMut.get(inter.visual);
+      if (!targets) {
+        targets = [];
+        measureTargetsMut.set(inter.visual, targets);
+      }
+      targets.push({
+        id: `inter:${inter.id}`,
+        target: {
+          selector: inter.selector,
+          text: inter.text,
+          occurrence: inter.occurrence,
+        },
+      });
+    }
     if (inter.action?.kind === 'reveal') {
       const label = inter.label?.trim() || inter.id;
       if (inter.action.snippet) {

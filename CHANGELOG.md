@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Preserve native fullscreen on iPadOS by waiting for Promise-based fullscreen transitions instead of tripping the viewport-filling fallback after 300 ms, and honoring `webkitFullscreenEnabled` and legacy WebKit fullscreen properties.
+- Replace `target` on `interactions[]` with `point` for positioned `cta`, `choice`, and pulsing point `hotspot` markers (restoring unclipped floating hotspot labels) and `visual` attachment (with optional `selector` / `text` / `occurrence`) for transparent pointer-cursor hit surfaces that follow rendered elements.
 
 ## 1.5.3
 

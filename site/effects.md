@@ -61,9 +61,9 @@ Every `cta`, `hotspot`, and `choices[]` item uses the same mutually exclusive `k
 - `{ "kind": "reveal", "snippet": "<snippet-id>" }` **or** `{ "kind": "reveal", "link": "<link-id>" }` **or** `{ "kind": "reveal", "tab": "code" }` — Pause playback for reading and surface the requested Companion card or tab.
 - `{ "kind": "link", "url": "https://example.com" }` — Open an external URL.
 
-- **`cta`** — Action button with `label` and `action`.
-- **`hotspot`** — Interactive region positioned on stage or bound to a `visual`, with `action`. A `target.box` with positive `width` and `height` uses the full box as the clickable hit area (staying aligned during motion, camera moves, resizing, and fullscreen); a point target renders a pulsing marker.
-- **`choice`** — Multi-branch prompt card (`choices: [{ id?, label, action }]`) letting viewers branch, inspect Companion snippets, or open URLs. Optional `id` is emitted as `choiceId` in `webvideo:interaction` host events.
+- **`cta`** — Action button with `label`, optional `point: { x, y }`, optional `visual`, and `action`.
+- **`hotspot`** — Clickable trigger with `action` in two placement modes: set `point: { x, y }` (optionally anchored to `visual`) for a pulsing point marker with an unclipped floating label, or set `visual` without `point` (and optionally `selector` / `text` / `occurrence` for a measured element inside an HTML visual) to attach a transparent pointer-cursor hit surface directly to the rendered element across motion, scale, rotation, camera moves, resizing, and fullscreen.
+- **`choice`** — Multi-branch prompt card (`choices: [{ id?, label, action }]`) with optional `point: { x, y }` and optional `visual`, letting viewers branch, inspect Companion snippets, or open URLs. Optional `id` is emitted as `choiceId` in `webvideo:interaction` host events.
 
 `reveal` actions preserve playback by default so viewers can inspect snippets or links while listening, and never auto-resume when paused. Add `"playback": "pause"` to a `reveal` action when activation itself should pause playback, or use `"pause": "start" | "end"` on the interaction for scheduled reading breaks.
 

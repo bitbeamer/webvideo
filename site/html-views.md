@@ -48,9 +48,9 @@ Following [MDN’s `postMessage` security guidance](https://developer.mozilla.or
 
 ## Measuring DOM targets (`webvideo:measure`)
 
-Bind an effect to the HTML visual with `visual` and provide a CSS `selector` or visible `text`. Return geometry keyed by the exact target IDs you receive (multi-target effects such as arrows, spotlights, and lasers send individual suffixed IDs and match each reply back to its own endpoint or target).
+Bind an effect or element-attached `hotspot` to the HTML visual with `visual` and provide a CSS `selector` or visible `text`. Return geometry keyed by the exact target IDs you receive (multi-target effects such as arrows, spotlights, and lasers send individual suffixed IDs and match each reply back to each endpoint or target).
 
-Use explicit boxes for cameras and interactions, and include optional fallback boxes on effects when cross-origin or static fallback is desired. This handler resolves a selector after fonts load:
+Use explicit boxes for cameras, `point` for positioned interactions, and optional fallback boxes on effects when cross-origin or static fallback is desired. This handler resolves a selector after fonts load:
 
 ```js
 if (msg.type === 'webvideo:measure') {

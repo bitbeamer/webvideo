@@ -102,17 +102,15 @@ html.wv-pseudo-fs, html.wv-pseudo-fs body { overflow:hidden; overscroll-behavior
 #wv-hero-meta { font:500 12px/1.3 system-ui,sans-serif; padding:5px 12px; border-radius:999px; background:rgba(11,15,25,0.72); border:1px solid rgba(148,163,184,0.28); color:#e2e8f0; backdrop-filter:blur(6px) }
 #wv-hero-title:empty, #wv-hero-meta:empty { display:none }
 .wv-inter-item { position:absolute; pointer-events:auto; z-index:46 }
-.wv-inter-item-box { box-sizing:border-box }
+.wv-inter-item-attached { box-sizing:border-box }
 .wv-inter-cta { border:0; border-radius:999px; padding:10px 18px; background:var(--wv-accent); color:var(--wv-accent-ink); font:700 14px/1.2 system-ui,sans-serif; cursor:pointer; box-shadow:0 8px 24px rgba(0,0,0,0.4); transform:translate(-50%,-50%) }
 .wv-inter-cta:hover { filter:brightness(1.08) }
 .wv-inter-cta:focus-visible { outline:2px solid #fff; outline-offset:3px }
 .wv-inter-hotspot { width:38px; height:38px; border-radius:50%; border:2px solid var(--wv-accent); background:color-mix(in srgb,var(--wv-accent) 22%,transparent); color:#fff; cursor:pointer; transform:translate(-50%,-50%); display:flex; align-items:center; justify-content:center; box-shadow:0 0 0 6px color-mix(in srgb,var(--wv-accent) 20%,transparent); animation:wv-pulse 1.6s infinite }
 .wv-inter-hotspot:focus-visible { outline:2px solid #fff; outline-offset:3px }
 .wv-inter-hotspot span { position:absolute; top:calc(100% + 6px); white-space:nowrap; padding:4px 9px; border-radius:6px; background:rgba(11,15,25,0.9); color:#f8fafc; font:600 12px/1.2 system-ui,sans-serif; pointer-events:none }
-.wv-inter-hotspot-box { position:relative; width:100%; height:100%; padding:0; border-radius:10px; border:2px solid color-mix(in srgb,var(--wv-accent) 72%,transparent); background:color-mix(in srgb,var(--wv-accent) 10%,transparent); color:#fff; cursor:pointer; transform:none; display:block; box-shadow:inset 0 0 0 1px rgba(255,255,255,0.22); animation:none; transition:background-color .15s ease,border-color .15s ease,box-shadow .15s ease }
-.wv-inter-hotspot-box:hover { border-color:var(--wv-accent); background:color-mix(in srgb,var(--wv-accent) 22%,transparent); box-shadow:0 0 0 2px color-mix(in srgb,var(--wv-accent) 32%,transparent), inset 0 0 0 1px rgba(255,255,255,0.35) }
-.wv-inter-hotspot-box:focus-visible { outline:2px solid var(--wv-accent); outline-offset:3px; border-color:#fff; background:color-mix(in srgb,var(--wv-accent) 20%,transparent) }
-.wv-inter-hotspot-box .wv-inter-hotspot-label { position:absolute; top:8px; right:8px; bottom:auto; max-width:calc(100% - 16px); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:4px 9px; border-radius:999px; background:rgba(11,15,25,0.88); border:1px solid color-mix(in srgb,var(--wv-accent) 65%,transparent); color:#f8fafc; font:600 11px/1.2 system-ui,sans-serif; box-shadow:0 4px 12px rgba(0,0,0,0.35); pointer-events:none }
+.wv-inter-hotspot-attached { position:relative; width:100%; height:100%; padding:0; border:0; background:transparent; cursor:pointer; display:block }
+.wv-inter-hotspot-attached:focus-visible { outline:2px solid var(--wv-accent); outline-offset:2px; border-radius:6px }
 @keyframes wv-pulse { 0%,100% { box-shadow:0 0 0 4px color-mix(in srgb,var(--wv-accent) 25%,transparent) } 50% { box-shadow:0 0 0 12px color-mix(in srgb,var(--wv-accent) 5%,transparent) } }
 .wv-inter-choice { transform:translate(-50%,-50%); min-width:220px; max-width:340px; padding:14px; border-radius:14px; background:rgba(15,23,42,0.94); color:#f8fafc; border:1px solid rgba(148,163,184,0.35); box-shadow:0 14px 36px rgba(0,0,0,0.5) }
 .wv-inter-choice-title { font:700 14px/1.3 system-ui,sans-serif; margin:0 0 10px }

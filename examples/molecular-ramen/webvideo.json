@@ -5002,14 +5002,6 @@
       "end_ms": 25020,
       "pause": "start",
       "label": "Choose your broth",
-      "target": {
-        "box": {
-          "x": 0.74,
-          "y": 0.32,
-          "width": 0.22,
-          "height": 0.36
-        }
-      },
       "choices": [
         {
           "id": "tonkotsu",
@@ -5035,7 +5027,11 @@
             "chapter": "miso"
           }
         }
-      ]
+      ],
+      "point": {
+        "x": 0.85,
+        "y": 0.5
+      }
     },
     {
       "id": "done-tonkotsu",
@@ -5044,16 +5040,12 @@
       "end_ms": 49700,
       "pause": "start",
       "label": "Done playing →",
-      "target": {
-        "box": {
-          "x": 0.79,
-          "y": 0.46,
-          "width": 0.17,
-          "height": 0.08
-        }
-      },
       "action": {
         "kind": "resume"
+      },
+      "point": {
+        "x": 0.875,
+        "y": 0.5
       }
     },
     {
@@ -5063,14 +5055,6 @@
       "end_ms": 50000,
       "pause": "start",
       "label": "Serve it, or another bowl?",
-      "target": {
-        "box": {
-          "x": 0.78,
-          "y": 0.36,
-          "width": 0.19,
-          "height": 0.3
-        }
-      },
       "choices": [
         {
           "id": "serve-it",
@@ -5104,7 +5088,11 @@
             "snippet": "recipe-tonkotsu"
           }
         }
-      ]
+      ],
+      "point": {
+        "x": 0.875,
+        "y": 0.51
+      }
     },
     {
       "id": "end-tonkotsu",
@@ -5113,14 +5101,6 @@
       "end_ms": 66220,
       "pause": "start",
       "label": "Hungry for more?",
-      "target": {
-        "box": {
-          "x": 0.76,
-          "y": 0.08,
-          "width": 0.2,
-          "height": 0.24
-        }
-      },
       "choices": [
         {
           "id": "cook-another-bowl",
@@ -5138,7 +5118,11 @@
             "url": "https://webvideo.dev/start"
           }
         }
-      ]
+      ],
+      "point": {
+        "x": 0.86,
+        "y": 0.2
+      }
     },
     {
       "id": "done-shio",
@@ -5147,16 +5131,12 @@
       "end_ms": 91600,
       "pause": "start",
       "label": "Done playing →",
-      "target": {
-        "box": {
-          "x": 0.79,
-          "y": 0.46,
-          "width": 0.17,
-          "height": 0.08
-        }
-      },
       "action": {
         "kind": "resume"
+      },
+      "point": {
+        "x": 0.875,
+        "y": 0.5
       }
     },
     {
@@ -5166,14 +5146,6 @@
       "end_ms": 91900,
       "pause": "start",
       "label": "Serve it, or another bowl?",
-      "target": {
-        "box": {
-          "x": 0.78,
-          "y": 0.36,
-          "width": 0.19,
-          "height": 0.3
-        }
-      },
       "choices": [
         {
           "id": "serve-it",
@@ -5207,7 +5179,11 @@
             "snippet": "recipe-shio"
           }
         }
-      ]
+      ],
+      "point": {
+        "x": 0.875,
+        "y": 0.51
+      }
     },
     {
       "id": "end-shio",
@@ -5216,14 +5192,6 @@
       "end_ms": 108120,
       "pause": "start",
       "label": "Hungry for more?",
-      "target": {
-        "box": {
-          "x": 0.76,
-          "y": 0.08,
-          "width": 0.2,
-          "height": 0.24
-        }
-      },
       "choices": [
         {
           "id": "cook-another-bowl",
@@ -5241,7 +5209,11 @@
             "url": "https://webvideo.dev/start"
           }
         }
-      ]
+      ],
+      "point": {
+        "x": 0.86,
+        "y": 0.2
+      }
     },
     {
       "id": "done-miso",
@@ -5250,16 +5222,12 @@
       "end_ms": 132440,
       "pause": "start",
       "label": "Done playing →",
-      "target": {
-        "box": {
-          "x": 0.79,
-          "y": 0.46,
-          "width": 0.17,
-          "height": 0.08
-        }
-      },
       "action": {
         "kind": "resume"
+      },
+      "point": {
+        "x": 0.875,
+        "y": 0.5
       }
     },
     {
@@ -5269,14 +5237,6 @@
       "end_ms": 132740,
       "pause": "start",
       "label": "Serve it, or another bowl?",
-      "target": {
-        "box": {
-          "x": 0.78,
-          "y": 0.36,
-          "width": 0.19,
-          "height": 0.3
-        }
-      },
       "choices": [
         {
           "id": "serve-it",
@@ -5310,7 +5270,11 @@
             "snippet": "recipe-miso"
           }
         }
-      ]
+      ],
+      "point": {
+        "x": 0.875,
+        "y": 0.51
+      }
     },
     {
       "id": "end-miso",
@@ -5319,14 +5283,6 @@
       "end_ms": 148960,
       "pause": "start",
       "label": "Hungry for more?",
-      "target": {
-        "box": {
-          "x": 0.76,
-          "y": 0.08,
-          "width": 0.2,
-          "height": 0.24
-        }
-      },
       "choices": [
         {
           "id": "cook-another-bowl",
@@ -5344,7 +5300,11 @@
             "url": "https://webvideo.dev/start"
           }
         }
-      ]
+      ],
+      "point": {
+        "x": 0.86,
+        "y": 0.2
+      }
     }
   ],
   "cuts": [

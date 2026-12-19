@@ -192,17 +192,13 @@
       "pause": "start",
       "kind": "hotspot",
       "label": "Inspect latency",
-      "target": {
-        "box": {
-          "x": 0.72,
-          "y": 0.34,
-          "width": 0.14,
-          "height": 0.14
-        }
-      },
       "action": {
         "kind": "seek",
         "chapter": "latency"
+      },
+      "point": {
+        "x": 0.79,
+        "y": 0.41
       }
     },
     {
@@ -212,14 +208,6 @@
       "pause": "end",
       "kind": "choice",
       "label": "Choose your next section",
-      "target": {
-        "box": {
-          "x": 0.5,
-          "y": 0.5,
-          "width": 0.01,
-          "height": 0.01
-        }
-      },
       "choices": [
         {
           "id": "continue-to-alert-routing",
@@ -237,7 +225,11 @@
             "chapter": "overview"
           }
         }
-      ]
+      ],
+      "point": {
+        "x": 0.505,
+        "y": 0.505
+      }
     },
     {
       "id": "cta-spec",
@@ -245,17 +237,13 @@
       "end_ms": 12000,
       "kind": "cta",
       "label": "Read WebVideo 1.0 Spec ↗",
-      "target": {
-        "box": {
-          "x": 0.5,
-          "y": 0.84,
-          "width": 0.01,
-          "height": 0.01
-        }
-      },
       "action": {
         "kind": "link",
         "url": "https://webvideo.dev/spec.html"
+      },
+      "point": {
+        "x": 0.505,
+        "y": 0.845
       }
     }
   ],

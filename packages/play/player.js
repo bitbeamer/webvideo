@@ -443,6 +443,25 @@ function validateWebVideoManifest(value) {
 			const metaErr = validateMeta(`Interaction "${inter.id}"`, inter.meta);
 			if (metaErr) return metaErr;
 			if (inter.visual !== void 0 && (!isNonEmptyString(inter.visual) || !visualIds.has(inter.visual))) return `Interaction "${inter.id}" references missing visual "${String(inter.visual)}"`;
+			if ("target" in inter && inter.target !== void 0) return `Interaction "${inter.id}" must use point or visual instead of target`;
+			if (inter.point !== void 0) {
+				if (!isPlainObject$1(inter.point) || !isFiniteNumber(inter.point.x) || !isFiniteNumber(inter.point.y) || inter.point.x < -1 || inter.point.x > 2 || inter.point.y < -1 || inter.point.y > 2) return `Interaction "${inter.id}" has invalid point coordinates`;
+			}
+			const hasSelector = inter.selector !== void 0;
+			const hasText = inter.text !== void 0;
+			const hasOccurrence = inter.occurrence !== void 0;
+			if (inter.kind !== "hotspot") {
+				if (hasSelector || hasText || hasOccurrence) return `Interaction "${inter.id}" (${inter.kind}) must not specify selector, text, or occurrence`;
+			} else {
+				if (hasSelector && !isNonEmptyString(inter.selector)) return `Interaction "${inter.id}" selector must be a non-empty string`;
+				if (hasText && !isNonEmptyString(inter.text)) return `Interaction "${inter.id}" text must be a non-empty string`;
+				if (hasOccurrence && (!isFiniteNumber(inter.occurrence) || !Number.isInteger(inter.occurrence) || inter.occurrence < 0)) return `Interaction "${inter.id}" occurrence must be a non-negative integer`;
+				if (hasOccurrence && !hasSelector && !hasText) return `Interaction "${inter.id}" occurrence requires selector or text`;
+				if (hasSelector || hasText) {
+					if (inter.visual === void 0) return `Interaction "${inter.id}" selector/text requires visual`;
+					if (inter.point !== void 0) return `Interaction "${inter.id}" must not combine point with selector/text`;
+				}
+			}
 			if (inter.kind === "choice") {
 				if (inter.action !== void 0) return `Interaction "${inter.id}" (choice) must not specify a top-level action`;
 				if (!Array.isArray(inter.choices) || inter.choices.length === 0) return `Interaction "${inter.id}" (choice) requires a non-empty choices array`;
@@ -1800,6 +1819,21 @@ function prepareTimeline(manifest, manifestUrl) {
 		if (!list.some((item) => item.startMs === ref.startMs && item.label === ref.label)) list.push(ref);
 	};
 	for (const inter of manifest.interactions ?? []) {
+		if (inter.kind === "hotspot" && inter.visual && (inter.selector || inter.text)) {
+			let targets = measureTargetsMut.get(inter.visual);
+			if (!targets) {
+				targets = [];
+				measureTargetsMut.set(inter.visual, targets);
+			}
+			targets.push({
+				id: `inter:${inter.id}`,
+				target: {
+					selector: inter.selector,
+					text: inter.text,
+					occurrence: inter.occurrence
+				}
+			});
+		}
 		if (inter.action?.kind === "reveal") {
 			const label = inter.label?.trim() || inter.id;
 			if (inter.action.snippet) addRevealRef(revealRefsBySnippet, inter.action.snippet, {
@@ -3854,13 +3888,44 @@ function createWebVideoStage(options) {
 		interactionsHost.innerHTML = "";
 		syncInteractions(lastRenderedNowMs, false, lastCam);
 	}
-	function resolveInteractionGeometry(inter, nowMs, cam) {
-		let box = (inter.target ? resolveGeometry(inter.id, inter.target, inter.visual)?.box : void 0) ?? inter.target?.box ?? {
-			x: .5,
-			y: .5,
-			width: 0,
-			height: 0
-		};
+	function resolveInteractionGeometry(inter, isAttached, nowMs, cam) {
+		let box;
+		if (isAttached) {
+			if (inter.kind === "hotspot" && (inter.selector || inter.text)) {
+				const measured = resolveGeometry(`inter:${inter.id}`, {
+					selector: inter.selector,
+					text: inter.text,
+					occurrence: inter.occurrence
+				}, inter.visual)?.box;
+				if (!measured) return {
+					box: {
+						x: 0,
+						y: 0,
+						width: 0,
+						height: 0
+					},
+					rotationDeg: 0,
+					visible: false
+				};
+				box = measured;
+			} else box = {
+				x: 0,
+				y: 0,
+				width: 1,
+				height: 1
+			};
+		} else {
+			const pt = inter.point ?? {
+				x: .5,
+				y: .5
+			};
+			box = {
+				x: pt.x,
+				y: pt.y,
+				width: 0,
+				height: 0
+			};
+		}
 		let isFrameSpace = false;
 		let rotationDeg = 0;
 		if (inter.visual) {
@@ -3875,14 +3940,14 @@ function createWebVideoStage(options) {
 				const vcx = vx + vw / 2;
 				const vcy = vy + vh / 2;
 				const s = vs.scale;
-				rotationDeg = vs.rotationDeg;
+				rotationDeg = isAttached ? vs.rotationDeg : 0;
 				const bw = box.width * vw * s;
 				const bh = box.height * vh * s;
 				let dx = (box.x + box.width / 2 - .5) * vw * s;
 				let dy = (box.y + box.height / 2 - .5) * vh * s;
-				if (rotationDeg !== 0) {
+				if (vs.rotationDeg !== 0) {
 					const aspect = manifest.viewport.width / Math.max(1, manifest.viewport.height);
-					const rad = rotationDeg * Math.PI / 180;
+					const rad = vs.rotationDeg * Math.PI / 180;
 					const cos = Math.cos(rad);
 					const sin = Math.sin(rad);
 					const dxA = dx * aspect;
@@ -3907,12 +3972,20 @@ function createWebVideoStage(options) {
 		};
 		return {
 			box,
-			rotationDeg
+			rotationDeg,
+			visible: true
 		};
 	}
 	function positionInteractionElement(entry, geom) {
-		const { box, rotationDeg } = geom;
-		if (entry.isBoxed) {
+		const { box, rotationDeg, visible } = geom;
+		if (entry.isAttached) {
+			if (!visible) {
+				if (entry.lastStyleKey !== "hidden") {
+					entry.lastStyleKey = "hidden";
+					entry.wrap.style.display = "none";
+				}
+				return;
+			}
 			const left = `${box.x * 100}%`;
 			const top = `${box.y * 100}%`;
 			const width = `${box.width * 100}%`;
@@ -3921,6 +3994,7 @@ function createWebVideoStage(options) {
 			const key = `${left}|${top}|${width}|${height}|${transform}`;
 			if (key === entry.lastStyleKey) return;
 			entry.lastStyleKey = key;
+			if (entry.wrap.style.display) entry.wrap.style.display = "";
 			entry.wrap.style.left = left;
 			entry.wrap.style.top = top;
 			entry.wrap.style.width = width;
@@ -3963,9 +4037,9 @@ function createWebVideoStage(options) {
 		for (let i = 0; i < activeInteractions.length; i++) {
 			const inter = activeInteractions[i];
 			const existing = renderedInteractions.get(inter.id);
-			const geom = resolveInteractionGeometry(inter, nowMs, cam);
-			const isBoxed = inter.kind === "hotspot" && geom.box.width > 0 && geom.box.height > 0;
-			if (existing && existing.isBoxed === isBoxed) {
+			const isAttached = inter.kind === "hotspot" && Boolean(inter.visual) && !inter.point;
+			const geom = resolveInteractionGeometry(inter, isAttached, nowMs, cam);
+			if (existing && existing.isAttached === isAttached) {
 				positionInteractionElement(existing, geom);
 				continue;
 			}
@@ -3974,7 +4048,7 @@ function createWebVideoStage(options) {
 				renderedInteractions.delete(inter.id);
 			}
 			const wrap = document.createElement("div");
-			wrap.className = isBoxed ? "wv-inter-item wv-inter-item-box" : "wv-inter-item";
+			wrap.className = isAttached ? "wv-inter-item wv-inter-item-attached" : "wv-inter-item";
 			wrap.dataset.interactionId = inter.id;
 			const runAction = (action, choice) => {
 				host.onInteractionAction?.(inter, action, choice);
@@ -3992,11 +4066,10 @@ function createWebVideoStage(options) {
 			} else if (inter.kind === "hotspot") {
 				const btn = document.createElement("button");
 				btn.type = "button";
-				btn.className = isBoxed ? "wv-inter-hotspot wv-inter-hotspot-box" : "wv-inter-hotspot";
+				btn.className = isAttached ? "wv-inter-hotspot-attached" : "wv-inter-hotspot";
 				btn.setAttribute("aria-label", inter.label || "Interactive hotspot");
-				if (inter.label) {
+				if (!isAttached && inter.label) {
 					const lbl = document.createElement("span");
-					if (isBoxed) lbl.className = "wv-inter-hotspot-label";
 					lbl.textContent = inter.label;
 					btn.appendChild(lbl);
 				}
@@ -4033,7 +4106,7 @@ function createWebVideoStage(options) {
 			}
 			const entry = {
 				wrap,
-				isBoxed,
+				isAttached,
 				lastStyleKey: ""
 			};
 			positionInteractionElement(entry, geom);
@@ -4748,6 +4821,7 @@ function createWebVideoStage(options) {
 						entry.effectStaticKey = "";
 						geomVersion++;
 						renderEffectsOnly(lastRenderedNowMs);
+						syncInteractions(lastRenderedNowMs, false, lastCam);
 					}
 					break;
 				}
@@ -5940,17 +6014,15 @@ html.wv-pseudo-fs, html.wv-pseudo-fs body { overflow:hidden; overscroll-behavior
 #wv-hero-meta { font:500 12px/1.3 system-ui,sans-serif; padding:5px 12px; border-radius:999px; background:rgba(11,15,25,0.72); border:1px solid rgba(148,163,184,0.28); color:#e2e8f0; backdrop-filter:blur(6px) }
 #wv-hero-title:empty, #wv-hero-meta:empty { display:none }
 .wv-inter-item { position:absolute; pointer-events:auto; z-index:46 }
-.wv-inter-item-box { box-sizing:border-box }
+.wv-inter-item-attached { box-sizing:border-box }
 .wv-inter-cta { border:0; border-radius:999px; padding:10px 18px; background:var(--wv-accent); color:var(--wv-accent-ink); font:700 14px/1.2 system-ui,sans-serif; cursor:pointer; box-shadow:0 8px 24px rgba(0,0,0,0.4); transform:translate(-50%,-50%) }
 .wv-inter-cta:hover { filter:brightness(1.08) }
 .wv-inter-cta:focus-visible { outline:2px solid #fff; outline-offset:3px }
 .wv-inter-hotspot { width:38px; height:38px; border-radius:50%; border:2px solid var(--wv-accent); background:color-mix(in srgb,var(--wv-accent) 22%,transparent); color:#fff; cursor:pointer; transform:translate(-50%,-50%); display:flex; align-items:center; justify-content:center; box-shadow:0 0 0 6px color-mix(in srgb,var(--wv-accent) 20%,transparent); animation:wv-pulse 1.6s infinite }
 .wv-inter-hotspot:focus-visible { outline:2px solid #fff; outline-offset:3px }
 .wv-inter-hotspot span { position:absolute; top:calc(100% + 6px); white-space:nowrap; padding:4px 9px; border-radius:6px; background:rgba(11,15,25,0.9); color:#f8fafc; font:600 12px/1.2 system-ui,sans-serif; pointer-events:none }
-.wv-inter-hotspot-box { position:relative; width:100%; height:100%; padding:0; border-radius:10px; border:2px solid color-mix(in srgb,var(--wv-accent) 72%,transparent); background:color-mix(in srgb,var(--wv-accent) 10%,transparent); color:#fff; cursor:pointer; transform:none; display:block; box-shadow:inset 0 0 0 1px rgba(255,255,255,0.22); animation:none; transition:background-color .15s ease,border-color .15s ease,box-shadow .15s ease }
-.wv-inter-hotspot-box:hover { border-color:var(--wv-accent); background:color-mix(in srgb,var(--wv-accent) 22%,transparent); box-shadow:0 0 0 2px color-mix(in srgb,var(--wv-accent) 32%,transparent), inset 0 0 0 1px rgba(255,255,255,0.35) }
-.wv-inter-hotspot-box:focus-visible { outline:2px solid var(--wv-accent); outline-offset:3px; border-color:#fff; background:color-mix(in srgb,var(--wv-accent) 20%,transparent) }
-.wv-inter-hotspot-box .wv-inter-hotspot-label { position:absolute; top:8px; right:8px; bottom:auto; max-width:calc(100% - 16px); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:4px 9px; border-radius:999px; background:rgba(11,15,25,0.88); border:1px solid color-mix(in srgb,var(--wv-accent) 65%,transparent); color:#f8fafc; font:600 11px/1.2 system-ui,sans-serif; box-shadow:0 4px 12px rgba(0,0,0,0.35); pointer-events:none }
+.wv-inter-hotspot-attached { position:relative; width:100%; height:100%; padding:0; border:0; background:transparent; cursor:pointer; display:block }
+.wv-inter-hotspot-attached:focus-visible { outline:2px solid var(--wv-accent); outline-offset:2px; border-radius:6px }
 @keyframes wv-pulse { 0%,100% { box-shadow:0 0 0 4px color-mix(in srgb,var(--wv-accent) 25%,transparent) } 50% { box-shadow:0 0 0 12px color-mix(in srgb,var(--wv-accent) 5%,transparent) } }
 .wv-inter-choice { transform:translate(-50%,-50%); min-width:220px; max-width:340px; padding:14px; border-radius:14px; background:rgba(15,23,42,0.94); color:#f8fafc; border:1px solid rgba(148,163,184,0.35); box-shadow:0 14px 36px rgba(0,0,0,0.5) }
 .wv-inter-choice-title { font:700 14px/1.3 system-ui,sans-serif; margin:0 0 10px }

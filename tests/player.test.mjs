@@ -482,7 +482,6 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
             visual: 'card',
             start_ms: 0,
             end_ms: 3000,
-            target: { box: { x: 0.1, y: 0.1, width: 0.8, height: 0.8 } },
             action: { kind: 'reveal', snippet: 'scale-code' },
           },
           {
@@ -500,7 +499,7 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
             label: 'Pause on inspect',
             start_ms: 2000,
             end_ms: 5000,
-            target: { box: { x: 0.5, y: 0.5, width: 0.3, height: 0.2 } },
+            point: { x: 0.65, y: 0.6 },
             action: { kind: 'reveal', snippet: 'pause-code', playback: 'pause' },
           },
         ],
@@ -509,14 +508,17 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
     });
 
     const result = await run(async ({ play, advance, playing, get, share }) => {
-      const btn = get('[data-interaction-id="scale-box"] button.wv-inter-hotspot-box');
+      const btn = get('[data-interaction-id="scale-box"] button.wv-inter-hotspot-attached');
+      const attachedStyle = getComputedStyle(btn);
+      const attachedHasNoInnerLabel = btn.querySelector('span') === null;
+      const attachedTransparentPointer = attachedStyle.cursor === 'pointer' && attachedStyle.backgroundColor === 'rgba(0, 0, 0, 0)';
       const rect0 = btn.getBoundingClientRect();
       await play();
       advance(5); // 500ms -> visual moved along motion path
       const rect500 = btn.getBoundingClientRect();
       const moved = rect500.left > rect0.left + 10 && rect500.top > rect0.top + 5;
 
-      // Click near top-left corner of the boxed hotspot via elementFromPoint
+      // Click near top-left corner of the visual-attached hotspot via elementFromPoint
       const cornerEl = document.elementFromPoint(rect500.left + 4, rect500.top + 4);
       const hitBoxAtCorner = cornerEl === btn || btn.contains(cornerEl);
       cornerEl.click();
@@ -533,11 +535,17 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
       btn.click();
       const stayedPausedOnReveal = !playing();
 
-      // Resume past 2000ms and click playback:"pause" reveal -> pauses playback
+      // Resume past 2000ms and inspect + click point hotspot with playback:"pause"
       get('[data-interaction-id="read-break"] button').click();
       advance(8);
       const playingBeforeOptIn = playing();
-      get('[data-interaction-id="pause-reveal"] button.wv-inter-hotspot-box').click();
+      const pointBtn = get('[data-interaction-id="pause-reveal"] button.wv-inter-hotspot');
+      const pointLbl = pointBtn.querySelector('span');
+      const pointLabelUnclipped = Boolean(pointLbl)
+        && pointLbl.scrollWidth <= pointLbl.clientWidth + 1
+        && pointLbl.getBoundingClientRect().width > 70
+        && getComputedStyle(pointBtn).cursor === 'pointer';
+      pointBtn.click();
       const pausedAfterOptIn = !playing() && Boolean(get('[data-snippet-id="pause-code"].wv-reveal-highlight'));
 
       // Empty stage click toggles playback once
@@ -547,6 +555,8 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
       const pausedAfterSecondStageClick = !playing();
 
       return {
+        attachedHasNoInnerLabel,
+        attachedTransparentPointer,
         moved,
         hitBoxAtCorner,
         afterRevealPlaying,
@@ -555,13 +565,16 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
         hitScheduledPause,
         stayedPausedOnReveal,
         playingBeforeOptIn,
+        pointLabelUnclipped,
         pausedAfterOptIn,
         playingAfterStageClick,
         pausedAfterSecondStageClick,
       };
     });
 
-      assert.deepEqual(result, {
+    assert.deepEqual(result, {
+      attachedHasNoInnerLabel: true,
+      attachedTransparentPointer: true,
       moved: true,
       hitBoxAtCorner: true,
       afterRevealPlaying: true,
@@ -570,13 +583,14 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
       hitScheduledPause: true,
       stayedPausedOnReveal: true,
       playingBeforeOptIn: true,
+      pointLabelUnclipped: true,
       pausedAfterOptIn: true,
       playingAfterStageClick: true,
       pausedAfterSecondStageClick: true,
     });
   });
 
-  test('boxed hotspot follows visual scale and rotation transforms', async t => {
+  test('visual-attached hotspot follows visual scale and rotation transforms without drawing a box', async t => {
     const run = await openPlayer(t, browser, {
       video: manifest({
         duration_ms: 4000,
@@ -605,7 +619,6 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
             visual: 'scaled-card',
             start_ms: 0,
             end_ms: 4000,
-            target: { box: { x: 0, y: 0, width: 1, height: 1 } },
             action: { kind: 'reveal', snippet: 's1' },
           },
         ],
@@ -616,7 +629,7 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
     const result = await run(async ({ play, get }) => {
       await play();
       const layer = get('#wv-stage-group .wv-layer');
-      const btn = get('[data-interaction-id="whole-card"] button.wv-inter-hotspot-box');
+      const btn = get('[data-interaction-id="whole-card"] button.wv-inter-hotspot-attached');
       const lr = layer.getBoundingClientRect();
       const br = btn.getBoundingClientRect();
       // Click near the scaled outer right edge (well outside the unscaled 0.3-wide box)
@@ -656,7 +669,7 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
             label: 'Jump to 12s',
             start_ms: 0,
             end_ms: 10000,
-            target: { box: { x: 0.1, y: 0.1, width: 0.25, height: 0.2 } },
+            point: { x: 0.22, y: 0.2 },
             action: { kind: 'seek', at_ms: 12000 },
           },
         ],
