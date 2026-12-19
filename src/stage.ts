@@ -2143,11 +2143,11 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
   const AUDIO_DEFERRED_CONCURRENCY = 4;
 
   function isClipInWindow(pc: { startMs: number; endMs: number }, atMs: number): boolean {
-    return pc.startMs <= atMs + AUDIO_READY_LEAD_MS && pc.endMs > atMs;
+    return pc.startMs < atMs + AUDIO_READY_LEAD_MS && pc.endMs > atMs;
   }
 
   function isSubVideoInWindow(sub: SubVideoEntry, atMs: number): boolean {
-    return sub.visual.start_ms <= atMs + AUDIO_READY_LEAD_MS && sub.visual.end_ms > atMs;
+    return sub.visual.start_ms < atMs + AUDIO_READY_LEAD_MS && sub.visual.end_ms > atMs;
   }
 
   function getSubVideoAtMs(sub: SubVideoEntry, atMs: number): number {
@@ -2232,21 +2232,45 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     await decodePromise;
   }
 
-  async function runWithConcurrency(
-    urls: readonly string[],
-    limit: number,
-    worker: (url: string) => Promise<void>,
-  ): Promise<void> {
-    if (urls.length === 0) return;
-    let next = 0;
-    const workers = Array.from({ length: Math.min(limit, urls.length) }, async () => {
-      while (!destroyed) {
-        const idx = next++;
-        if (idx >= urls.length) return;
-        await worker(urls[idx]);
-      }
-    });
-    await Promise.all(workers);
+  let deferredQueue: string[] = [];
+  let deferredCtx: BaseAudioContext | undefined;
+  let activeDeferredWorkers = 0;
+  let deferredWaiters: Array<() => void> = [];
+
+  function flushDeferredWaiters(force = false): void {
+    if (!force && (activeDeferredWorkers > 0 || deferredQueue.length > 0)) return;
+    const waiters = deferredWaiters;
+    deferredWaiters = [];
+    for (const resolve of waiters) resolve();
+  }
+
+  function enqueueDeferredAudio(urls: readonly string[], ctx: BaseAudioContext | undefined): Promise<void> {
+    if (destroyed) return Promise.resolve();
+    if (ctx) deferredCtx = ctx;
+    // Replace pending queue with the latest priority order so overlapping preload/seek calls share one bounded pool.
+    deferredQueue = urls.filter(url => !audioBufferCache.has(url) && !failedAudioUrls.has(url));
+    if (deferredQueue.length === 0 && activeDeferredWorkers === 0) {
+      return Promise.resolve();
+    }
+    const waiter = new Promise<void>(resolve => { deferredWaiters.push(resolve); });
+    const targetWorkers = Math.min(AUDIO_DEFERRED_CONCURRENCY, deferredQueue.length);
+    while (activeDeferredWorkers < targetWorkers) {
+      activeDeferredWorkers++;
+      void (async () => {
+        try {
+          while (!destroyed) {
+            const url = deferredQueue.shift();
+            if (!url) break;
+            await fetchAndDecodeUrl(url, deferredCtx);
+          }
+        } finally {
+          activeDeferredWorkers--;
+          flushDeferredWaiters();
+        }
+      })();
+    }
+    flushDeferredWaiters();
+    return waiter;
   }
 
   function isAudioReady(atMs?: number): boolean {
@@ -2290,7 +2314,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
 
     if (destroyed) return;
     await Promise.all([
-      runWithConcurrency(deferred, AUDIO_DEFERRED_CONCURRENCY, url => fetchAndDecodeUrl(url, ctx)),
+      enqueueDeferredAudio(deferred, ctx),
       ...deferredSubs.map(stage => stage.preloadAudio(decode)),
     ]);
   }
@@ -2318,7 +2342,7 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     // Start deferred preloading once immediate foreground clips are ready so opening clips get priority.
     void foregroundDone.then(() => {
       if (destroyed) return;
-      void runWithConcurrency(deferred, AUDIO_DEFERRED_CONCURRENCY, url => fetchAndDecodeUrl(url, ctx));
+      void enqueueDeferredAudio(deferred, ctx);
       for (const stage of deferredSubs) void stage.preloadAudio(true);
     });
 
@@ -2852,6 +2876,9 @@ export function createWebVideoStage(options: WebVideoStageOptions): WebVideoStag
     triggeredPauses.clear();
     activeInteractions.length = 0;
     renderedInteractions.clear();
+    deferredQueue = [];
+    deferredCtx = undefined;
+    flushDeferredWaiters(true);
     audioBufferCache.clear();
     rawAudioCache.clear();
     failedAudioUrls.clear();

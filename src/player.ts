@@ -1015,7 +1015,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
         },
         onAudioDecoded: () => {
           if (buildRev !== revisionId) return;
-          if (playing && !waitingForAudio) {
+          if ((playing && !waitingForAudio) || (!playing && pauseReason === 'interaction')) {
             syncAudio(elapsedMs, false);
           }
         },

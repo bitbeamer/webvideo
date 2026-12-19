@@ -1001,4 +1001,61 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
     assert.equal(result.startsAfterScore, 2);
     assert.ok(result.startDelayMs < 1000, `expected play to start promptly, got ${result.startDelayMs}ms`);
   });
+
+  test('late-decoded continue_on_pause music starts during an active interaction pause', async t => {
+    const locales = [
+      { lang: 'en', label: 'English', src: 'webvideo.json' },
+      { lang: 'de', label: 'Deutsch', src: 'webvideo.json?locale=de' },
+    ];
+    const run = await openPlayer(t, browser, {
+      video: manifest({
+        duration_ms: 6000,
+        lang: 'en',
+        locales,
+        interactions: [button('hold', 200, 1200, undefined, 'start')],
+        audio: [
+          { id: 'open', kind: 'sfx', src: 'bed.wav?part=open', start_ms: 0, end_ms: 2000, duration_ms: 2000 },
+          music({ src: 'bed.wav?part=score' }),
+        ],
+      }),
+    });
+
+    const result = await run(async ({ get, until, play, playing, advance, audio }) => {
+      const realFetch = window.fetch.bind(window);
+      let releaseScore;
+      const scoreGate = new Promise(resolve => { releaseScore = resolve; });
+      let sawOpenFetch = false;
+      window.fetch = async (input, init) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url.includes('part=open')) sawOpenFetch = true;
+        if (url.includes('part=score')) await scoreGate;
+        return realFetch(input, init);
+      };
+
+      const langSelect = get('#wv-lang-select');
+      langSelect.value = 'de';
+      langSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      await until(() => sawOpenFetch);
+
+      await play();
+      // Advance into the scheduled interaction pause before score finishes decoding.
+      advance(3);
+      await until(() => !playing() && !!get('[data-interaction-id="hold"]'));
+      const startsAtPause = audio.starts.length;
+
+      releaseScore();
+      await until(() => audio.starts.length === 2);
+      return {
+        startsAtPause,
+        startsAfterDecode: audio.starts.length,
+        stillPaused: !playing(),
+        joinedOffset: audio.starts[1],
+      };
+    });
+
+    assert.equal(result.startsAtPause, 1);
+    assert.equal(result.startsAfterDecode, 2);
+    assert.equal(result.stillPaused, true);
+    assert.ok(result.joinedOffset >= 0.19 && result.joinedOffset <= 0.25, `unexpected offset ${result.joinedOffset}`);
+  });
 });
