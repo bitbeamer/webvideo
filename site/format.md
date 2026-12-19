@@ -126,4 +126,4 @@ The `isWebVideoManifest` and `validateWebVideoManifest` runtime guards reject ma
 
 Schema validation checks structure. It cannot detect missing assets, broken chapter references or unavailable servers. Check the [published files](/publishing#verify-the-upload) separately. For an example of checking local paths in a build, see [validateManifestAndAssets](https://github.com/webvideo-dev/webvideo/blob/main/site/generate.mjs).
 
-An optional `files[]` inventory lists each relative `path` with optional `bytes` and `sha256`. Your own build or offline cache can use these values to check downloads. Regenerate them after optimizing files.
+A `files[]` inventory lists each relative `path` with its exact final `bytes` count and lowercase hex `sha256` digest. While optional in WebVideo 1.0 schema validation for compatibility with existing manifests, self-contained published bundles must keep `files[]` complete and up to date—see [Collect the files & generate the offline inventory](/publishing#collect-the-files-generate-the-offline-inventory). Titles that intentionally require network connectivity can declare `"meta": { "offline": false }`.

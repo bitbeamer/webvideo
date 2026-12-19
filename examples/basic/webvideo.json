@@ -70,13 +70,14 @@
   ],
   "files": [
     {
-      "path": "webvideo.json"
+      "path": "assets/intro.svg",
+      "bytes": 679,
+      "sha256": "8ee2e323f94090e4a7c9834b460f1ee6cc7c79e05829216de1fd4c8e417700d7"
     },
     {
-      "path": "assets/intro.svg"
-    },
-    {
-      "path": "assets/link.svg"
+      "path": "assets/link.svg",
+      "bytes": 698,
+      "sha256": "ad00dfb00a594f6e7b2be340389b5ae281eea234d3406d488c9d634d343d0443"
     }
   ]
 }

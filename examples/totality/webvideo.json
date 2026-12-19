@@ -1162,104 +1162,129 @@
   ],
   "files": [
     {
+      "path": "assets/OFL-LICENSES.txt",
+      "bytes": 4503,
+      "sha256": "4198b2237d307f7fe7e1ef7308bebf44f305f37a28efe7937181eb7be166e833"
+    },
+    {
       "path": "assets/audio/end-5a45cbe2d021.m4a",
-      "bytes": 30807
+      "bytes": 30807,
+      "sha256": "526436d7df0eea06eab29f288cf567eb79f958782f5fbc105b1ee438e3cbb4d1"
     },
     {
       "path": "assets/audio/light-9a1e91050142.m4a",
-      "bytes": 98804
+      "bytes": 98804,
+      "sha256": "91dcd17f1bb2f35d9a386dabf30d2ef26024db2319038c86b4b6ca53423a47a4"
     },
     {
       "path": "assets/audio/music-ff128b0654581bb8.m4a",
-      "bytes": 597458
+      "bytes": 597458,
+      "sha256": "150744a1723a1dd6218f04c699e90db1820caaf03fa9f026aa67164ace69581e"
     },
     {
       "path": "assets/audio/opening-3bd25690f527.m4a",
-      "bytes": 55903
+      "bytes": 55903,
+      "sha256": "05571ab222236b02622c966ef818f420538277c35e12ed6fab36b1b537848a41"
     },
     {
       "path": "assets/audio/orbit-a10c6593118d.m4a",
-      "bytes": 75422
+      "bytes": 75422,
+      "sha256": "c79a53a22ac4ac975dbbf1a5d2b63d100e575d188a4ea87404050d560afbe320"
     },
     {
       "path": "assets/audio/shadow-6deac3109f94.m4a",
-      "bytes": 96695
+      "bytes": 96695,
+      "sha256": "1dc116bc53d73e8d9fe2e688d7d9a7889842d519ee02c6502dfd70558fde70e3"
     },
     {
       "path": "assets/audio/track-4e5ed17cb6a8.m4a",
-      "bytes": 110275
+      "bytes": 110275,
+      "sha256": "f2710ffaffef3984a2cb3c64b82ff181e1816b299ece0c9c2cb39cdd326c6b69"
     },
     {
       "path": "assets/captions.vtt",
-      "bytes": 737
+      "bytes": 737,
+      "sha256": "183ce92a9ad32a3448e0d1db8828611117e739e2f2916a0b6b3e616333044ced"
     },
     {
       "path": "assets/corona.webp",
-      "bytes": 393878
+      "bytes": 393878,
+      "sha256": "0f2de6f3727115bac779e02be00ac1be0300ad8499b671cee78d98c9a29ccf78"
     },
     {
       "path": "assets/dawn.webp",
-      "bytes": 166884
+      "bytes": 166884,
+      "sha256": "017a578829ad7bb402f63dfe708e06913b073a0a7ae3b305e002412e6345fda1"
     },
     {
       "path": "assets/disc.webp",
-      "bytes": 105880
+      "bytes": 105880,
+      "sha256": "b8b0ae40d14d98cafd46b7820c9e62377cd53805d7e469c89e934b95d2ed1d87"
     },
     {
       "path": "assets/earth.webp",
-      "bytes": 193408
+      "bytes": 193408,
+      "sha256": "509f8905a008eae44a87e5dfd9031f46aad03247393d86aef221f53af31faa17"
     },
     {
       "path": "assets/instrument-serif-latin-2.woff2",
-      "bytes": 22128
+      "bytes": 22128,
+      "sha256": "5a51946dfffa82972bc98745359c46761515641fda557c25116459a9f83da4a7"
     },
     {
       "path": "assets/logo.svg",
-      "bytes": 290
+      "bytes": 290,
+      "sha256": "3b6883cc002a5b6fe3d93967ef97e35324ccf487ccbee65626955ee270b26579"
     },
     {
       "path": "assets/moon.webp",
-      "bytes": 51242
-    },
-    {
-      "path": "assets/OFL-LICENSES.txt",
-      "bytes": 4503
+      "bytes": 51242,
+      "sha256": "9d3b749baaaf450e0303de69d60b7caaf2440474c64057848a7943ec62e8f94d"
     },
     {
       "path": "assets/plus-jakarta-sans-latin-6.woff2",
-      "bytes": 27348
+      "bytes": 27348,
+      "sha256": "153fc85b70298beeb1d61a5f723331649e7f23bb77302a66e61cb3e2fbdb5e79"
     },
     {
       "path": "assets/sky.webp",
-      "bytes": 28784
+      "bytes": 28784,
+      "sha256": "75363992f807e1295fa148f5d5b65f26710db4b22e1cc51b51384149e9209280"
     },
     {
       "path": "assets/thumbs/01-twilight.webp",
-      "bytes": 5388
+      "bytes": 5388,
+      "sha256": "0604d06edafe919135f6049b45d13646c2b3a882cfb955ca27599e36f7bcd298"
     },
     {
       "path": "assets/thumbs/02-alignment.webp",
-      "bytes": 7850
+      "bytes": 7850,
+      "sha256": "2f5a62c46dd4a9e9f49eb1169b81049df6b16b93384fae1007b57ee21683bd39"
     },
     {
       "path": "assets/thumbs/03-path.webp",
-      "bytes": 10838
+      "bytes": 10838,
+      "sha256": "38b5686bf213297a8d13cbc53852c6e64813b662fd74736df8c046d712d35746"
     },
     {
       "path": "assets/thumbs/04-totality.webp",
-      "bytes": 3654
+      "bytes": 3654,
+      "sha256": "28d55e9dc0af960287b14163c1e1755a991f4186af284380ba0fb8a24243d04a"
     },
     {
       "path": "assets/thumbs/05-close.webp",
-      "bytes": 5926
+      "bytes": 5926,
+      "sha256": "d3931569ec95e5d688bd46ffef21d1eab5e1962f8d7169d347dd440f1c54bbff"
     },
     {
       "path": "assets/umbra-marker.svg",
-      "bytes": 640
+      "bytes": 640,
+      "sha256": "cf8b73e3657ea4ac41bc90011e764af15be49c0d0087ecb5ef6a15286a60c80e"
     },
     {
       "path": "poster.jpg",
-      "bytes": 49804
+      "bytes": 49804,
+      "sha256": "5046192cac14821d6b2c877a42b09a121c47200763b8b5212eb2d6efe0022d15"
     },
     {
       "path": "views/totality/index.html",

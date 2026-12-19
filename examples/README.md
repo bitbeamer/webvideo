@@ -35,3 +35,12 @@ To bind on all network interfaces (for example on a remote host or container):
 ```sh
 node packages/play/play.js ./examples/dive --host 0.0.0.0 --port 8080
 ```
+
+## Offline Completeness & Inventory Verification
+
+Every self-contained example must maintain a complete, up-to-date `files[]` inventory (exact `bytes` and `sha256` for every required local file, including HTML scripts, ES modules, fonts, audio, video, images, workers, WASM, and dynamically loaded assets). After editing any example asset or HTML view, regenerate and verify inventories from the repository root:
+
+```sh
+npm run inventory:sync
+npm run inventory:verify
+```

@@ -38,6 +38,15 @@ The [basic example](examples/basic/webvideo.json) demonstrates a minimal two-cha
 
 Set `version` to `1`, define the logical stage in `viewport` (even integers: `width` 640–3840, `height` 360–2160), and specify total length in `duration_ms` (`> 0`). Optional top-level metadata includes `title`, `description`, `lang` (BCP-47), `poster`, `background` (CSS hex color, default `#0b0f19`), `accent` (CSS hex color), `generated_at` (ISO-8601), `fonts` (relative path to a font manifest), `files[]` (relative file inventory `{ path, bytes?, sha256? }` for deterministic integrity checks and offline precaching), and `meta` (freeform JSON object).
 
+### Offline completeness (`files[]`)
+
+While `files[]` remains schema-optional for backward compatibility with existing WebVideo 1.0 manifests, **complete `files[]` inventories are a publishing requirement for self-contained, offline-capable WebVideos**:
+
+- Every local file required for complete offline playback—including HTML views, scripts, ES module imports, stylesheets, fonts, images, SVGs, textures, audio, video, captions, JSON data, Web Workers, WebAssembly binaries, and dynamically loaded assets—must appear in `files[]` with a normalized relative POSIX `path` (never absolute, never escaping `..`, never self-referencing the manifest), its exact final `bytes` count, and its lowercase hex `sha256` digest computed from the final published bytes.
+- Localized manifests (`locales[].src`) each maintain their own `files[]` inventory for their locale's assets (manifests must not list each other in `files[]`, which would create circular digests).
+- Titles that intentionally require network connectivity at playback time may declare `"meta": { "offline": false }` so publishing verifiers distinguish them from self-contained offline bundles.
+- Publishers should generate and verify `files[]` automatically after all build and optimization steps rather than hand-maintaining byte counts or hashes.
+
 ### Extension metadata (`meta`)
 
 The root manifest, `chapters[]`, `visuals[]`, and `interactions[]` each accept an optional `meta` object for arbitrary application-defined JSON metadata while keeping strict schema validation (`additionalProperties: false`) on all other fields.
