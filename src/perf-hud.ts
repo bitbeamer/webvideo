@@ -52,6 +52,8 @@ export interface PerfMetricsState {
   fps: number | undefined;
   avgWorkMs: number | undefined;
   maxWorkMs: number | undefined;
+  avgFrameMs?: number | undefined;
+  maxFrameMs?: number | undefined;
   jankCount: number;
   effectRepaintRate: number;
 }
@@ -61,7 +63,14 @@ export function formatPerfHud(ctx: PerfHudContext, metrics: PerfMetricsState): P
   if (ctx.waitingForAudio) {
     frame = 'buffering';
   } else if (!ctx.playing) {
-    frame = 'paused';
+    if (metrics.fps === undefined) {
+      frame = 'paused';
+    } else {
+      const fpsStr = `${Math.round(metrics.fps)} fps`;
+      const avgStr = metrics.avgFrameMs !== undefined ? `${metrics.avgFrameMs.toFixed(1)} ms` : '0.0 ms';
+      const maxStr = metrics.maxFrameMs !== undefined ? `${metrics.maxFrameMs.toFixed(1)}` : '0.0';
+      frame = `paused · ${fpsStr} · ${avgStr} (${maxStr} max) · ${metrics.jankCount} jank`;
+    }
   } else if (metrics.fps === undefined) {
     frame = 'measuring…';
   } else {
@@ -112,7 +121,7 @@ export function formatPerfHud(ctx: PerfHudContext, metrics: PerfMetricsState): P
   return { frame, stage, views, audio, video };
 }
 
-export function createPerfHud(hostEl: HTMLElement): PerfHud {
+export function createPerfHud(hostEl: HTMLElement, getContext?: () => PerfHudContext): PerfHud {
   let enabled = false;
   let rootEl: HTMLElement | undefined;
   let frameValEl: HTMLSpanElement | undefined;
@@ -129,9 +138,56 @@ export function createPerfHud(hostEl: HTMLElement): PerfHud {
   let lastRepaintTs = 0;
   let effectRepaintRate = 0;
   let wasPlaying = false;
+  let idleRafId = 0;
 
   const samples: Array<{ ts: number; dt: number; workMs: number }> = [];
   const lastText = { frame: '', stage: '', views: '', audio: '', video: '' };
+
+  function stopIdleLoop(): void {
+    if (idleRafId) {
+      cancelAnimationFrame(idleRafId);
+      idleRafId = 0;
+    }
+  }
+
+  function recordSample(rafTs: number, workMs: number): void {
+    if (lastRafTs > 0 && rafTs > lastRafTs) {
+      const dt = rafTs - lastRafTs;
+      if (dt > JANK_THRESHOLD_MS) jankCount += 1;
+      samples.push({ ts: rafTs, dt, workMs: Math.max(0, workMs) });
+      const cutoff = rafTs - WINDOW_MS;
+      while (samples.length > 0 && samples[0].ts < cutoff) {
+        samples.shift();
+      }
+    }
+    lastRafTs = rafTs;
+  }
+
+  function startIdleLoop(): void {
+    if (idleRafId || !enabled || !getContext) return;
+    const step = (rafTs: number): void => {
+      idleRafId = 0;
+      if (!enabled) return;
+      const ctx = getContext();
+      if (ctx.playing) {
+        wasPlaying = true;
+        return;
+      }
+      if (wasPlaying) {
+        clearSamples();
+        jankCount = 0;
+        wasPlaying = false;
+      }
+      recordSample(rafTs, 0);
+      if (lastFlushTs === 0 || rafTs - lastFlushTs >= FLUSH_INTERVAL_MS) {
+        paint(rafTs, ctx);
+      }
+      if (enabled && !ctx.playing) {
+        idleRafId = requestAnimationFrame(step);
+      }
+    };
+    idleRafId = requestAnimationFrame(step);
+  }
 
   function ensureDom(): void {
     if (rootEl) return;
@@ -193,22 +249,26 @@ export function createPerfHud(hostEl: HTMLElement): PerfHud {
       effectRepaintRate = 0;
     }
 
-    if (!ctx.playing || samples.length === 0) {
+    if (samples.length === 0) {
       return {
         fps: undefined,
         avgWorkMs: undefined,
         maxWorkMs: undefined,
+        avgFrameMs: undefined,
+        maxFrameMs: undefined,
         jankCount,
         effectRepaintRate,
       };
     }
 
     let sumDt = 0;
+    let maxDt = 0;
     let sumWork = 0;
     let maxWork = 0;
     for (let i = 0; i < samples.length; i++) {
       const s = samples[i];
       sumDt += s.dt;
+      if (s.dt > maxDt) maxDt = s.dt;
       sumWork += s.workMs;
       if (s.workMs > maxWork) maxWork = s.workMs;
     }
@@ -217,6 +277,8 @@ export function createPerfHud(hostEl: HTMLElement): PerfHud {
       fps: avgDt > 0 ? 1000 / avgDt : undefined,
       avgWorkMs: sumWork / samples.length,
       maxWorkMs: maxWork,
+      avgFrameMs: avgDt,
+      maxFrameMs: maxDt,
       jankCount,
       effectRepaintRate,
     };
@@ -263,33 +325,28 @@ export function createPerfHud(hostEl: HTMLElement): PerfHud {
     setEnabled(on: boolean, ctx?: PerfHudContext): void {
       if (enabled === on) return;
       enabled = on;
+      stopIdleLoop();
       reset();
       if (on) {
         ensureDom();
         if (rootEl) rootEl.hidden = false;
         wasPlaying = Boolean(ctx?.playing);
         if (ctx) paint(performance.now(), ctx);
+        if (!wasPlaying) startIdleLoop();
       } else if (rootEl) {
         rootEl.hidden = true;
       }
     },
     recordFrame(rafTs: number, workMs: number, ctx: PerfHudContext): void {
       if (!enabled) return;
+      stopIdleLoop();
       if (!wasPlaying && ctx.playing) {
         clearSamples();
+        jankCount = 0;
       }
       wasPlaying = ctx.playing;
 
-      if (lastRafTs > 0 && rafTs > lastRafTs) {
-        const dt = rafTs - lastRafTs;
-        if (dt > JANK_THRESHOLD_MS) jankCount += 1;
-        samples.push({ ts: rafTs, dt, workMs: Math.max(0, workMs) });
-        const cutoff = rafTs - WINDOW_MS;
-        while (samples.length > 0 && samples[0].ts < cutoff) {
-          samples.shift();
-        }
-      }
-      lastRafTs = rafTs;
+      recordSample(rafTs, workMs);
 
       if (lastFlushTs === 0 || rafTs - lastFlushTs >= FLUSH_INTERVAL_MS) {
         paint(rafTs, ctx);
@@ -297,12 +354,16 @@ export function createPerfHud(hostEl: HTMLElement): PerfHud {
     },
     refresh(ctx: PerfHudContext, force = false): void {
       if (!enabled) return;
-      if (wasPlaying && !ctx.playing) {
+      if (wasPlaying !== ctx.playing) {
         clearSamples();
-      } else if (!wasPlaying && ctx.playing) {
-        clearSamples();
+        jankCount = 0;
       }
       wasPlaying = ctx.playing;
+      if (ctx.playing) {
+        stopIdleLoop();
+      } else {
+        startIdleLoop();
+      }
       const nowTs = performance.now();
       if (force || lastFlushTs === 0 || nowTs - lastFlushTs >= FLUSH_INTERVAL_MS) {
         paint(nowTs, ctx);
@@ -311,6 +372,7 @@ export function createPerfHud(hostEl: HTMLElement): PerfHud {
     reset,
     destroy(): void {
       enabled = false;
+      stopIdleLoop();
       reset();
       rootEl?.remove();
       rootEl = undefined;

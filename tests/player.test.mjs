@@ -886,6 +886,10 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
       const pausedHidden = pausedHud.hidden;
       const pausedText = pausedHud.textContent;
 
+      // Advance frames while paused to verify live idle FPS/frame-time/jank telemetry
+      advance(4);
+      const pausedLiveText = pausedHud.textContent;
+
       await play();
       advance(6);
       const playingText = pausedHud.textContent;
@@ -912,6 +916,7 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
         initialChecked,
         pausedHidden,
         pausedText,
+        pausedLiveText,
         playingText,
         endedText,
         afterSwitchText,
@@ -925,6 +930,7 @@ describe('player', { skip: chromium ? false : 'Chromium unavailable', timeout: 6
     assert.match(result.pausedText, /paused/);
     assert.match(result.pausedText, /1280×720/);
     assert.match(result.pausedText, /1 fx/);
+    assert.match(result.pausedLiveText, /paused · 10 fps · 100\.0 ms \(100\.0 max\) · 2 jank/);
     assert.match(result.playingText, /\d+ fps · \d+\.\d ms \(\d+\.\d max\) · 5 jank/);
     assert.match(result.endedText, /paused/);
     assert.match(result.endedText, /1 fx/);

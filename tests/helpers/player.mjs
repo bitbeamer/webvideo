@@ -86,6 +86,7 @@ async function setupPlayer(hasChild) {
     clock = win.performance.now();
   }
   function advance(count = 1) {
+    if (clock === undefined) clock = win.performance.now();
     for (let i = 0; i < count; i++) {
       clock += 100;
       const batch = [...frames.values()];

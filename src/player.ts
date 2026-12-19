@@ -519,7 +519,7 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
   const restartBtn = root.querySelector('#wv-restart-btn') as HTMLButtonElement;
   const cinemaCheck = root.querySelector('#wv-cinema-check') as HTMLInputElement;
   const perfCheck = root.querySelector('#wv-perf-check') as HTMLInputElement;
-  const perfHud = createPerfHud(stageWrap);
+  const perfHud = createPerfHud(stageWrap, getPerfContext);
   const themeSelect = root.querySelector('#wv-theme-select') as HTMLSelectElement;
   const accentInput = root.querySelector('#wv-accent-input') as HTMLInputElement;
   const guideBtn = root.querySelector('#wv-guide-btn') as HTMLButtonElement;
