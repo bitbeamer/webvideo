@@ -1709,9 +1709,19 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
       fullscreenBusyTimer = undefined;
     }
   };
+  type FullscreenDocument = Document & {
+    webkitFullscreenElement?: Element | null;
+    webkitCurrentFullScreenElement?: Element | null;
+    webkitExitFullscreen?: () => Promise<void> | void;
+    webkitCancelFullScreen?: () => Promise<void> | void;
+    webkitFullscreenEnabled?: boolean;
+  };
+  type FullscreenElement = HTMLElement & {
+    webkitRequestFullscreen?: () => Promise<void> | void;
+  };
   const getFullscreenElement = (): Element | null | undefined => {
-    const doc = document as Document & { webkitFullscreenElement?: Element | null };
-    return doc.fullscreenElement ?? doc.webkitFullscreenElement;
+    const doc = document as FullscreenDocument;
+    return doc.fullscreenElement ?? doc.webkitFullscreenElement ?? doc.webkitCurrentFullScreenElement;
   };
   const isFullscreenActive = (): boolean => pseudoFullscreen || Boolean(getFullscreenElement());
   const syncFullscreenButtons = (): void => {
@@ -1757,28 +1767,38 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
     }
     syncFullscreenButtons();
   };
-  const runFullscreenOp = (fn: (() => Promise<void> | void) | undefined, onFail?: () => void): void => {
+  const runFullscreenOp = (
+    fn: (() => Promise<void> | void) | undefined,
+    onFail?: () => void,
+    onResolve?: () => void,
+  ): boolean => {
     if (!fn) {
       onFail?.();
-      return;
+      return false;
     }
     try {
       const res = fn() as unknown;
       if (res === false) {
         onFail?.();
-        return;
+        return false;
       }
       if (res && typeof (res as Promise<void>).then === 'function') {
-        void (res as Promise<void>).catch(() => { onFail?.(); });
+        void (res as Promise<void>).then(
+          () => { onResolve?.(); },
+          () => { onFail?.(); },
+        );
+        return true;
       }
+      return false;
     } catch {
       onFail?.();
+      return false;
     }
   };
   const toggleFullscreenMode = (stageOnly: boolean): void => {
     if (fullscreenBusy) return;
-    const doc = document as Document & { webkitExitFullscreen?: () => Promise<void> | void; webkitFullscreenEnabled?: boolean };
-    const el = root as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
+    const doc = document as FullscreenDocument;
+    const el = root as FullscreenElement;
     const active = isFullscreenActive();
     if (active && stageOnly !== stageOnlyFullscreen) {
       // Switch between full and stage-only layouts in place without tearing down
@@ -1792,16 +1812,30 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
       setPseudoFullscreen(false);
       return;
     }
-    const exitFn = doc.exitFullscreen ? () => doc.exitFullscreen() : doc.webkitExitFullscreen ? () => doc.webkitExitFullscreen!() : undefined;
-    const enterFn = el.requestFullscreen ? () => el.requestFullscreen() : el.webkitRequestFullscreen ? () => el.webkitRequestFullscreen!() : undefined;
+    const exitFn = doc.exitFullscreen
+      ? () => doc.exitFullscreen()
+      : doc.webkitExitFullscreen
+        ? () => doc.webkitExitFullscreen!()
+        : doc.webkitCancelFullScreen
+          ? () => doc.webkitCancelFullScreen!()
+          : undefined;
+    const enterFn = el.requestFullscreen
+      ? () => el.requestFullscreen()
+      : el.webkitRequestFullscreen
+        ? () => el.webkitRequestFullscreen!()
+        : undefined;
     // Brave on iPadOS/iOS injects FullscreenHelper.js, which fakes document.fullscreenEnabled = true
     // and HTMLElement.prototype.requestFullscreen (delegating to querySelector('video').webkitEnterFullscreen())
     // without implementing document.exitFullscreen or document.fullscreenElement. Require a complete
     // Element Fullscreen API surface so we neither crash when no <video> exists nor hijack a single
     // background <video> layer away from the composite WebVideo stage.
-    const hasFullscreenElementProp = 'fullscreenElement' in doc || 'webkitFullscreenElement' in doc;
-    const nativeAllowed = Boolean(enterFn && exitFn && hasFullscreenElementProp)
-      && (doc.fullscreenEnabled ?? doc.webkitFullscreenEnabled) !== false;
+    const hasFullscreenElementProp = 'fullscreenElement' in doc
+      || 'webkitFullscreenElement' in doc
+      || 'webkitCurrentFullScreenElement' in doc;
+    const fsEnabled = doc.fullscreenEnabled === true
+      || doc.webkitFullscreenEnabled === true
+      || (doc.fullscreenEnabled === undefined && doc.webkitFullscreenEnabled === undefined);
+    const nativeAllowed = Boolean(enterFn && exitFn && hasFullscreenElementProp) && fsEnabled;
     if (active) {
       fullscreenBusy = true;
       fullscreenBusyTimer = window.setTimeout(clearFullscreenBusy, 600);
@@ -1815,19 +1849,33 @@ export async function mountWebVideoPlayer(root: HTMLElement): Promise<WebVideoPl
       return;
     }
     fullscreenBusy = true;
-    fullscreenBusyTimer = window.setTimeout(clearFullscreenBusy, 600);
+    fullscreenBusyTimer = window.setTimeout(clearFullscreenBusy, 1200);
     const enterSeq = ++fullscreenEnterSeq;
     pendingFullscreenEnter = true;
-    pendingFullscreenTimer = window.setTimeout(() => {
+    const fallbackIfPending = (): void => {
       if (pendingFullscreenEnter && enterSeq === fullscreenEnterSeq && !getFullscreenElement()) {
         setPseudoFullscreen(true);
       }
-    }, 300);
-    runFullscreenOp(enterFn, () => {
-      if (pendingFullscreenEnter && enterSeq === fullscreenEnterSeq) {
-        setPseudoFullscreen(true);
-      }
-    });
+    };
+    const returnedPromise = runFullscreenOp(
+      enterFn,
+      () => {
+        if (pendingFullscreenEnter && enterSeq === fullscreenEnterSeq) {
+          setPseudoFullscreen(true);
+        }
+      },
+      () => {
+        // Wait briefly after a resolved Promise for fullscreenchange if the browser updates it asynchronously.
+        if (pendingFullscreenEnter && enterSeq === fullscreenEnterSeq && !getFullscreenElement()) {
+          pendingFullscreenTimer = window.setTimeout(fallbackIfPending, 150);
+        }
+      },
+    );
+    // For non-Promise webkitRequestFullscreen, allow enough time for iPadOS's native zoom transition
+    // before assuming the request was silently ignored and falling back to pseudo-fullscreen.
+    if (!returnedPromise && pendingFullscreenEnter && enterSeq === fullscreenEnterSeq) {
+      pendingFullscreenTimer = window.setTimeout(fallbackIfPending, 1200);
+    }
   };
   fsBtn.addEventListener('click', () => toggleFullscreenMode(false));
   fsStageBtn.addEventListener('click', () => toggleFullscreenMode(true));
