@@ -103,7 +103,7 @@ export default defineConfig({
       {
         text: 'Guide',
         link: '/start',
-        activeMatch: '^/(start|format|layers|audio|navigation|effects|html-views|publishing|embed|player|player-api|cli)(?:\\.html)?$',
+        activeMatch: '^/(start|open|format|layers|audio|navigation|effects|html-views|publishing|embed|player|player-api|cli)(?:\\.html)?$',
       },
       { text: 'Examples', link: '/examples' },
       { text: 'Reference', link: '/spec' },
@@ -111,14 +111,11 @@ export default defineConfig({
       { text: 'Contact', link: '/contact' },
     ],
     sidebar: [
-      {
-        text: 'Get started',
-        items: [
-          { text: 'Quick start', link: '/start' },
-          { text: 'Examples', link: '/examples' },
-          { text: 'Open a video', link: '/play/', target: '_blank', rel: 'noopener' },
-        ],
-      },
+      group('Get started', {
+        start: 'Quick start',
+        examples: 'Examples',
+        open: 'Open a video',
+      }),
       group('Author', {
         format: 'Bundle & webvideo.json',
         layers: 'Visual layers & compositing',
